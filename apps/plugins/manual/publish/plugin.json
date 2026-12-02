@@ -1,0 +1,17 @@
+{
+  "id": "novel.publish",
+  "name": "发布中心",
+  "description": "把定稿章节整理成各平台发布包，复制到作者后台并记录发布进度（不代登录、不自动提交）",
+  "version": "0.1.0",
+  "modes": ["manual"],
+  "permissions": ["routes", "db:global", "db:project"],
+  "dependsOn": [],
+  "server": {
+    "inject": ["routes", "db"]
+  },
+  "web": {
+    "inject": ["projectPanels", "commands", "settings"]
+  },
+  "serverEntry": "./server/index.ts",
+  "webEntry": "./web/index.tsx"
+}
