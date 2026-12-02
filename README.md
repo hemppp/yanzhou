@@ -15,7 +15,9 @@
 - **AI 辅助** — 实体提取、一致性检查、风格分析、续写建议
 - **大纲与笔记** — 树形大纲 + 便签式笔记
 - **数据统计** — 写作目标、习惯追踪、成就系统
-- **导出** — Markdown（PDF / EPUB 计划中）
+- **发布中心** — 起点 / 番茄 / 七猫 / 通用平台的发布包、发布前预检与发布记录（不代登录、不自动提交）
+- **拼字社区** — 局域网房间码拼字，SSE 实时同步字数进度（只同步计数，不同步正文）
+- **导出** — Markdown / TXT / Word / PDF（打印）与 `.novelmuse` 项目打包
 
 ---
 
@@ -37,15 +39,15 @@
 apps/web  (React SPA，生产态由基座静态托管；按 project.mode 过滤插件 UI)
     │  HTTP /api/*   (Hono 路由)
 apps/server = cordis Context 宿主
-    ├─ 20 个业务模块       auth / projects / chapters / …（modes: shared）
+    ├─ 18 个业务模块       projects / chapters / characters / …（modes: shared）
     ├─ novel.ai           tools / skills / agents
-    ├─ novel.admin        插件管理（plugin-manager，shared）
-    └─ 目录插件（6）       manual: worldbuilding（示例） / novel.bookscan / novel.manual.workbench
+    ├─ plugin-manager     插件管理（shared）
+    └─ 目录插件（8）       manual: worldbuilding（示例） / novel.bookscan / novel.manual.workbench / novel.publish / novel.community
                           auto:   novel.autowrite / novel.auto.workbench
                           shared: novel.typography
 ```
 
-服务端已全面迁移到 cordis 插件基座 —— **20 个 API 模块 + AI 层 + 管理端 + 目录插件**全部以插件形式装配（运行时共 **27** 个插件，`GET /api/health` 实测）；`packages/core` 退化为**纯契约包**。
+服务端已全面迁移到 cordis 插件基座 —— **18 个 API 模块 + AI 层 + 管理端 + 目录插件**全部以插件形式装配（运行时共 **27** 个插件）；`packages/core` 退化为**纯契约包**。
 插件契约：`{ name, inject, apply(ctx, config) }`，通过 `ctx.routes / ctx.db / ctx.ai / ctx.events` 注入能力，`ctx.plugin()` 挂载、fiber 隔离、`dispose()` 卸载。
 
 **插件按创作模式物理拆分**（2026-09）：`apps/plugins/{manual,auto,shared}`（另有运行时动态区 `local/`，不随仓库分发），父目录名即插件适用模式；manifest 新增 `modes` 字段（`manual`/`auto`/`shared`，缺省 `['shared']`）。宿主 `HOST_MODE=manual|auto|all` 可在启动期裁剪插件集合；跨模式请求 `/api/plugins/*` 返回 404 `PLUGIN_MODE_MISMATCH`；目录与 `modes` 不一致由安装门 G2.5 拒绝（`MODE_MISMATCH`）。详见 [`docs/architecture/plugin-standard.md`](docs/architecture/plugin-standard.md)。
@@ -60,8 +62,9 @@ apps/server = cordis Context 宿主
 
 ```bash
 pnpm install        # 首次安装
-pnpm dev            # 同时起 web (5173) + server (3774)
-pnpm dev:server     # 仅后端（tsx watch）
+pnpm dev            # 仅前端（Vite，默认 5173）
+pnpm dev:server     # 仅后端（tsx watch，3774）
+pnpm dev:all        # 前端 + 后端 + Python agents（可选）
 pnpm build && pnpm start:server   # 生产：静态资源由基座托管
 ```
 
@@ -76,10 +79,12 @@ pnpm build && pnpm start:server   # 生产：静态资源由基座托管
 
 **本地版无账号体系**：没有注册/登录/管理员页面，所有请求自动以唯一的本地用户身份执行。
 
+**局域网拼字**：拼字社区默认只服务本机；其他设备加入需要以 `HOST=0.0.0.0` 启动 server（桌面端默认绑定 `127.0.0.1`，面板会给出提示）。
+
 **运行测试**
 
 ```bash
-pnpm verify:all                     # 全量：两侧单测 + 记忆不变量抽查（串行）
+pnpm verify:all                     # 全量：两侧单测 + 记忆抽查 + 插件模式/清单门禁（串行）
 pnpm -r test                        # 仅单元测试
 pnpm --filter @novel/web test:coverage
 ```
@@ -95,7 +100,7 @@ apps/
 ├── desktop/      Electron 桌面壳（便携版打包，见 docs/architecture/desktop-packaging-adr.md）
 ├── agents/       Python Strands Agents 微服务（可选，docker profile）
 └── plugins/            按创作模式物理拆分（父目录名 = 适用模式）
-    ├── manual/          仅手写台：worldbuilding（示例）/ novel.bookscan / workbench
+    ├── manual/          仅手写台：worldbuilding（示例）/ novel.bookscan / publish / community / workbench
     ├── auto/            仅 AI 写作：novel.autowrite / workbench
     └── shared/          两种模式共享：typography（插件）/ data-core · ui-kit · ui-graph（前端共享包）
 packages/

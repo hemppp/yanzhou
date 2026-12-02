@@ -91,7 +91,14 @@ describe('插件挂载冒烟（真实 HTTP）', () => {
     expect(failed, '存在挂载失败/被禁用的插件: ' + JSON.stringify(failed)).toEqual([]);
 
     const ids = new Set(body.plugins.map((p) => p.id));
-    for (const required of ['novel.worldbuilding', 'novel.bookscan', 'novel.typography', 'novel.plugin-manager']) {
+    for (const required of [
+      'novel.worldbuilding',
+      'novel.bookscan',
+      'novel.typography',
+      'novel.plugin-manager',
+      'novel.publish',
+      'novel.community',
+    ]) {
       expect(ids, '缺少插件 ' + required).toContain(required);
     }
   });
@@ -128,6 +135,18 @@ describe('插件挂载冒烟（真实 HTTP）', () => {
 
   it('完整插件 worldbuilding：路由可达（/api/plugins/worldbuilding 非 404）', async () => {
     const res = await get('/api/plugins/worldbuilding');
+    expect(res.status).toBeLessThan(500);
+    expect(res.status).not.toBe(404);
+  });
+
+  it('发布中心：平台清单可达（/api/plugins/publish/platforms 非 404）', async () => {
+    const res = await get('/api/plugins/publish/platforms');
+    expect(res.status).toBeLessThan(500);
+    expect(res.status).not.toBe(404);
+  });
+
+  it('拼字社区：网络信息可达（/api/plugins/community/network 非 404）', async () => {
+    const res = await get('/api/plugins/community/network');
     expect(res.status).toBeLessThan(500);
     expect(res.status).not.toBe(404);
   });

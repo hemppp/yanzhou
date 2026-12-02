@@ -1,21 +1,21 @@
 # 砚舟 插件化清单
 
-> 生成于 **2026-09-15**；**2026-09-29** 插件层按创作模式物理拆分；**2026-11-28 复核**：本地版移除账号体系后核心业务模块 **20 → 18**，运行时插件 **25** 个（18 路由模块 + `novel.worldbuilding` + 管理器 + 5 个目录插件）。`apps/plugins/local/` 是运行时动态创建区，不随仓库分发。
+> 生成于 **2026-09-15**；**2026-09-29** 插件层按创作模式物理拆分；**2026-12-02 复核**：本地版移除账号体系后核心业务模块 **20 → 18**，运行时插件 **27** 个（18 路由模块 + `novel.worldbuilding` + 管理器 + 7 个目录插件，新增 `novel.publish` / `novel.community`）。`apps/plugins/local/` 是运行时动态创建区，不随仓库分发。
 > 数据来源：源码静态扫描（模块、行数、路由、模式归属均按当前代码核对；本次复核未启动服务，未取 `GET /api/health` 实测值）。
 > 装配入口：`apps/server/src/plugin/host.ts`。HTTP 层由 `@deepseek-ai/dsh-host-webserver` 提供，业务路由经 `lib/hono-adapter.ts` 接入 Hono。
 > 模式契约见 [`plugin-standard.md`](./plugin-standard.md) §1.4 / §3.1 / §6。
 
-## 一、总览：25 个插件怎么来的
+## 一、总览：27 个插件怎么来的
 
 | 类别 | 数量 | 来源 | 模式归属 | 装配方式 |
 |---|---|---|---|---|
 | 核心业务模块 | **18** | `apps/server/src/modules/*.ts` | `shared` | 宿主统一包装后 `ctx.plugin()` 挂载 |
 | 宿主管理插件 | **1** | `apps/server/src/plugin/manager.ts` | `shared` | 宿主启动时以"插件"身份挂载 |
 | 示例插件 | **1** | `apps/plugins/manual/worldbuilding/` | `manual` | **`builtin.ts` 的 `moduleEntry` 静态登记**（该目录无 `plugin.json`，目录扫描不会加载） |
-| 模式插件 | **5** | `apps/plugins/{manual,auto,shared}/*/` | `manual` / `auto` / `shared` | 扫描 + `guardian` 隔离审查 |
-| | **25** | | | |
+| 模式插件 | **7** | `apps/plugins/{manual,auto,shared}/*/` | `manual` / `auto` / `shared` | 扫描 + `guardian` 隔离审查 |
+| | **27** | | | |
 
-> 5 个模式插件（2026-11-28 静态核对）：`manual` = `novel.bookscan`、`novel.manual.workbench`；`auto` = `novel.autowrite`、`novel.auto.workbench`；`shared` = `novel.typography`。
+> 7 个模式插件（2026-12-02 静态核对）：`manual` = `novel.bookscan`、`novel.manual.workbench`、`novel.publish`、`novel.community`；`auto` = `novel.autowrite`、`novel.auto.workbench`；`shared` = `novel.typography`。
 
 > 模式归属规则：内置 API 模块与插件管理器为 `shared`（两种模式都复用其数据 / 能力）；
 > 目录插件按父目录名推导（`local` → `shared`）。缺省（未声明）一律按 `shared`。
@@ -101,7 +101,7 @@
 
 ## 四、模式插件（`apps/plugins/{manual,auto,shared}/*/`）
 
-这里的 **5 个**插件都有各自的 `plugin.json` manifest；**父目录名 = 适用模式**（`local/` 为运行时 AI 动态创建区，不随仓库分发）。
+这里的 **7 个**插件都有各自的 `plugin.json` manifest；**父目录名 = 适用模式**（`local/` 为运行时 AI 动态创建区，不随仓库分发）。
 
 ### 4.1 `novel.autowrite` —— 自动写作引擎（`auto/`，85 个文件，本仓最重插件）
 
@@ -150,7 +150,27 @@
 - **权限**：`[]`（无服务端权限声明；`server/index.ts` 是刻意 no-op，仅为过 G1 结构门）
 - **web 注入**：`projectPanels`、`workbench`、`capability`；入口 `web/index.tsx`（8 个面板 + 工作台壳 + 3 个能力实现）
 
-> 这两个 `workbench` 插件各自带 `plugin.json` 与 web 入口，会被目录扫描加载；但**不在 `pnpm verify:modes` 的断言清单内**（该脚本只断言 bookscan / worldbuilding / autowrite / typography 四个）。
+> 这两个 `workbench` 插件各自带 `plugin.json` 与 web 入口，会被目录扫描加载；但**不在 `pnpm verify:modes` 的断言清单内**（该脚本断言 worldbuilding / bookscan / publish / community / autowrite / typography 六个）。
+
+
+### 4.6 `novel.publish` —— 发布中心（`manual/`，7 个文件）
+
+- **模式**：`manual`（目录 `manual/` + `modes: ["manual"]`）
+- **权限**：`routes`、`db:global`、`db:project`
+- **作用**：把定稿章节整理成平台发布包（阅文·起点 / 番茄 / 七猫 / 通用），做发布前预检并记录发布进度；**不保存平台账号、不代登录、不自动提交**
+- **服务端路由**（`/api/plugins/publish`）：`GET /platforms`、`GET /preview`、`POST /package`、`GET|PUT /config`、`GET|POST /records`、`DELETE /records/:id`
+- **存储**：项目级 KV —— `config`（默认平台、笔名覆盖、作者后台地址覆盖）、`records`（发布记录，上限 500）
+- **Web 面**：面板「发布中心」+ 设置区「发布中心」+ Ctrl+K 命令；支持逐章复制、整本 TXT 下载、发布信息/清单复制、作者后台跳转
+
+### 4.7 `novel.community` —— 拼字社区（`manual/`，7 个文件）
+
+- **模式**：`manual`（目录 `manual/` + `modes: ["manual"]`）
+- **权限**：`routes`
+- **作用**：局域网拼字房。房间码加入，SSE 实时同步昵称、目标字数与进度；**只同步字数，不同步正文**；不做账号与公网托管
+- **服务端路由**（`/api/plugins/community`）：`GET /network`、`POST /rooms`、`POST /rooms/:code/join`、`POST /rooms/:code/progress`、`POST /rooms/:code/ping`、`POST /rooms/:code/leave`、`GET /rooms/:code`、`GET /rooms/:code/stream`（SSE）、`DELETE /rooms/:code`
+- **存储**：房间只在内存（进程重启清空）；成员 5 分钟无心跳移除、房间上限 6 小时，定时清理
+- **Web 面**：面板「拼字房」+ 独立路由 `/community`（供局域网其他设备直接打开）+ Ctrl+K 命令
+- **部署提示**：局域网访问需以 `HOST=0.0.0.0` 启动服务；桌面端默认只绑定 `127.0.0.1`，面板会给出提示
 
 ---
 
@@ -230,6 +250,8 @@
 | `novel.autowrite` | `auto` | 21 个技能图标（`chatRail` 注册已删除；该扩展点当前无宿主消费点） |
 | `novel.typography` | `shared` | 面板「字体排版」+ 设置区「字体排版」（通用栏）+ 命令「切换显示粗细」 |
 | `novel.bookscan` | `manual` | 命令（1 条） |
+| `novel.publish` | `manual` | 面板「发布中心」+ 设置区「发布中心」+ 命令（1 条） |
+| `novel.community` | `manual` | 面板「拼字房」+ 顶级路由 `/community` + 命令（1 条） |
 
 > 即：一个插件能提供的 UI 形态，从「一个面板」到「接管整个工作台」都有实例可参照 —— 想加什么，先看上表里谁的写法最接近。
 > `novel.manual.workbench`（manual）与 `novel.auto.workbench`（auto）**物理互斥**，由消费侧按 `project.mode` 二选一。
