@@ -165,6 +165,18 @@ importers:
         specifier: ^5.0.0
         version: 5.0.13(@types/react@19.2.14)(react@19.2.6)(use-sync-external-store@1.7.0(react@19.2.6))
 
+  apps/plugins/manual/publish:
+    dependencies:
+      '@novel/core':
+        specifier: workspace:*
+        version: link:../../../../packages/core
+      '@novel/db':
+        specifier: workspace:*
+        version: link:../../../../packages/db
+      '@novel/shared':
+        specifier: workspace:*
+        version: link:../../../../packages/shared
+
   apps/plugins/manual/workbench:
     dependencies:
       '@novel-plugins/data-core':

@@ -1,0 +1,12 @@
+{
+  "name": "@novel-plugins/publish",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "发布中心插件（目录插件；package.json 仅用于让服务端解析 @novel/db 等工作区包）",
+  "dependencies": {
+    "@novel/core": "workspace:*",
+    "@novel/db": "workspace:*",
+    "@novel/shared": "workspace:*"
+  }
+}
