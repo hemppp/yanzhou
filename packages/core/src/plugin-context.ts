@@ -472,6 +472,11 @@ export interface WebPluginContext extends BasePluginContext {
    */
   registerBuiltinBubble(def: BuiltinBubbleDef): () => void;
   /**
+   * `registerBuiltinBubble` 的新名（ADR D9，manifest 白名单为 `builtinPanel`）。
+   * 宿主两者都实现、同落点；保留旧名兼容已发布插件，新插件建议用此名。
+   */
+  registerBuiltinPanel?(def: BuiltinBubbleDef): () => void;
+  /**
    * 注册跨模块能力实现（name 取自 core 常量 WEB_CAPABILITIES）。
    * 返回注销函数；同 name 后注册覆盖前者。
    */

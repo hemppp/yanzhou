@@ -45,6 +45,13 @@ describe('G0 Manifest 门：validateManifest', () => {
     expect(() => validateManifest({ ...baseManifest, web: { inject: ['sidebar' as never] } })).toThrow(/manifest 校验失败/);
   });
 
+  it('接受 builtinPanel 新名与旧名（ADR D9 双名并存）', () => {
+    // 新名：ADR D9 更名后的推荐写法
+    expect(() => validateManifest({ ...baseManifest, web: { inject: ['builtinPanel'] } })).not.toThrow();
+    // 旧名：已发布插件可能还没迁移，白名单必须继续兼容
+    expect(() => validateManifest({ ...baseManifest, web: { inject: ['builtinBubble'] } })).not.toThrow();
+  });
+
   it('拒绝绝对路径入口', () => {
     expect(() => validateManifest({ ...baseManifest, serverEntry: 'C:\\evil\\index.ts' })).toThrow(/相对路径/);
     expect(() => validateManifest({ ...baseManifest, webEntry: '/etc/passwd' })).toThrow(/相对路径/);

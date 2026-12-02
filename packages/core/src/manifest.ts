@@ -69,7 +69,8 @@ export const WEB_SERVICES = [
   'skills',          // ctx.registerSkillIcons（技能选择器图标，随技能归插件所有）
   'chatRail',        // ctx.registerChatRail（AI 聊天浮窗左缘功能气泡栏，插件可接管）
   'workbench',       // ctx.registerWorkbench（模块级工作台根组件，按模式单槽；缺席渲染 <WorkbenchMissing/>）
-  'builtinBubble',   // ctx.registerBuiltinBubble（内核内置气泡浮窗组件，按 def.key 键控多槽）
+  'builtinBubble',   // 旧名（ADR D9 起为 deprecated 别名：ctx.registerBuiltinBubble，内核内置气泡浮窗组件）
+  'builtinPanel',    // ctx.registerBuiltinPanel（ADR D9 新名，与上一项同落点；双名并存兼容已发布插件）
   'capability',      // ctx.registerCapability / ctx.getCapability（跨模块能力注册/获取）
   'api',             // ctx.api（带鉴权 fetch）
 ] as const;
