@@ -68,7 +68,7 @@ apps/plugins/
 | `modes` | — | 适用创作模式，`PluginMode[]`（`manual` / `auto` / `shared`）；**缺省（或空数组）视为 `['shared']`**。必须与插件所在模式目录一致，否则 G2.5 拒绝（`MODE_MISMATCH`）；与 `permissions` / `inject` 无耦合 |
 | `permissions` | ✅ | 白名单子集：`routes, db:global, db:project, ai:tools, ai:skills, ai:agents, ai:providers, events, settings, scheduler` |
 | `server.inject` | — | 白名单子集：`routes, services, db, ai, events, hooks, settings, scheduler, prompt` |
-| `web.inject` | — | 白名单子集：`routes, projectPanels, commands, settings, editor, toolbar, selection, skills, chatRail, api` |
+| `web.inject` | — | 白名单子集：`routes, projectPanels, commands, settings, editor, toolbar, selection, skills, chatRail, workbench, builtinBubble, builtinPanel, capability, api` |
 | `serverEntry` | — | Server 入口相对路径，默认 `./server/index.ts`；**仅允许插件目录内相对路径**（绝对路径 / `..` 穿越 → `ENTRY_UNSAFE`） |
 | `webEntry` | — | Web 入口相对路径，默认 `./web/index.tsx`，同上 |
 | `db.globalMigrations` / `db.projectMigrations` | — | 迁移目录 |
