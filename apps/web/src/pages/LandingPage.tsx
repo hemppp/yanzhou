@@ -92,6 +92,14 @@ export function LandingPage() {
             </button>
           </div>
           <div className="landing-nav-actions">
+            <a
+              className="landing-nav-link"
+              href="https://github.com/hemppp/yanzhou"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub
+            </a>
             <button
               type="button"
               className="nm-btn-apple-primary"
@@ -291,6 +299,14 @@ export function LandingPage() {
       <footer className="landing-footer">
         <span className="landing-footer-brand">砚舟</span>
         <span className="landing-footer-note">本地优先 · 数据存在你自己的机器上</span>
+        <a
+          className="landing-footer-link"
+          href="https://github.com/hemppp/yanzhou"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub
+        </a>
         <span>&copy; {new Date().getFullYear()}</span>
       </footer>
     </div>

@@ -55,7 +55,7 @@ const TMP_DIR = path.join(ROOT, '.workbuddy', 'tmp-verify-mode');
 //   重新注册。t10 剥离期把 (d3)/(d4) 改写为「恒 404 且非模式门禁」，其前提已失效，
 //   故本轮**恢复原探针语义**（见下方 d) 段注释）。
 const AUTO_ONLY_IDS = ['novel.autowrite'];                     // 仅 AI 写作
-const MANUAL_ONLY_IDS = ['novel.worldbuilding', 'novel.bookscan', 'novel.publish', 'novel.community']; // 仅手写台
+const MANUAL_ONLY_IDS = ['novel.worldbuilding', 'novel.bookscan', 'novel.publish']; // 仅手写台
 const SHARED_IDS = ['novel.typography'];                       // 两种模式共享
 // 跨模式门禁的探针路由（auto 专属插件 novel.autowrite 的实现路由；回仓后已注册）
 const AUTO_ROUTE = '/api/plugins/autowrite/pipeline';

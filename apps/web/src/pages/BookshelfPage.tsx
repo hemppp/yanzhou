@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, X, BookOpen, Settings, ArrowDown, ArrowUp, Construction } from 'lucide-react';
+import { Search, Plus, X, BookOpen, Settings, ArrowDown, ArrowUp, Construction, Github } from 'lucide-react';
 import { safeConfirm } from '@/utils/safeConfirm';
 import { AddBookModal } from '@/components/ui/AddBookModal';
 import { BookCard } from '@/components/ui/BookCard';
@@ -421,6 +421,19 @@ export function BookshelfPage() {
                   </div>
                 </>
               )}
+
+              {/* GitHub 仓库入口（与设置同一套方形描边图标按钮） */}
+              <a
+                href="https://github.com/hemppp/yanzhou"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="bs-icon-btn"
+                aria-label="GitHub 仓库"
+                title="GitHub 仓库"
+                style={{ textDecoration: 'none' }}
+              >
+                <Github size={16} strokeWidth={1.6} />
+              </a>
 
               {/* 设置：图标按钮改成方形描边（与输入框、主按钮同一套形态语言） */}
               <button

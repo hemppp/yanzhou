@@ -109,6 +109,7 @@ html {
   color: var(--landing-text-secondary);
   cursor: pointer;
   padding: 0;
+  text-decoration: none;
   transition: color 0.15s ease;
 }
 
@@ -756,6 +757,16 @@ html {
   flex: 1;
   text-align: center;
   color: var(--landing-text-muted);
+}
+
+.landing-footer-link {
+  color: var(--landing-text-secondary);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.landing-footer-link:hover {
+  color: var(--landing-text-primary);
 }
 
 /* ===== Media Queries ===== */
