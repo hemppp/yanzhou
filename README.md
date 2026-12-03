@@ -16,7 +16,6 @@
 - **大纲与笔记** — 树形大纲 + 便签式笔记
 - **数据统计** — 写作目标、习惯追踪、成就系统
 - **发布中心** — 起点 / 番茄 / 七猫 / 通用平台的发布包、发布前预检与发布记录（不代登录、不自动提交）
-- **拼字社区** — 局域网房间码拼字，SSE 实时同步字数进度（只同步计数，不同步正文）
 - **导出** — Markdown / TXT / Word / PDF（打印）与 `.novelmuse` 项目打包
 
 ---
@@ -42,12 +41,12 @@ apps/server = cordis Context 宿主
     ├─ 18 个业务模块       projects / chapters / characters / …（modes: shared）
     ├─ novel.ai           tools / skills / agents
     ├─ plugin-manager     插件管理（shared）
-    └─ 目录插件（8）       manual: worldbuilding（示例） / novel.bookscan / novel.manual.workbench / novel.publish / novel.community
+    └─ 目录插件（7）       manual: worldbuilding（示例） / novel.bookscan / novel.manual.workbench / novel.publish
                           auto:   novel.autowrite / novel.auto.workbench
                           shared: novel.typography
 ```
 
-服务端已全面迁移到 cordis 插件基座 —— **18 个 API 模块 + AI 层 + 管理端 + 目录插件**全部以插件形式装配（运行时共 **27** 个插件）；`packages/core` 退化为**纯契约包**。
+服务端已全面迁移到 cordis 插件基座 —— **18 个 API 模块 + AI 层 + 管理端 + 目录插件**全部以插件形式装配（运行时共 **26** 个插件）；`packages/core` 退化为**纯契约包**。
 插件契约：`{ name, inject, apply(ctx, config) }`，通过 `ctx.routes / ctx.db / ctx.ai / ctx.events` 注入能力，`ctx.plugin()` 挂载、fiber 隔离、`dispose()` 卸载。
 
 **插件按创作模式物理拆分**（2026-09）：`apps/plugins/{manual,auto,shared}`（另有运行时动态区 `local/`，不随仓库分发），父目录名即插件适用模式；manifest 新增 `modes` 字段（`manual`/`auto`/`shared`，缺省 `['shared']`）。宿主 `HOST_MODE=manual|auto|all` 可在启动期裁剪插件集合；跨模式请求 `/api/plugins/*` 返回 404 `PLUGIN_MODE_MISMATCH`；目录与 `modes` 不一致由安装门 G2.5 拒绝（`MODE_MISMATCH`）。详见 [`docs/architecture/plugin-standard.md`](docs/architecture/plugin-standard.md)。
@@ -79,8 +78,6 @@ pnpm build && pnpm start:server   # 生产：静态资源由基座托管
 
 **本地版无账号体系**：没有注册/登录/管理员页面，所有请求自动以唯一的本地用户身份执行。
 
-**局域网拼字**：拼字社区默认只服务本机；其他设备加入需要以 `HOST=0.0.0.0` 启动 server（桌面端默认绑定 `127.0.0.1`，面板会给出提示）。
-
 **运行测试**
 
 ```bash
@@ -100,7 +97,7 @@ apps/
 ├── desktop/      Electron 桌面壳（便携版打包，见 docs/architecture/desktop-packaging-adr.md）
 ├── agents/       Python Strands Agents 微服务（可选，docker profile）
 └── plugins/            按创作模式物理拆分（父目录名 = 适用模式）
-    ├── manual/          仅手写台：worldbuilding（示例）/ novel.bookscan / publish / community / workbench
+    ├── manual/          仅手写台：worldbuilding（示例）/ novel.bookscan / publish / workbench
     ├── auto/            仅 AI 写作：novel.autowrite / workbench
     └── shared/          两种模式共享：typography（插件）/ data-core · ui-kit · ui-graph（前端共享包）
 packages/
