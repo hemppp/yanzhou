@@ -1279,6 +1279,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .ProseMirror:focus {
   outline: none !important;
 }
+/* 停笔预判的 ghost text（Decoration widget，不进文档模型）。
+   颜色取墨色淡档、无底色：读起来像「还没写下去的念头」，而不是被选中的文本。
+   pointer-events: none 是必须的 —— 否则用户点到预览文字上会丢失编辑焦点。 */
+.nm-ghost-text {
+  color: hsl(var(--ink-pale));
+  opacity: 0.72;
+  pointer-events: none;
+  user-select: none;
+  white-space: pre-wrap;
+}
 .ProseMirror .is-empty::before {
   content: attr(data-placeholder);
   color: hsl(var(--ink-pale));

@@ -34,6 +34,7 @@ import {
   runTimelineAnalysis,
 } from '../ai/index.js';
 import { runChatAgentWithTools } from '../ai/agents/chat-agent.js';
+import { buildGhostMessages, countChars, sanitizeGhost } from '../ai/agents/ghost-agent.js';
 import { runNovelAgentStream } from '../ai/agents/sdk/agent.js';
 import {
   ensureToolsRegistered, ENTITY_TOOL_NAMES, PLUGIN_TOOL_NAMES, READ_TOOL_NAMES,
@@ -186,6 +187,21 @@ const styleSchema = z.object({
 const rhythmSchema = z.object({
   text: z.string().min(1, '章节文本不能为空').max(500000),
   chapterTitle: z.string().optional(),
+});
+
+/**
+ * Ghost Text 预判：停笔时的内联续写提示。
+ *
+ * 预算刻意收紧：局部原文 2000 字、笔记 4000 字、输出 25 字 ——
+ * 这个接口在停笔时高频调用，体积直接决定延迟。
+ */
+const ghostSchema = z.object({
+  beforeText: z.string().max(2000, '光标前文本过长'),
+  afterText: z.string().max(2000).optional(),
+  storyNote: z.string().max(4000).optional(),
+  projectName: z.string().max(200).optional(),
+  chapterTitle: z.string().max(200).optional(),
+  maxChars: z.number().int().min(8).max(25).optional(),
 });
 
 const chatSchema = z.object({
@@ -640,6 +656,42 @@ aiRouter.post('/analyze-rhythm', requireAuth, ensureConfigMiddleware, aiRateLimi
   }, { signal });
 
   return c.json({ success: true, data: result });
+});
+
+/**
+ * 停笔预判（Ghost Text）。
+ *
+ * 设计取舍：
+ *   · 独立限流 40 次/分钟 —— 比普通 AI 端点宽，但仍能拦住失控的客户端循环；
+ *   · 任何失败都返回 200 + 空串，前端据此不显示 ghost，绝不让写作被打断；
+ *   · maxTokens 给 1024：思考型模型会先出 reasoning，**思考 token 计入 maxTokens**；
+ *     实测给 64 时 reasoning 直接吃满预算，正文为空（服务端日志：finish_reason=length）。
+ *     1024 对这版原型足够，且输出本身仍被 sanitizeGhost 截到 25 字以内。
+ */
+const ghostRateLimit = rateLimit({ maxRequests: 40, windowMs: 60_000, keyBy: 'user' });
+
+aiRouter.post('/ghost', requireAuth, ensureConfigMiddleware, ghostRateLimit, zValidator('json', ghostSchema), async (c) => {
+  const body = c.req.valid('json') as z.infer<typeof ghostSchema>;
+  const startedAt = Date.now();
+
+  try {
+    const chat = await getChat(c.get('user')?.id);
+    const messages = buildGhostMessages(body);
+    /**
+     * ★ 延迟硬上限 6 秒：实测同一个推理模型在 ghost 提示词下 1.6s – 45s 不等。
+     *   停笔提示超过几秒就没有意义了，宁可返回空串也不让用户等。
+     *   与客户端断开信号合并：任一触发都中止。
+     */
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(6000)]);
+    const raw = await chat(messages, { temperature: 0.8, maxTokens: 1024 }, signal);
+    const ghost = sanitizeGhost(raw, body.maxChars);
+    console.log(`[ghost] ${Date.now() - startedAt}ms raw=${countChars(raw)} out=${countChars(ghost)}`);
+    return c.json({ success: true, data: { ghost } });
+  } catch (e) {
+    // 预判是旁路能力：失败一律静默降级，不抛错、不打断输入
+    console.warn('[ghost] 预判失败（已静默）:', e instanceof Error ? e.message : e);
+    return c.json({ success: true, data: { ghost: '' } });
+  }
 });
 
 aiRouter.post('/chat', requireAuth, ensureConfigMiddleware, aiRateLimit, zValidator('json', chatSchema), async (c) => {
