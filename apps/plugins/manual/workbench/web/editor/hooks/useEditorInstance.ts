@@ -12,6 +12,8 @@ import { AnnotationExtension } from '../extensions/AnnotationExtension';
 import { AnnotationBlockExtension } from '../extensions/AnnotationBlockExtension';
 import { LeadCharacterHighlight } from '../extensions/LeadCharacterHighlight';
 import { JumpHighlightExtension } from '../extensions/JumpHighlightExtension';
+import { GhostTextExtension } from '../extensions/GhostTextExtension';
+import { useGhostText } from './useGhostText';
 import { useChapterStore, useStatsStore, useForeshadowStore, useAnnotationStore, useCharacterStore, cascadeCleanChapterClient } from '@novel-plugins/data-core/stores';
 import { useEditorStore } from '@novel-plugins/data-core/stores';
 import { saveSnapshot } from '@novel-plugins/data-core/data/databaseService';
@@ -225,6 +227,8 @@ export function useEditorInstance({ initialContent, styleProfile }: UseEditorIns
       LeadCharacterHighlight.configure({ names: [] }),
       // 时间线跳转后的正文片段高亮（Decoration 驱动，见编辑器扩展注释）
       JumpHighlightExtension,
+      // 停笔预判：灰色 ghost text（Decoration widget，不进文档、不进 undo 栈）
+      GhostTextExtension,
     ];
     // 单个插件扩展构造失败只跳过该扩展，不能让整个编辑器起不来
     for (const def of pluginEditorExtensions) {
@@ -276,6 +280,10 @@ export function useEditorInstance({ initialContent, styleProfile }: UseEditorIns
   //   重建后 EditorPage 的 [currentChapterId, editor] effect 会从 store/本地缓存
   //   重新注入正文，配合上方的抢先落盘不会丢字。
   }, [extensions]);
+
+  // 停笔预判：光标停住 900ms 后请求一段灰色 ghost text；任何输入/移动光标都会清除。
+  // 原型阶段先无条件启用，后续可接用户设置或红石开关。
+  useGhostText(editor, { enabled: true });
 
   // 将 editor 实例写入全局 store，供兄弟组件（如 ChatPanel）读取
   const setGlobalEditor = useEditorStore(s => s.setEditor);
