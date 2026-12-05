@@ -14,6 +14,7 @@
  *     ├─ manifest.json                              ← D14.2 冻结字段的更新源清单
  *     ├─ novelmuse-app-<version>.zip                ← 应用本体（后端 + 前端）
  *     ├─ novel.bookscan-<version>.zip
+ *     ├─ novel.publish-<version>.zip
  *     ├─ novel.autowrite-<version>.zip
  *     ├─ novel.auto.workbench-<version>.zip
  *     ├─ novel.manual.workbench-<version>.zip
@@ -22,7 +23,7 @@
  * 输入（D17.1）：
  *   apps/web/dist/                        已构建前端（D16.2 extraResources → resources/web-dist）
  *   apps/desktop/payload/app-server/      已生成 server 负载（build-server-payload.mjs 产出）
- *   apps/plugins/**\/plugin.json          5 个磁盘插件（全部 0.1.0）
+ *   apps/plugins/**\/plugin.json          6 个磁盘插件（全部 0.1.0）
  *   apps/desktop/package.json#version     应用版本（zip 名与 manifest.version）
  *
  * 冻结要求 → 实现点对照：
@@ -30,7 +31,7 @@
  *   D17.3  sha256 一律 64 位**小写十六进制**，写进 manifest.json
  *   D17.3  zip 内 entry 路径**相对包根**，不得含前导 `/`、不得含 `..` 段
  *          （与 D14.3-2 的 `assertSafeEntryName` 互为正反；写包前逐条自检，违规即 fail closed）
- *   D17.3  plugins[] 恰好 **5** 个磁盘插件；builtin（`apps/server/src/plugin/builtin.ts` 的 21 条）
+ *   D17.3  plugins[] 恰好 **6** 个磁盘插件；builtin（`apps/server/src/plugin/builtin.ts` 的 21 条）
  *          与 `@novel-plugins/worldbuilding` **不列入**（它们随应用本体更新）
  *   D17.3  **幂等**：重复运行覆盖同名产物、清除旧版本 zip；且 zip **字节级稳定**
  *          （entry 时间戳钉死为常量，故 sha256 在复跑之间不变）
@@ -79,13 +80,14 @@ function resolveEntryTime() {
 const ENTRY_TIME = resolveEntryTime();
 
 /**
- * D17.2 冻结的 5 个磁盘插件：`id`（= zip 文件名 + manifest.plugins[].id）
+ * D17.2 冻结的 6 个磁盘插件：`id`（= zip 文件名 + manifest.plugins[].id）
  * 与**所在目录**（目录名与 id 不一致：`auto/workbench` ⇒ `novel.auto.workbench`，
  * `manual/workbench` ⇒ `novel.manual.workbench`）。
  * 顺序与 D17.2 的清单逐字一致。
  */
 const PLUGIN_SOURCES = [
   { id: 'novel.bookscan', relDir: ['manual', 'novel.bookscan'] },
+  { id: 'novel.publish', relDir: ['manual', 'publish'] },
   { id: 'novel.autowrite', relDir: ['auto', 'novel.autowrite'] },
   { id: 'novel.auto.workbench', relDir: ['auto', 'workbench'] },
   { id: 'novel.manual.workbench', relDir: ['manual', 'workbench'] },
@@ -258,7 +260,7 @@ function main() {
   }
   log(`应用版本：${appVersion}`);
 
-  // ---- 1) 插件集合校验（D17.3：恰好 5 个磁盘插件，builtin 不列入）----
+  // ---- 1) 插件集合校验（恰好 6 个磁盘插件，builtin 不列入）----
   const disk = scanDiskPluginJson();
   const diskIds = disk.map((d) => d.manifest.id);
   const wanted = PLUGIN_SOURCES.map((p) => p.id);
@@ -307,7 +309,7 @@ function main() {
     { dir: WEB_DIST_DIR, prefix: 'web-dist' },
   ]);
 
-  // ---- 4) 5 个插件 zip（文件名用插件 id）----
+  // ---- 4) 6 个插件 zip（文件名用插件 id）----
   const builtPluginZips = [];
   for (const p of pluginEntries) {
     const zipName = `${p.spec.id}-${p.version}.zip`;

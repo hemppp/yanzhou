@@ -19,7 +19,7 @@
  *   app-server/node_modules/<第三方闭包>           运行期依赖闭包（确定性闭包计算，非整目录拷贝）
  *   app-server/node_modules/tsx                     Mode B 的 TS 加载器
  *   app-server/pnpm-workspace.yaml                  仓库根同名文件逐字副本（4 处路径解析依赖该标记）
- *   seed-plugins/{auto,manual,shared}/**            5 个磁盘插件（不含 node_modules）
+ *   seed-plugins/{auto,manual,shared}/**            6 个磁盘插件（不含 node_modules）
  *
  * 明确排除（D4.2，2026-10-06 方案 A 修订）：
  *   - apps/plugins/**\/node_modules/**
@@ -216,11 +216,12 @@ function collectRootDeps() {
   }
   // builtin.ts 的动态 import 目标（D4.3 #3–23 第 21 条）
   addFrom(path.join(REPO, 'apps', 'plugins', 'manual', 'worldbuilding', 'package.json'));
-  // 5 个磁盘插件的 server 侧入口（F13：依赖 <PLUGINS_ROOT>/node_modules 才能解析 hono）
+  // 6 个磁盘插件的 server 侧入口（F13：依赖 <PLUGINS_ROOT>/node_modules 才能解析 hono）
   for (const rel of [
     ['auto', 'novel.autowrite'],
     ['auto', 'workbench'],
     ['manual', 'novel.bookscan'],
+    ['manual', 'publish'],
     ['manual', 'workbench'],
     ['shared', 'typography'],
   ]) {
@@ -381,11 +382,12 @@ function main() {
   );
   log('pnpm-workspace.yaml → app-server/pnpm-workspace.yaml');
 
-  // ---- 6) seed-plugins：5 个磁盘插件（排除 node_modules）----
+  // ---- 6) seed-plugins：6 个磁盘插件（排除 node_modules）----
   for (const rel of [
     ['auto', 'novel.autowrite'],
     ['auto', 'workbench'],
     ['manual', 'novel.bookscan'],
+    ['manual', 'publish'],
     ['manual', 'workbench'],
     ['shared', 'typography'],
   ]) {
@@ -406,7 +408,8 @@ function main() {
     ['hono（插件依赖，F13）', path.join(destNm, 'hono', 'package.json')],
     ['drizzle-orm', path.join(destNm, 'drizzle-orm', 'package.json')],
     ['pnpm-workspace.yaml 标记', path.join(APP_SERVER, 'pnpm-workspace.yaml')],
-    ['seed 插件 plugin.json ×1', path.join(SEED, 'manual', 'novel.bookscan', 'plugin.json')],
+    ['seed 插件 plugin.json（bookscan）', path.join(SEED, 'manual', 'novel.bookscan', 'plugin.json')],
+    ['seed 插件 plugin.json（publish）', path.join(SEED, 'manual', 'publish', 'plugin.json')],
   ];
   const failed = [];
   for (const [label, p] of checks) {

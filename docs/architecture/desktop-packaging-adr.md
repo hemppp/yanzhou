@@ -1162,6 +1162,7 @@ release/updates/
 ├─ manifest.json                              ← 更新源清单（D14.2 字段）
 ├─ novelmuse-app-<version>.zip                ← 应用本体（后端 + 前端）
 ├─ novel.bookscan-<version>.zip
+├─ novel.publish-<version>.zip
 ├─ novel.autowrite-<version>.zip
 ├─ novel.auto.workbench-<version>.zip
 ├─ novel.manual.workbench-<version>.zip
@@ -1172,11 +1173,15 @@ release/updates/
 - `release/updates/` 已在 `.gitignore:28`（`/release/`）⇒ **不入库**。
 - 每个 zip 的 `sha256` 必须是**小写十六进制**，写进 `manifest.json`（D14.2）。
 - zip 内路径**必须相对包根**，不得含前导 `/` 或 `..`（与 D14.3-2 的校验互为正反）。
-- `manifest.json` 的 `plugins[]` 必须含 **5** 个磁盘插件；**builtin 插件（`apps/server/src/plugin/builtin.ts` 的 21 条）不列入**（它们是 server 的一部分，随应用本体更新）。
+- `manifest.json` 的 `plugins[]` 必须含 **6** 个磁盘插件（2026-12-03 起新增 `novel.publish`）；**builtin 插件（`apps/server/src/plugin/builtin.ts` 的 21 条）不列入**（它们是 server 的一部分，随应用本体更新）。
 - `@novel-plugins/worldbuilding` **不列入** `plugins[]`（它是 builtin，`builtin.ts:55-65`）⇒ 其更新随应用本体。
 - 脚本**幂等**：重复运行覆盖同名产物，不残留旧版本 zip。
 
 ### D17.4 zip 库选择（冻结）
+
+> **2026-12-03 修订**：新增 `novel.publish`（发布中心）插件，磁盘插件集合 **5 → 6**；
+> `build-update.mjs` 的 `PLUGIN_SOURCES` 已同步，manifest 的 `plugins[]` 会包含该插件。
+
 用 **`yauzl` ^3.4.0**（读取）——`updater.ts` 侧只需要**读** zip（解压下载的更新包），不需要写。`build-update.mjs` 侧**需要写** zip ⇒ 用 Node 24 **无内置 zip 写入**，因此打包侧允许使用 **`adm-zip`** 作为 `devDependency`，或调用系统 `Compress-Archive`。**冻结优先顺序**：① 优先 `adm-zip`（devDependency，跨平台确定性）；② 备选 `Compress-Archive`（无新依赖，但依赖 PowerShell）。**需人工确认** `adm-zip` 的实际解析版本。
 
 **与「不得新增 dockview 之外的运行期依赖」的关系**：`yauzl` 是**桌面壳的**运行期依赖（`apps/desktop`），不是 `apps/web` 的运行期依赖 ⇒ **不违反**该范围声明（D19）。此解释为冻结口径。
