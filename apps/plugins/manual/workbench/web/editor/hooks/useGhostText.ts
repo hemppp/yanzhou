@@ -100,11 +100,17 @@ function buildStoryNote(editor: Editor, chapterId: string): string {
     .slice(Math.max(0, idx - 3), Math.max(0, idx))
     .map((c) => `第 ${c.order} 章 ${c.title}（${c.wordCount ?? 0} 字）`);
 
+  /**
+   * ★ 2026-12-06：笔记改成「只做背景」。
+   *   对照实验里，旧进度（上一晚的事件）会把新场景开头的预判拉回去；
+   *   这里减少尾部段落（6 → 3），并明确标注它只用于人物/设定一致性 ——
+   *   情节推进交给【光标前文本】。
+   */
   const paragraphs = fullText.split(/\n+/).map((s) => s.trim()).filter(Boolean);
-  const tail = paragraphs.slice(-6).join('\n');
+  const tail = paragraphs.slice(-3).join('\n');
   const note = [
-    prevTitles.length ? `【前情章节】\n${prevTitles.join('\n')}` : '',
-    tail ? `【本章已写内容（末尾）】\n${tail.slice(-NOTE_MAX_CHARS)}` : '',
+    prevTitles.length ? `【前情章节（仅背景）】\n${prevTitles.join('\n')}` : '',
+    tail ? `【本章已写内容（末尾，仅背景）】\n${tail.slice(-NOTE_MAX_CHARS)}` : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -163,8 +169,8 @@ export function useGhostText(editor: Editor | null, options: UseGhostTextOptions
       const controller = new AbortController();
       abortRef.current = controller;
       requestedPosRef.current = around.pos;
-      // 客户端兜底超时：停笔提示迟到就没有意义（服务端也有 6s 上限，双保险）
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      // 客户端兜底超时：比服务端 10s 略长，避免两端同时掐断时把错误当成网络失败
+      const timeout = setTimeout(() => controller.abort(), 12000);
 
       try {
         const res = await fetch(

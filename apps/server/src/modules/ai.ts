@@ -678,11 +678,12 @@ aiRouter.post('/ghost', requireAuth, ensureConfigMiddleware, ghostRateLimit, zVa
     const chat = await getChat(c.get('user')?.id);
     const messages = buildGhostMessages(body);
     /**
-     * ★ 延迟硬上限 6 秒：实测同一个推理模型在 ghost 提示词下 1.6s – 45s 不等。
-     *   停笔提示超过几秒就没有意义了，宁可返回空串也不让用户等。
+     * ★ 延迟硬上限 10 秒：实测同一个推理模型在 ghost 提示词下 1.6s – 45s 不等。
+     *   6 秒会丢掉约一半的可用样本（2026-12-06 对照实验：12 次只回 6 次），
+     *   放宽到 10 秒换取更高的出提示率；仍给客户端留出更早放弃的余量。
      *   与客户端断开信号合并：任一触发都中止。
      */
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(6000)]);
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(10000)]);
     const raw = await chat(messages, { temperature: 0.8, maxTokens: 1024 }, signal);
     const ghost = sanitizeGhost(raw, body.maxChars);
     console.log(`[ghost] ${Date.now() - startedAt}ms raw=${countChars(raw)} out=${countChars(ghost)}`);

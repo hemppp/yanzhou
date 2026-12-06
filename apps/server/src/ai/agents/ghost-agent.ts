@@ -33,8 +33,10 @@ const SYSTEM_PROMPT = `你是小说写作的内联续写助手。作者停笔时
 2. 长度不超过给定上限（汉字计数），宁可更短；遇到句号、问号、叹号、换行就停。
 3. 必须能直接接在「光标前文本」的末尾，读起来是一句话的自然延续。
 4. 不要重复光标前最后一句的内容，不要复述已经发生的事。
-5. 人物、称呼、设定以【故事笔记】为准；语感以【光标前文本】为准，两者冲突时以光标前文本为准。
-6. 如果确实没有合适的续写，输出空字符串。`;
+5. 人物、称呼、世界观设定以【故事笔记】为准；**情节走向以【光标前文本】为准**。
+6. **不要用【故事笔记】里的旧情节来接续**。如果光标前文本已经进入新场景、新时间（如「第二天清晨」），
+   就按当前场景继续，不要倒回上一段发生过的事；故事笔记只用于保证人物与设定不出错。
+7. 如果确实没有合适的续写，输出空字符串。`;
 
 /** 中文按字计，英文/数字按词粗算 */
 export function countChars(text: string): number {
@@ -53,9 +55,10 @@ export function buildGhostMessages(input: GhostInput): ChatMessage[] {
   if (input.projectName) parts.push(`【书名】${input.projectName}`);
   if (input.chapterTitle) parts.push(`【本章】${input.chapterTitle}`);
   if (input.storyNote?.trim()) {
-    parts.push('【故事笔记】', input.storyNote.trim());
+    // 标签本身就是约束：笔记只负责「人物/设定一致性」，不负责续接情节
+    parts.push('【故事笔记（仅用于人物与设定一致性，不要据此续接旧情节）】', input.storyNote.trim());
   }
-  parts.push('【光标前文本】', input.beforeText.trim() || '（本章开头，尚无正文）');
+  parts.push('【光标前文本（情节以它为准）】', input.beforeText.trim() || '（本章开头，尚无正文）');
   if (input.afterText?.trim()) {
     parts.push('【光标后文本（不要与之重复）】', input.afterText.trim().slice(0, 300));
   }
