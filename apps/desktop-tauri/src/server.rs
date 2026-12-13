@@ -243,8 +243,12 @@ async fn wait_ready(
     handshake_port: &Arc<Mutex<Option<u16>>>,
 ) -> Result<ReadyInfo, String> {
     let boot = Instant::now();
+    // 健康探针只连本机回环，必须绕开系统/环境代理：
+    // 用户开着 Clash 等全局代理时，reqwest 的 system-proxy 会把 127.0.0.1 也送进代理，
+    // 探针全部超时 → 窗口被判「启动失败」（实测：代理 127.0.0.1:7897 环境下必现）。
     let client = reqwest::Client::builder()
         .timeout(Duration::from_millis(HEALTH_PROBE_REQUEST_TIMEOUT_MS))
+        .no_proxy()
         .build()
         .map_err(|err| format!("构建健康探针 HTTP 客户端失败：{err}"))?;
 
@@ -280,8 +284,8 @@ async fn wait_ready(
         }
 
         let url = format!("http://127.0.0.1:{port}/api/health");
-        if let Ok(response) = client.get(&url).send().await {
-            if response.status().is_success() {
+        match client.get(&url).send().await {
+            Ok(response) if response.status().is_success() => {
                 if let Ok(body) = response.json::<serde_json::Value>().await {
                     let status = body["status"].as_str().unwrap_or_default().to_string();
                     let database = body["database"].as_str().unwrap_or_default().to_string();
@@ -302,6 +306,26 @@ async fn wait_ready(
                             plugins,
                         });
                     }
+                    if matches!(attempt, 1 | 5 | 10 | 20 | 25) {
+                        log_line(&format!(
+                            "健康探针 #{attempt} 未就绪：status={status}，database={database}"
+                        ));
+                    }
+                } else if matches!(attempt, 1 | 5 | 10 | 20 | 25) {
+                    log_line(&format!("健康探针 #{attempt} 响应不是合法 JSON"));
+                }
+            }
+            Ok(response) => {
+                if matches!(attempt, 1 | 5 | 10 | 20 | 25) {
+                    log_line(&format!(
+                        "健康探针 #{attempt} HTTP {}",
+                        response.status().as_u16()
+                    ));
+                }
+            }
+            Err(err) => {
+                if matches!(attempt, 1 | 5 | 10 | 20 | 25) {
+                    log_line(&format!("健康探针 #{attempt} 请求失败：{err:?}"));
                 }
             }
         }
@@ -542,10 +566,11 @@ fn build_spec(app: &AppHandle, layout: &Layout) -> Result<LaunchSpec, String> {
         layout.web_dist.to_string_lossy().into_owned(),
     );
     env.insert("PLUGIN_HOST_PORT".into(), plugin_port.to_string());
-    env.insert(
-        "PLUGIN_HOST_URL".into(),
-        format!("http://127.0.0.1:{plugin_port}"),
-    );
+    // 注意：**不要**注入 PLUGIN_HOST_URL。Rust server 看到它就会认定「外部已有插件宿主」
+    // 而跳过自己拉起 Supervisor —— 结果是 sidecar 根本不存在：
+    // /api/health 每次都要等插件查询超时（~1.5s），壳的 1s 探针全部失败、窗口被判启动失败。
+    // 只给 PORT / SIDECAR / BUN，让 server 的 Supervisor 在 plugin_port 上拉起 Bun sidecar，
+    // 启动成功后再把实际 URL 回填到 effective_config。
     if let Some(sidecar) = &layout.sidecar {
         env.insert(
             "PLUGIN_HOST_SIDECAR".into(),

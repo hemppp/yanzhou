@@ -1,6 +1,5 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "//": "打包专用 overlay：cargo tauri build --config tauri.package.conf.json。基础 tauri.conf.json 不含 resources，避免 cargo check 在 payload 尚未生成时报「resource path doesn't exist」。",
   "bundle": {
     "resources": {
       "../desktop/payload/server-rs/novel-server-rs.exe": "server-rs/novel-server-rs.exe",

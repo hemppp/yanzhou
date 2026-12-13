@@ -188,6 +188,8 @@ apps/desktop-tauri/target/debug/novel-desktop-tauri.exe
 ```bash
 cd apps/desktop-tauri
 cargo tauri build --config tauri.package.conf.json
+# 或没有全局 Tauri CLI 时：
+npx --yes @tauri-apps/cli@2 build --config tauri.package.conf.json
 ```
 
 ### 打包所需资源
@@ -208,9 +210,24 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
 资源映射：`server-rs/`、`plugin-host/`、`bun/`、`drizzle/`、`web-dist/`。
 图标直接引用现有 `apps/desktop/build-resources/icon.{ico,png}`（不复制、不改动）。
 
-### 安装包体积（实测，2026-12-10）
+### 打包踩坑（2026-12-13 实测）
 
-只做了测量，**未产出安装包**。详细拆解见 `docs/architecture/desktop-package-size.md`。
+- **overlay 配置不能写 `"//"` 注释键**：Tauri 2.13 会按 schema 严格校验
+  （`Additional properties are not allowed ('//' was unexpected)`），打包直接失败。
+  说明写在本 README 里，`tauri.package.conf.json` 只保留合法字段。
+- **不要给 server 注入 `PLUGIN_HOST_URL`**：Rust server 见到它就认定「外部已有插件宿主」，
+  不再拉起自己的 Supervisor —— sidecar 实际不存在，`/api/health` 每次都要等插件查询
+  超时（约 1.5 s），壳的 1 s 健康探针全部超时 ⇒ 窗口被判「启动失败」。
+  正确做法：只注入 `PLUGIN_HOST_PORT` / `PLUGIN_HOST_SIDECAR` / `BUN_BIN`，
+  由 server 的 Supervisor 拉起 Bun，启动后把真实 URL 回填到 `effective_config`。
+- **健康探针必须绕开系统代理**：壳的 `reqwest` 客户端要加 `.no_proxy()`，
+  否则开了全局代理（如 Clash）的环境下 127.0.0.1 探针会走代理并超时。
+
+### 安装包体积
+
+2026-12-13 已实际产出完整包（含 Bun）：`target/release/bundle/nsis/砚舟_1.4.1_x64-setup.exe`
+**62.48 MiB**（NSIS, currentUser, 未签名）。以下为 2026-12-10 的测量明细，
+详细拆解见 `docs/architecture/desktop-package-size.md`。
 
 | 场景 | 大小 |
 |---|---|
@@ -241,7 +258,12 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
 - **实际链接已验证**：`cargo build --manifest-path apps/desktop-tauri/Cargo.toml` 生成
   `target/debug/novel-desktop-tauri.exe`。为绕开 MinGW 的 `export ordinal too large`
   （cdylib 导出表上限），`[lib] crate-type` 已收窄为 `["rlib"]`（桌面端不需要 staticlib/cdylib）。
-- 未执行完整 `cargo tauri build`（本机无 Tauri CLI；打包安装器与代码签名仍需该环境）。
+- **完整打包已跑通（2026-12-13）**：`npx @tauri-apps/cli@2 build --config tauri.package.conf.json`
+  产出 NSIS 安装包 `砚舟_1.4.1_x64-setup.exe`（62.48 MiB）。
+- **打包态冒烟通过**：`target/release/novel-desktop-tauri.exe` 启动后拉起内嵌 server 与
+  Bun sidecar（20 个内置插件）；`/api/health` = ok/connected，`/api/license` = 404（会员已移除），
+  窗口正常渲染落地页。用户数据目录用 `NOVELMUSE_USER_DATA_DIR` 隔离验证。
+- 仍未做代码签名：SmartScreen 会提示未知发布者。
 
 ## 未实现项
 
