@@ -6,88 +6,161 @@
 
 ---
 
+## 现状（2026-12）
+
+- **主线是 Rust 全栈**：后端 `apps/server-rs`（axum + sqlx），前端 `apps/web-rs`
+  （Leptos 0.8 / WASM），桌面壳 `apps/desktop-tauri`（Tauri 2）。API 与旧 TS 版
+  做过逐端点对拍（0 DIFF）。
+- **React / Electron 栈保留**：`apps/web`（React SPA，参考实现）、`apps/server`
+  （cordis 插件宿主，同时是 Bun sidecar 的插件源码）、`apps/desktop`（Electron 壳）。
+- **本地优先**：无账号体系、无激活码、无每日额度；AI / 联网搜索 / 续写不限次，
+  只保留分钟级限流防误触。数据全部落在本机 SQLite。
+- **动态插件保留**：Rust server 启动时拉起 Bun sidecar 运行 cordis 插件宿主，
+  `/api/plugins/*` 反代过去；运行时挂载二十余个插件（开发态 26 个）。
+
+---
+
 ## 特性
 
-- **沉浸式编辑器** — Typora 风格 Markdown 体验、实时字数
-- **知识库** — 角色 / 物品 / 地点 / 事件时间线，含关系图
-- **伏笔系统** — 六种伏笔类型、自动阈值、逾期提醒
-- **标注系统** — 划词标注实体与伏笔，高亮 + 快速导航
-- **AI 辅助** — 实体提取、一致性检查、风格分析、续写建议
-- **大纲与笔记** — 树形大纲 + 便签式笔记
-- **数据统计** — 写作目标、习惯追踪、成就系统
-- **发布中心** — 起点 / 番茄 / 七猫 / 通用平台的发布包、发布前预检与发布记录（不代登录、不自动提交）
-- **导出** — Markdown / TXT / Word / PDF（打印）与 `.novelmuse` 项目打包
+- **沉浸式编辑器** — 类 Typora 的写作体验，自动保存、实时字数、专注模式
+- **章节与大纲** — 章节树 + 左右分栏大纲（含故事时间），跨章引用保持一致
+- **资料库** — 角色 / 物品 / 地点 / 事件 / 时间线 / 参考书 / 笔记 / 快照
+- **伏笔与批注** — 伏笔状态跟踪、划词标注实体与伏笔、快速导航
+- **AI 伴写** — 侧栏对话、选中续写、ghost 预判、实体提取、一致性检查、风格分析
+- **创作工具** — 脑洞 / 简介 / 抽卡 / 风格蒸馏，配合扫榜与联网搜索
+- **插件系统** — 按手写台 / AI 写作模式拆分，面板自由组合，第三方插件隔离运行
+- **发布与导出** — 发布前预检与发布记录；整本书按「文件夹 + 章节」导出
+- **数据面板** — 今日目标、连续写作天数、写作时长与速度
 
 ---
 
 ## 技术栈
 
+### 主线：Rust 全栈
+
+| 层 | 选型 |
+|---|---|
+| 前端 | **Leptos 0.8（CSR）· WASM** · wasm-bindgen · TipTap / dockview（vanilla bridge） |
+| 后端 | **axum** · sqlx（SQLite）· tokio |
+| 桌面 | **Tauri 2**（窗口加载内嵌 Rust server 的 origin，同源免 CORS；NSIS 安装包） |
+| 插件宿主 | Bun sidecar 运行 cordis 插件（复用 `apps/server` 的 TS 源码） |
+| 数据 | 主库 `novelmuse.db` + 每项目一库 `projects/{id}.db`，Drizzle SQL 迁移复用 |
+
+### 旧版 / 参考实现
+
 | 层 | 选型 |
 |---|---|
 | 前端 | React 19 · TypeScript · Vite 6 · Tailwind 3.4 · Zustand · Tiptap |
-| 后端 | **`@deepseek-ai/cordis` 4.0.1 插件基座** · Hono（经薄适配器接入基座 HTTP 层） |
-| 数据 | SQLite（Node：better-sqlite3 / Bun：内置 `bun:sqlite`）· 多库：主库 `novelmuse.db` + 每项目一库 `projects/{id}.db` · Drizzle ORM |
-| 运行时 | **Node.js 24**（better-sqlite3 编译于 ABI 137，**Node 22 会 `ERR_DLOPEN_FAILED`**）或 **Bun 1.4+**（自动使用 `bun:sqlite`） |
-| 工具链 | pnpm workspaces · Vitest · GitHub Actions |
+| 后端 | cordis 4 插件基座 · Hono |
+| 桌面 | Electron（并行保留的旧壳） |
+| 运行时 | Node.js 24（better-sqlite3）或 Bun 1.4+（`bun:sqlite`） |
 
 ---
 
 ## 架构
 
 ```
-apps/web  (React SPA，生产态由基座静态托管；按 project.mode 过滤插件 UI)
-    │  HTTP /api/*   (Hono 路由)
-apps/server = cordis Context 宿主
-    ├─ 18 个业务模块       projects / chapters / characters / …（modes: shared）
-    ├─ novel.ai           tools / skills / agents
-    ├─ plugin-manager     插件管理（shared）
-    └─ 目录插件（7）       manual: worldbuilding（示例） / novel.bookscan / novel.manual.workbench / novel.publish
-                          auto:   novel.autowrite / novel.auto.workbench
-                          shared: novel.typography
+浏览器 / Tauri 窗口
+   │  同源请求：/api/* → server-rs；其余路径 → 前端静态产物
+   ▼
+apps/server-rs  (axum + sqlx；托管 apps/web-rs/dist 并做 SPA 回退)
+   ├─ 17 个业务模块   projects / chapters / characters / items / locations /
+   │                  events / foreshadows / earmarks / annotations / outline /
+   │                  timeline / notes / references / snapshots / stats / search / credits
+   ├─ AI 层           config / chat / SSE / tools / agents / scan / analysis / generate / gateway
+   └─ 插件 sidecar    拉起 Bun，运行 cordis 宿主（apps/server 的插件源码 + apps/plugins）
+                      /api/plugins/*、/api/plugin-manager/* 反代 + AI 技能桥接
+
+前端产物：apps/web-rs (Leptos/WASM CSR) → apps/web-rs/dist
+SQLite：  主库（用户 / 设置 / plugin_kv）+ 每项目一库（章节 / 实体 / 快照 / 审计）
 ```
 
-服务端已全面迁移到 cordis 插件基座 —— **18 个 API 模块 + AI 层 + 管理端 + 目录插件**全部以插件形式装配（运行时共 **26** 个插件）；`packages/core` 退化为**纯契约包**。
-插件契约：`{ name, inject, apply(ctx, config) }`，通过 `ctx.routes / ctx.db / ctx.ai / ctx.events` 注入能力，`ctx.plugin()` 挂载、fiber 隔离、`dispose()` 卸载。
+插件按创作模式物理拆分：`apps/plugins/{manual,auto,shared}`（运行时动态区 `local/`
+不随仓库分发）；父目录名即适用模式，`HOST_MODE=manual|auto|all` 可在启动期裁剪。
+详见 [`docs/architecture/plugin-standard.md`](docs/architecture/plugin-standard.md)。
 
-**插件按创作模式物理拆分**（2026-09）：`apps/plugins/{manual,auto,shared}`（另有运行时动态区 `local/`，不随仓库分发），父目录名即插件适用模式；manifest 新增 `modes` 字段（`manual`/`auto`/`shared`，缺省 `['shared']`）。宿主 `HOST_MODE=manual|auto|all` 可在启动期裁剪插件集合；跨模式请求 `/api/plugins/*` 返回 404 `PLUGIN_MODE_MISMATCH`；目录与 `modes` 不一致由安装门 G2.5 拒绝（`MODE_MISMATCH`）。详见 [`docs/architecture/plugin-standard.md`](docs/architecture/plugin-standard.md)。
-
-详见 [`docs/architecture/`](docs/architecture/)。
+Rust 重写的批次、差异与对拍记录见
+[`docs/architecture/rust-rewrite-batches.md`](docs/architecture/rust-rewrite-batches.md)
+与 [`docs/architecture/frontend-rust-rewrite.md`](docs/architecture/frontend-rust-rewrite.md)。
 
 ---
 
 ## 快速开始
 
-**环境要求**：Node **24** 或 Bun **1.4+**、pnpm ≥ 8。
+### 环境要求
+
+- Node **≥ 24**、pnpm **11**（仓库固定 `pnpm@11.8.0`）或 Bun **1.4+**（构建脚本与 TS 插件宿主）
+- Rust **stable** + `wasm32-unknown-unknown` target + `wasm-bindgen-cli 0.2.130`
+- 桌面打包：Windows WebView2（Win11 自带）+ MSVC 或 MinGW 工具链
 
 ```bash
-pnpm install          # 首次安装
-pnpm dev              # 仅前端（Vite，默认 5173）
-pnpm dev:server       # 仅后端（tsx watch，3774）
-pnpm dev:server:bun   # 仅后端（Bun 运行时，自动使用 bun:sqlite）
-pnpm dev:all          # 前端 + 后端 + Python agents（可选）
-pnpm build && pnpm start:server   # 生产：静态资源由基座托管
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
-> Bun 运行时采用源码/目录分发，保留全部动态插件能力；`bun build --compile` 单文件与插件里的 bare import 不兼容，详见 [`docs/architecture/bun-runtime.md`](docs/architecture/bun-runtime.md)。
-
-> ⚠️ **better-sqlite3 是 native 模块**，ABI 必须与「安装依赖时所用的 Node 大版本」一致。
-> 切换 Node 大版本后须重跑 `pnpm install` 重新编译，否则启动即 `ERR_DLOPEN_FAILED`，
-> 并**被静默降级**为 `status:degraded` —— 不报错，只是插件全部加载失败，极难排查。
-
-> ⚠️ **`VITE_API_BASE_URL` 必须带 `/api` 后缀**（如 `http://localhost:3774/api`）。
-> 前端把它当作 API 根（默认 `/api`），相对路径（如 `/projects`）直接拼在其后；
-> **漏写 `/api`（如 `http://localhost:3774`）会让请求打到 `http://localhost:3774/projects` → 全部 API 404**（症状隐蔽，易误判为后端故障）。
-> 另：`HOST_MODE`（`manual` / `auto` / `all`，未设 = `all`）可在启动期按机器角色裁剪插件集合，见 `docs/architecture/plugin-standard.md`。
-
-**本地版无账号体系**：没有注册/登录/管理员页面，所有请求自动以唯一的本地用户身份执行。
-
-**运行测试**
+### Rust 全栈（推荐）
 
 ```bash
-pnpm verify:all                     # 全量：两侧单测 + 记忆抽查 + 插件模式/清单门禁（串行）
-pnpm -r test                        # 仅单元测试
-pnpm --filter @novel/web test:coverage
+pnpm install
+node apps/web-rs/build.mjs           # 构建前端 → apps/web-rs/dist
+
+# 后端托管前端（默认 127.0.0.1:3774）
+export WEB_DIST_PATH=apps/web-rs/dist     # PowerShell: $env:WEB_DIST_PATH='apps/web-rs/dist'
+pnpm dev:server:rust
+# 打开 http://127.0.0.1:3774
 ```
+
+常用环境变量：`PORT` / `HOST`、`DB_PATH`、`MIGRATIONS_DIR`、`PLUGINS_ROOT`、
+`BUN_BIN`、`WEB_DIST_PATH`。设置 `PLUGIN_HOST_URL` 会跳过自动拉起 sidecar
+（指向外部已运行的插件宿主）；`PLUGIN_HOST_DISABLE=1` 则完全关闭插件路由（降级 503）。
+
+### React / Electron（旧版）
+
+```bash
+pnpm dev            # 仅前端（Vite，5173）
+pnpm dev:all        # 前端 + TS 后端 + Python agents（可选）
+pnpm build && pnpm start:server
+```
+
+> ⚠️ `VITE_API_BASE_URL` 必须带 `/api` 后缀（如 `http://localhost:3774/api`），
+> 漏写会让 API 全部 404。better-sqlite3 的 ABI 必须与安装依赖时的 Node 大版本一致。
+
+### 测试与验证
+
+```bash
+cargo test --manifest-path apps/server-rs/Cargo.toml --workspace
+cargo test --manifest-path apps/desktop-tauri/Cargo.toml --lib
+
+pnpm verify:rust          # Rust 后端：health → 项目 → 章节闭环
+pnpm verify:rust:plugins  # 插件 sidecar / 反代 / 技能桥接
+pnpm verify:web:rs        # Rust 前端静态托管 + SPA 回退 + 项目 CRUD
+pnpm verify:ui:e2e        # 浏览器端到端冒烟
+pnpm verify:all           # 全量（含两侧单测、插件门禁、记忆抽查）
+```
+
+---
+
+## 桌面端打包
+
+### Tauri 2（已跑通）
+
+```bash
+# 1) 生成载荷：Rust server 二进制 + Bun 插件宿主 + Bun 运行时
+pnpm --filter @novel/desktop rust:payload
+# 2) 构建前端
+node apps/web-rs/build.mjs
+# 3) 打包（在 apps/desktop-tauri 内）
+cd apps/desktop-tauri && npx --yes @tauri-apps/cli@2 build --config tauri.package.conf.json
+```
+
+产物：`apps/desktop-tauri/target/release/bundle/nsis/砚舟_1.4.1_x64-setup.exe`
+（完整包约 **62 MiB**，含 Bun 与插件宿主；未做代码签名，SmartScreen 会提示未知发布者）。
+更细的载荷说明、打包踩坑与冒烟步骤见
+[`apps/desktop-tauri/README.md`](apps/desktop-tauri/README.md)。
+
+### Electron（并行保留）
+
+见 [`apps/desktop/README.md`](apps/desktop/README.md)。
 
 ---
 
@@ -95,20 +168,20 @@ pnpm --filter @novel/web test:coverage
 
 ```
 apps/
-├── web/          React SPA（前端插件注册表 @novel/core/web）
-├── server/       cordis 宿主：业务模块 + AI 层 + 管理端
-├── desktop/      Electron 桌面壳（便携版打包，见 docs/architecture/desktop-packaging-adr.md）
-├── agents/       Python Strands Agents 微服务（可选，docker profile）
-└── plugins/            按创作模式物理拆分（父目录名 = 适用模式）
-    ├── manual/          仅手写台：worldbuilding（示例）/ novel.bookscan / publish / workbench
-    ├── auto/            仅 AI 写作：novel.autowrite / workbench
-    └── shared/          两种模式共享：typography（插件）/ data-core · ui-kit · ui-graph（前端共享包）
+├── server-rs/       Rust 后端（axum + sqlx，crates/: core / db / domain / ai / ai-api / ai-tools / plugin-host / server）
+├── web-rs/          Leptos/WASM 前端（构建到 dist/）
+├── desktop-tauri/   Tauri 2 桌面壳（内嵌 Rust server + Bun sidecar）
+├── web/             React SPA（参考实现）
+├── server/          cordis 插件宿主（TS；同时是 Bun sidecar 的插件源码）
+├── desktop/         Electron 桌面壳
+├── agents/          Python Strands Agents 微服务（可选）
+└── plugins/         按创作模式拆分：manual / auto / shared
 packages/
-├── core/         纯契约包（manifest zod + 类型 + 浏览器安全入口）
-├── db/           数据库 Schema 与迁移
-└── shared/       共享类型定义
-scripts/          验证与运维脚本（verify / desktop / e2e / docker / tools）
-docs/             项目文档
+├── core/            插件契约包（manifest zod + 类型）
+├── db/              Drizzle Schema 与迁移（主库 + 项目库）
+└── shared/          共享类型
+scripts/             验证与运维脚本（verify / desktop / e2e / tools）
+docs/                架构与设计文档
 ```
 
 ---
@@ -117,7 +190,7 @@ docs/             项目文档
 
 | 目录 | 内容 |
 |---|---|
-| [`docs/architecture/`](docs/architecture/) | 插件架构、多智能体流水线、分层记忆、Skills 库 |
+| [`docs/architecture/`](docs/architecture/) | 插件标准、Bun 运行时、Rust 重写批次、前端 Rust 重写、桌面打包体积 |
 | [`docs/design/`](docs/design/) | [设计系统](docs/design/design-system.md) · 墨韵工艺层 · 工作台设计 |
 | [`docs/skills/`](docs/skills/) | 可复用的写作技能定义 |
 
@@ -142,4 +215,8 @@ docs/             项目文档
 
 ## 致谢
 
-[React](https://react.dev/) · [Tiptap](https://tiptap.dev/) · [Drizzle ORM](https://orm.drizzle.team/) · [Hono](https://hono.dev/) · [Zustand](https://zustand-demo.pmnd.rs/) · [cordis](https://github.com/deepseek-ai/cordis)
+[Rust](https://www.rust-lang.org/) · [axum](https://github.com/tokio-rs/axum) ·
+[sqlx](https://github.com/launchbadge/sqlx) · [Leptos](https://leptos.dev/) ·
+[Tauri](https://tauri.app/) · [React](https://react.dev/) ·
+[Tiptap](https://tiptap.dev/) · [Drizzle ORM](https://orm.drizzle.team/) ·
+[Hono](https://hono.dev/) · [cordis](https://github.com/deepseek-ai/cordis)
