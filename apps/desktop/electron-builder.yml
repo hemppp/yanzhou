@@ -78,6 +78,12 @@ extraResources:
     to: web-dist
   - from: payload/seed-plugins
     to: seed-plugins
+  # Rust 引擎（NOVELMUSE_SERVER_ENGINE=rust）的可选二进制。
+  # 由 scripts/build-rust-server.mjs 填充；纯 TS 打包时该目录为空。
+  # ⚠ 与 apps/desktop/package.json 的 build.extraResources 保持同步
+  #   （实际生效的是 package.json 的 build 块）。
+  - from: payload/server-rs
+    to: server-rs
 
 win:
   target:

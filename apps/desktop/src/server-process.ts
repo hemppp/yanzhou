@@ -80,8 +80,13 @@ const PASSWORD_FILE_MODE = 0o600;
 // 类型
 // ------------------------------------------------------------
 
-/** D4.2 的两种启动方式。 */
-export type ServerSpawnMode = 'import' | 'cli';
+/**
+ * 子进程启动方式：
+ *   - `import` —— D4.2 首选：`node --import tsx <entry>.ts`；
+ *   - `cli`    —— D4.2 备选：`node <tsx cli.mjs> <entry>.ts`；
+ *   - `rust`   —— Rust 引擎：直接 spawn `novel-server-rs[.exe]`（无参数）。
+ */
+export type ServerSpawnMode = 'import' | 'cli' | 'rust';
 
 interface ExitInfo {
   code: number | null;
@@ -121,6 +126,8 @@ export interface ServerProcessOptions {
   spawnMode?: ServerSpawnMode;
   /** 备选方式所需的 tsx CLI 入口绝对路径。 */
   tsxCliPath?: string | null;
+  /** `rust` 启动方式所需的 Rust 二进制绝对路径（见 rust-binary.ts）。 */
+  rustBinPath?: string | null;
   /** D12.4：重启额度耗尽时的回调（main.ts 弹错误对话框 + app.exit(1)）。 */
   onRestartExhausted?: (info: RestartExhaustedInfo) => void;
   /** 重启成功后的回调（端口可能变化 ⇒ main.ts 需把窗口重新加载到新 origin）。 */
@@ -335,10 +342,14 @@ export class ServerProcessController {
     this.attachStreams(child);
     this.attachLifecycle(child);
 
+    const program =
+      this.lastSpawnMode === 'rust'
+        ? (this.options.rustBinPath ?? '（未提供 rustBinPath）')
+        : this.options.entryPath;
     this.log(
       'info',
       `已启动 server 子进程（pid=${String(child.pid ?? -1)}，mode=${this.lastSpawnMode}，` +
-        `cwd=${this.options.cwd}，entry=${this.options.entryPath}）`,
+        `cwd=${this.options.cwd}，program=${program}）`,
     );
 
     // ---- ① 端口握手（D5.1 / D5.3）----
@@ -566,6 +577,21 @@ export class ServerProcessController {
   private spawnChild(): ChildProcess {
     const mode = this.options.spawnMode ?? 'import';
     this.lastSpawnMode = mode;
+
+    // Rust 引擎：直接执行二进制（无参数），其余握手/探针/日志/关停逻辑完全复用。
+    if (mode === 'rust') {
+      const bin = this.options.rustBinPath;
+      if (typeof bin !== 'string' || bin.length === 0) {
+        throw new Error('rust 启动方式需要提供 rustBinPath');
+      }
+      return spawn(bin, [], {
+        cwd: this.options.cwd,
+        env: this.options.env,
+        // D13.3 冻结：stdin 必须是管道（Rust main.rs 的 shutdown_signal 读同一令牌）
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    }
 
     let args: string[];
     if (mode === 'cli') {

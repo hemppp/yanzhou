@@ -466,6 +466,8 @@ export interface OutlineNode extends BaseEntity {
   type: OutlineNodeType;
   title: string;
   description?: string;
+  /** 故事内时间（自由文本，如「第三天 黄昏」），与 chapters.storyTime 同口径。 */
+  storyTime?: string;
   order: number;
   linkedChapterIds: string[];
   tags: string[];

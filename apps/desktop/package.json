@@ -9,14 +9,20 @@
   "scripts": {
     "icon": "python scripts/gen-icon.py",
     "payload": "node scripts/build-server-payload.mjs",
+    "plugin-host:payload": "node scripts/build-plugin-host-payload.mjs",
+    "rust:payload": "node scripts/build-server-payload.mjs && node scripts/build-rust-server.mjs && node scripts/build-plugin-host-payload.mjs",
     "bundle": "node scripts/bundle-shell.mjs",
     "dev": "node scripts/bundle-shell.mjs && electron .",
     "build": "node scripts/build-server-payload.mjs && node scripts/bundle-shell.mjs",
     "type-check": "tsc --noEmit",
+    "test": "node --test scripts/rust-binary.test.mjs",
+    "test:rust-binary": "node --test scripts/rust-binary.test.mjs",
     "dist:dir": "node scripts/build-server-payload.mjs && node scripts/bundle-shell.mjs && node scripts/native-abi.mjs stage && electron-builder --win dir --x64 && node scripts/native-abi.mjs verify",
     "dist": "node scripts/build-server-payload.mjs && node scripts/bundle-shell.mjs && node scripts/native-abi.mjs stage && electron-builder --win nsis --x64 && node scripts/native-abi.mjs verify",
     "dist:zip": "node scripts/build-server-payload.mjs && node scripts/bundle-shell.mjs && node scripts/native-abi.mjs stage && electron-builder --win --x64 --dir && node scripts/native-abi.mjs verify && node scripts/package-portable-zip.mjs",
-    "dist:local": "node scripts/dist-local.mjs dist"
+    "dist:local": "node scripts/dist-local.mjs dist",
+    "dist:rust": "node scripts/build-server-payload.mjs && node scripts/build-rust-server.mjs && node scripts/build-plugin-host-payload.mjs && node scripts/bundle-shell.mjs && node scripts/native-abi.mjs stage && electron-builder --win nsis --x64 && node scripts/native-abi.mjs verify",
+    "dist:rust:dir": "node scripts/build-server-payload.mjs && node scripts/build-rust-server.mjs && node scripts/build-plugin-host-payload.mjs && node scripts/bundle-shell.mjs && node scripts/native-abi.mjs stage && electron-builder --win dir --x64 && node scripts/native-abi.mjs verify"
   },
   "dependencies": {
     "better-sqlite3": "12.11.1",
@@ -52,7 +58,8 @@
       { "from": "payload/app-server", "to": "app-server" },
       { "from": "payload/app-server/node_modules", "to": "app-server/node_modules" },
       { "from": "../../apps/web/dist", "to": "web-dist" },
-      { "from": "payload/seed-plugins", "to": "seed-plugins" }
+      { "from": "payload/seed-plugins", "to": "seed-plugins" },
+      { "from": "payload/server-rs", "to": "server-rs" }
     ],
     "win": {
       "target": [

@@ -303,6 +303,10 @@ function main() {
   log('清理旧负载 …');
   rmrf(PAYLOAD);
   fs.mkdirSync(APP_SERVER, { recursive: true });
+  // 为可选的 Rust 后端二进制预留目录（由 scripts/build-rust-server.mjs 填充）。
+  // rmrf 会清掉它；这里重建空目录，保证 electron-builder 的
+  // extraResources({from:'payload/server-rs'}) 在纯 TS 构建时也有有效源目录。
+  fs.mkdirSync(path.join(PAYLOAD, 'server-rs'), { recursive: true });
 
   // ---- 1) server TS 源码 ----
   const serverSrc = path.join(REPO, 'apps', 'server', 'src');

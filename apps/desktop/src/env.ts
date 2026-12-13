@@ -22,7 +22,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { Logger, ServerEnv, UserDataLayout } from './types.js';
+import type { Logger, ServerEngine, ServerEnv, UserDataLayout } from './types.js';
 
 /** D6 冻结常量。 */
 const CONST_PORT = '0';
@@ -192,6 +192,25 @@ export interface BuildServerEnvOptions {
    * 时才写入子进程环境 —— 用户显式设过环境变量时以用户为准（`||` 语义）。
    */
   hostProxy?: string | null;
+  /**
+   * 后端引擎（默认 `ts`）。`rust` 时额外注入 Rust 侧需要的
+   * `MIGRATIONS_DIR`，并用 `rustPort` 覆盖 `PORT`（Rust 已能打印实际监听端口，
+   * `PORT=0` 也可用；显式端口仍用于让桌面端提前知道端口并避免绑定竞态）。
+   */
+  engine?: ServerEngine;
+  /** Rust 引擎的监听端口（由 `pickFreePort()` 选出）；TS 引擎忽略。 */
+  rustPort?: number;
+  /**
+   * Rust 引擎的插件 sidecar 监听端口（由 `pickFreePort()` 选出）；TS 引擎忽略。
+   * Rust 的 `SidecarConfig` 把这个值原样传给 Bun 子进程并据此做 `/api/health` 探针，
+   * 因此必须是具体端口，不能是 0。
+   */
+  rustPluginHostPort?: number;
+  /**
+   * 打包态 `process.resourcesPath`（开发态为 null）。用于定位随包投递的
+   * `server-rs/plugin-host/**` 与 `server-rs/bun/bun[.exe]`。
+   */
+  resourcesPath?: string | null;
 }
 
 /**
@@ -284,6 +303,155 @@ export function buildServerEnv(
     deleteInsensitive(env, 'PLUGINS_ROOT');
     deleteInsensitive(env, 'WEB_DIST_PATH');
     deleteInsensitive(env, 'JWT_SECRET');
+  }
+
+  // ---- ②.5 Rust 引擎补充（NOVELMUSE_SERVER_ENGINE=rust）----
+  // Rust 版配置（apps/server-rs/crates/core/src/config.rs）读取的环境变量与 TS 同名，
+  // 但以下两项语义上有差异，必须显式补齐：
+  //   - PORT：Rust 打印的是**配置**端口而非监听器实际端口 ⇒ 不能用 0，必须传入
+  //     桌面端挑好的具体空闲端口（见 net-port.ts 的说明）。
+  //   - MIGRATIONS_DIR：Rust 在 cwd 向上找不到 `packages/db/drizzle` 时需要显式路径；
+  //     打包态 cwd=app-server，虽能命中，但显式传入更稳（避免 cwd 变化）。
+  // 另外 DEV 态 PLUGINS_ROOT 也显式指向仓库 apps/plugins，与 TS 默认值一致。
+  const engine = options.engine ?? 'ts';
+  if (engine === 'rust') {
+    if (typeof options.rustPort === 'number' && options.rustPort > 0) {
+      env.PORT = String(options.rustPort);
+    } else {
+      // 兜底：不传 0（否则握手行会打印 localhost:0）。保留 host 常量，由调用方
+      // 保证 rustPort；这里只记录，便于排障。
+      log(
+        'warn',
+        'Rust 引擎未提供可用 rustPort ⇒ 沿用 PORT 当前值。若为 0 将导致端口握手失败，' +
+          '请检查调用方是否先用 pickFreePort() 选取端口。',
+      );
+    }
+
+    const repoRoot = repoRootOf(options);
+    const migrationsDir = isPackaged
+      ? path.join(layout.appServerDir, 'packages', 'db', 'drizzle')
+      : repoRoot !== null
+        ? path.join(repoRoot, 'packages', 'db', 'drizzle')
+        : null;
+    if (migrationsDir !== null) {
+      env.MIGRATIONS_DIR = migrationsDir;
+    }
+    if (!isPackaged && repoRoot !== null) {
+      env.PLUGINS_ROOT = path.join(repoRoot, 'apps', 'plugins');
+    }
+
+    // ---- 插件 sidecar（Bun）----
+    // Rust 的 Supervisor 从环境变量读取：BUN_BIN（可执行文件）、PLUGIN_HOST_SIDECAR
+    // （入口脚本）、PLUGIN_HOST_PORT / PLUGIN_HOST_URL（监听端口与代理基地址）。
+    // PLUGINS_ROOT / DB_PATH 沿用上面的注入值（打包态 = 用户可写目录）。
+    const resourcesPath = options.resourcesPath ?? null;
+    const pluginHostPort = options.rustPluginHostPort;
+    if (typeof pluginHostPort === 'number' && pluginHostPort > 0) {
+      env.PLUGIN_HOST_PORT = String(pluginHostPort);
+      env.PLUGIN_HOST_URL = `http://127.0.0.1:${pluginHostPort}`;
+    } else {
+      log(
+        'warn',
+        'Rust 引擎未提供 rustPluginHostPort ⇒ 未注入 PLUGIN_HOST_PORT/PLUGIN_HOST_URL；' +
+          'sidecar 将回退默认端口 3780，可能与其它进程冲突。',
+      );
+    }
+
+    // 打包态：<resources>/server-rs/plugin-host/apps/server-rs/sidecar/plugin-host.ts
+    // 开发态：<repo>/apps/server-rs/sidecar/plugin-host.ts（与 Rust 的默认解析一致）
+    const sidecarPath = isPackaged
+      ? resourcesPath !== null
+        ? path.join(
+            resourcesPath,
+            'server-rs',
+            'plugin-host',
+            'apps',
+            'server-rs',
+            'sidecar',
+            'plugin-host.ts',
+          )
+        : null
+      : repoRoot !== null
+        ? path.join(repoRoot, 'apps', 'server-rs', 'sidecar', 'plugin-host.ts')
+        : null;
+    if (sidecarPath !== null) {
+      env.PLUGIN_HOST_SIDECAR = sidecarPath;
+      if (!fs.existsSync(sidecarPath)) {
+        log(
+          'warn',
+          `插件 sidecar 入口不存在：${sidecarPath} ⇒ /api/plugins/* 将降级为 503。` +
+            '请确认已运行 scripts/build-plugin-host-payload.mjs（或 rust:payload）。',
+        );
+      }
+    } else {
+      log('warn', '无法定位插件 sidecar 入口（无 resourcesPath / repoRoot）。');
+    }
+
+    // Bun 解析顺序：
+    //   ① NOVELMUSE_BUN_BIN（桌面侧显式覆盖，便于替换随包版本）
+    //   ② 随包投递的 <resources>/server-rs/bun/bun[.exe]
+    //   ③ 宿主继承的 BUN_BIN
+    //   ④ Rust 回退 PATH 中的 bun
+    // NOVELMUSE_BUN_BIN 是桌面侧更直观的名字；Rust 只认 BUN_BIN，故此处做映射。
+    const bunName = process.platform === 'win32' ? 'bun.exe' : 'bun';
+    const packagedBun =
+      isPackaged && resourcesPath !== null
+        ? path.join(resourcesPath, 'server-rs', 'bun', bunName)
+        : null;
+    const explicitBunRaw = env.NOVELMUSE_BUN_BIN;
+    const inheritedBunRaw = env.BUN_BIN;
+    const explicitBun =
+      typeof explicitBunRaw === 'string' && explicitBunRaw.trim().length > 0
+        ? path.resolve(explicitBunRaw.trim())
+        : null;
+    if (explicitBun !== null) {
+      env.BUN_BIN = explicitBun;
+      if (fs.existsSync(explicitBun)) {
+        log('info', `插件 sidecar 使用 NOVELMUSE_BUN_BIN 指定的 Bun：${explicitBun}`);
+      } else {
+        log(
+          'warn',
+          `NOVELMUSE_BUN_BIN 指向的文件不存在：${explicitBun} ⇒ ` +
+            'sidecar 启动会失败，/api/plugins/* 降级为 503。',
+        );
+      }
+    } else if (packagedBun !== null && fs.existsSync(packagedBun)) {
+      env.BUN_BIN = packagedBun;
+      log('info', `插件 sidecar 使用随包投递的 Bun：${packagedBun}`);
+    } else if (typeof inheritedBunRaw === 'string' && inheritedBunRaw.trim().length > 0) {
+      const resolvedBun = path.resolve(inheritedBunRaw.trim());
+      env.BUN_BIN = resolvedBun;
+      if (fs.existsSync(resolvedBun)) {
+        log('info', `插件 sidecar 使用宿主 BUN_BIN：${resolvedBun}`);
+      } else {
+        log(
+          'warn',
+          `宿主 BUN_BIN 指向的文件不存在：${resolvedBun} ⇒ ` +
+            'sidecar 启动会失败，/api/plugins/* 降级为 503。',
+        );
+      }
+    } else {
+      // 避免宿主残留的空值/无效值；Rust 随后会回退到 PATH 中的 `bun`。
+      deleteInsensitive(env, 'BUN_BIN');
+      log(
+        'warn',
+        '未找到随包投递的 Bun，也未设置 NOVELMUSE_BUN_BIN / BUN_BIN；' +
+          'Rust 将尝试 PATH 中的 bun。若目标机没有 Bun，/api/plugins/* 会降级为 503。',
+      );
+    }
+
+    // ELECTRON_RUN_AS_NODE 只对 Electron/Node 有意义；Rust 进程用不到，清掉以免
+    // 被其拉起的子进程误解。
+    deleteInsensitive(env, 'ELECTRON_RUN_AS_NODE');
+
+    log(
+      'info',
+      `Rust 引擎环境已补充：PORT=${env.PORT}，MIGRATIONS_DIR=${env.MIGRATIONS_DIR ?? '（未设置）'}，` +
+        `PLUGINS_ROOT=${env.PLUGINS_ROOT ?? '（未设置，Rust 按 cwd 推断）'}，` +
+        `PLUGIN_HOST_PORT=${env.PLUGIN_HOST_PORT ?? '（未设置，默认 3780）'}，` +
+        `PLUGIN_HOST_SIDECAR=${env.PLUGIN_HOST_SIDECAR ?? '（未设置）'}，` +
+        `BUN_BIN=${env.BUN_BIN ?? '（未设置，按 PATH 查找 bun）'}`,
+    );
   }
 
   // ---- ③ 宿主代理透传（D6.3）----

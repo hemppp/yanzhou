@@ -1,0 +1,773 @@
+/* Rust/WASM 端口在未接入 GSAP 前的可见性兜底。
+   React 版由 GSAP 在挂载后把首屏元素从 opacity:0 动画到 1；
+   Leptos 版先直接显示，后续批次再决定是否移植动效。 */
+.landing-hero-title,
+.landing-hero-subtitle,
+.landing-cta-row,
+.landing-preview,
+.landing-scroll-indicator,
+.landing-feature-row {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* ---- 停靠壳层适配（web-rs）----
+   React 版把「文档标签行」单独渲染在 .dock-docbar 里，因此把 dockview 自带的
+   标签行隐藏了；web-rs 直接用 dockview 的标签行（它本身就是标签堆叠/拖拽/关闭），
+   所以要把这条覆盖还原回来。 */
+.dock-main .dv-tabs-and-actions-container {
+  display: flex !important;
+}
+
+/* 面板内容绝对定位贴满内容区（见 js/dock.ts）：.dv-content-container 本身是
+   block 流，必须给它建立定位上下文，否则绝对定位会以 .dv-groupview 为基准，
+   盖住顶部 33px 的标签行。 */
+.dv-groupview > .dv-content-container {
+  position: relative;
+}
+
+/* dockview 需要明确的尺寸上下文：.dock-main 是 grid 单元，给它撑满。 */
+.dock-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.dock-main > .nm-dockview {
+  height: 100%;
+  width: 100%;
+}
+
+/* ---- 页面视图（A4 稿纸分页，见 features/editor/page_view.rs）----
+   纸层（.nm-page-layer）是绝对定位的装饰层、先于正文渲染。给编辑面板一个
+   层叠上下文，保证正文与字数条始终盖在纸面之上 —— web-rs 没有打包
+   prosemirror-view 的 `position: relative`，不能依赖它自带层叠顺序。 */
+.nm-page-view .nm-editor-panel {
+  isolation: isolate;
+}
+
+/* 页面视图沿用 EditorHost 内部的 .nm-editor-host 作为滚动宿主：
+   横向滚动跨页（scrollLeft = 页码 × 节距），纸层由 JS 跟随位移。 */
+.nm-page-view .nm-editor-host {
+  overflow-x: auto;
+}
+
+/* 页码落在纸的右下角（与正文右缘对齐），而不是 React 版的下居中。 */
+.nm-page-view .nm-page-num {
+  left: auto;
+  right: calc(var(--nm-page-margin) * var(--nm-page-fit));
+  text-align: right;
+}
+
+/* ---- 书架书库切换（手写台 / AI 自动写作）----
+   规则与 React 版 BookshelfPage 内联 <style> 逐条一致（那些规则不在 Tailwind 产物里）。 */
+/* 书库切换（手写台 / AI 自动写作）。
+   原实现是绝对定位 + translate 居中，它不参与顶栏排版，窗口变窄时会直接
+   压住右侧搜索框。改为顶栏三列网格的中间列（`justify-self:center`），
+   既保持视觉居中，又会被两侧列「挤开」而不是覆盖。 */
+.bs-library {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 2px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--r-sm);
+  background: hsl(var(--muted) / 0.6);
+  white-space: nowrap;
+}
+.bs-library-btn {
+  height: 28px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.bs-library-btn:hover { color: hsl(var(--foreground)); }
+.bs-library-btn.is-active {
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-weight: 600;
+  box-shadow: 0 1px 2px hsl(var(--glass-shadow) / 0.10);
+}
+.bs-library-btn:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 1px; }
+.bs-unavailable .bs-empty-icon { color: hsl(var(--muted-foreground)); opacity: 0.75; }
+.bs-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-2);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--r-pill);
+  background: hsl(var(--card));
+  color: hsl(var(--muted-foreground));
+}
+.bs-empty-title {
+  margin: 0;
+  font-family: var(--yz-font-display);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: hsl(var(--foreground));
+}
+.bs-empty-desc {
+  margin: 0 0 var(--space-3);
+  max-width: 34em;
+  font-size: 12.5px;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ============================================================================
+   动效层（2026-12-10）
+   ----------------------------------------------------------------------------
+   设计口径与 React 版一致：
+   · 页面入场沿用 PageFade 的参数（opacity 0.4→1、y 4px、160ms、
+     cubic-bezier(.28,1,.22,1)）—— 起点不归零，避免"闪一下白"。
+   · 面板/弹窗/菜单用 200–260ms 的 ease-out 缓动，位移 6–8px，幅度克制。
+   · 列表用 nth-child 逐项延迟（最多 8 项），形成轻微 stagger，不做长串排队。
+   · 全部尊重 prefers-reduced-motion：用户开了减弱动效时只保留透明度、去掉位移。
+   ========================================================================== */
+
+:root {
+  /* 与 React PageFade 完全相同的曲线 */
+  --nm-ease-out-strong: cubic-bezier(0.28, 1, 0.22, 1);
+  --nm-ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --nm-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --nm-dur-fast: 160ms;
+  --nm-dur-base: 220ms;
+  --nm-dur-slow: 260ms;
+}
+
+@keyframes nm-fade-up {
+  from { opacity: 0.4; transform: translate3d(0, 4px, 0); }
+  to   { opacity: 1;   transform: none; }
+}
+@keyframes nm-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes nm-rise-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nm-pop-in {
+  from { opacity: 0; transform: scale(0.97) translate3d(0, 6px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nm-slide-in-right {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nm-menu-in {
+  from { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nm-sheet-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---- 1. 页面入场（等价 React PageFade）---- */
+.landing-page,
+.shell-root,
+.bs-main,
+.settings-page,
+.project-page {
+  animation: nm-fade-up var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+}
+
+/* ---- 2. 停靠面板与标签 ----
+   面板内容在 dockview 挂载时播放一次；标签本身做极轻的淡入，避免整条标签栏闪烁。 */
+.nm-dock-panel {
+  animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both;
+}
+.dv-tab {
+  animation: nm-fade-in var(--nm-dur-fast) var(--nm-ease-out) both;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out);
+}
+.dv-tab.dv-active-tab { animation-name: nm-fade-in; }
+
+/* 新建面板（打开新标签）时给内容区一点上浮 */
+.nm-dockview .dv-view.visible > .dv-react-part,
+.nm-dockview .dv-view.visible > div:only-child {
+  animation: nm-rise-in var(--nm-dur-slow) var(--nm-ease-out-strong) both;
+}
+
+/* ---- 3. 活动栏（逐项 stagger，最多 8 项）---- */
+.dock-activity-item {
+  animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out),
+              transform var(--nm-dur-fast) var(--nm-ease-out);
+}
+.dock-activity-item:hover { transform: translateY(-1px); }
+.dock-activity-item:active { transform: translateY(0) scale(0.97); }
+.dock-activity-item:nth-child(2) { animation-delay: 18ms; }
+.dock-activity-item:nth-child(3) { animation-delay: 36ms; }
+.dock-activity-item:nth-child(4) { animation-delay: 54ms; }
+.dock-activity-item:nth-child(5) { animation-delay: 72ms; }
+.dock-activity-item:nth-child(6) { animation-delay: 90ms; }
+.dock-activity-item:nth-child(7) { animation-delay: 108ms; }
+.dock-activity-item:nth-child(8) { animation-delay: 126ms; }
+
+/* 飞出标签 */
+.dock-activity-flyout {
+  animation: nm-slide-in-right var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+}
+
+/* ---- 4. 弹窗 / 对话框 / 命令面板 ---- */
+[role="dialog"] {
+  animation: nm-pop-in var(--nm-dur-base) var(--nm-ease-out-strong) both;
+}
+.nm-annotation-dialog {
+  animation: nm-pop-in var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+  transform-origin: top center;
+}
+
+/* 命令面板：遮罩淡入 + 卡片下浮 */
+.fixed.inset-0.z-\[9998\] {
+  animation: nm-fade-in var(--nm-dur-fast) var(--nm-ease-out) both;
+}
+.fixed.inset-0.z-\[9998\] > div {
+  animation: nm-pop-in var(--nm-dur-base) var(--nm-ease-out-strong) both;
+}
+
+/* 「+」打开文档标签菜单 */
+.nm-dock-add-menu,
+.shell-doctab-menu {
+  animation: nm-menu-in var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+  transform-origin: top right;
+}
+
+/* ---- 5. Toast（从右滑入）---- */
+.pointer-events-none.fixed.bottom-4.right-4 > div {
+  animation: nm-slide-in-right var(--nm-dur-base) var(--nm-ease-out-strong) both;
+}
+
+/* ---- 6. 底部面板展开区 ---- */
+.dock-bottom-body {
+  animation: nm-sheet-in var(--nm-dur-base) var(--nm-ease-out) both;
+}
+
+/* ---- 7. 书架：卡片与工具条 ---- */
+.book-card-item {
+  animation: nm-rise-in var(--nm-dur-slow) var(--nm-ease-out-strong) both;
+  transition: transform var(--nm-dur-base) var(--nm-ease-out),
+              box-shadow var(--nm-dur-base) var(--nm-ease-out);
+}
+.book-card-item:hover { transform: translateY(-2px); }
+.book-card-item:nth-child(2) { animation-delay: 40ms; }
+.book-card-item:nth-child(3) { animation-delay: 80ms; }
+.book-card-item:nth-child(4) { animation-delay: 120ms; }
+.book-card-item:nth-child(5) { animation-delay: 160ms; }
+.book-card-item:nth-child(6) { animation-delay: 200ms; }
+.book-card-item:nth-child(7) { animation-delay: 240ms; }
+.book-card-item:nth-child(8) { animation-delay: 280ms; }
+.bs-toolbar { animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both; }
+
+/* ---- 8. 章节栏 / 列表项 ---- */
+.sidebar-chapter-item {
+  animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out);
+}
+
+/* ---- 9. 设置分区与卡片 ---- */
+.nm-card,
+.nm-annotation-dialog + *,
+.dock-bottom-section {
+  animation: nm-rise-in var(--nm-dur-slow) var(--nm-ease-out-strong) both;
+}
+.sx-nav-item {
+  animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out),
+              transform var(--nm-dur-fast) var(--nm-ease-out);
+}
+.sx-nav-item:hover { transform: translateX(1px); }
+.sx-nav-item:nth-child(2) { animation-delay: 30ms; }
+.sx-nav-item:nth-child(3) { animation-delay: 60ms; }
+.sx-nav-item:nth-child(4) { animation-delay: 90ms; }
+.sx-nav-item:nth-child(5) { animation-delay: 120ms; }
+.sx-nav-item:nth-child(6) { animation-delay: 150ms; }
+
+/* ---- 10. 按钮统一反馈（按下回弹）---- */
+button,
+.nm-btn-apple-primary,
+.nm-btn-apple-secondary,
+.bs-icon-btn {
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out),
+              border-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              transform var(--nm-dur-fast) var(--nm-ease-out),
+              box-shadow var(--nm-dur-fast) var(--nm-ease-out);
+}
+button:active { transform: scale(0.985); }
+
+/* ---- 11. 侧栏 / 停靠栏开合 ---- */
+.dock-activity-bar { animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both; }
+
+/* ---- 12. 减弱动效：只保留透明度，去掉位移与缩放 ---- */
+@media (prefers-reduced-motion: reduce) {
+  .landing-page,
+  .shell-root,
+  .bs-main,
+  .settings-page,
+  .project-page,
+  .nm-dock-panel,
+  .dv-tab,
+  .dock-activity-item,
+  .dock-activity-flyout,
+  [role="dialog"],
+  .nm-annotation-dialog,
+  .nm-dock-add-menu,
+  .shell-doctab-menu,
+  .dock-bottom-body,
+  .book-card-item,
+  .sidebar-chapter-item,
+  .nm-card,
+  .dock-bottom-section,
+  .bs-toolbar,
+  .dock-activity-bar,
+  .pointer-events-none.fixed.bottom-4.right-4 > div {
+    animation: nm-fade-in var(--nm-dur-fast) linear both !important;
+    transition-duration: 1ms !important;
+  }
+  button:active,
+  .dock-activity-item:hover,
+  .book-card-item:hover,
+  .sx-nav-item:hover {
+    transform: none !important;
+  }
+}
+
+/* ---- 自定义背景图（设置 → 外观）----
+   #nm-wallpaper 是 body 最前面的固定层；html/body 本就透明（见 app.css），
+   所以这一层能直接透出来。层级放在最底（z-index: -1 相对 body 的层叠上下文）。 */
+#nm-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* ---- 新手引导（features/tour）----
+   遮罩靠镂空块上超大 spread 的 box-shadow 实现：一个 0 圆角 block 周围的
+   9999px 阴影正好压暗其余部分，不需要四块拼接。
+   层级：hole 10000（纯视觉、不拦点击）→ card 10001。
+   ★ 早期版本有一层 `.nm-tour-blocker` 铺满视口挡点击，导致引导期间顶栏的
+   「设置」等按钮全都点不动（用户报「点设置没响应」）。已移除：遮罩只负责变暗，
+   点击照常落到真实界面；点卡片以外的位置会关闭引导（见 sync_outside_close）。 */
+.nm-tour-hole {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(18, 22, 20, 0.55);
+  outline: 2px solid hsl(var(--primary) / 0.55);
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+.nm-tour-card {
+  position: fixed;
+  z-index: 10001;
+  padding: 14px 16px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--r-lg, 14px);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  font-family: var(--yz-font-ui, inherit);
+  animation: nm-pop-in 0.22s var(--nm-ease-out-strong, ease-out) both;
+}
+.nm-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.nm-tour-badge {
+  padding: 1px 6px;
+  border-radius: var(--r-xs, 4px);
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--primary));
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+.nm-tour-count {
+  font-size: 10.5px;
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+.nm-tour-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.nm-tour-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.75;
+  color: hsl(var(--muted-foreground));
+}
+.nm-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.nm-tour-spacer { flex: 1; }
+.nm-tour-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-sm, 6px);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.nm-tour-btn:disabled { opacity: 0.4; cursor: default; }
+.nm-tour-btn-ghost {
+  border-color: hsl(var(--border));
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+}
+.nm-tour-btn-ghost:hover:not(:disabled) {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+.nm-tour-btn-primary {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+.nm-tour-btn-primary:hover { opacity: 0.9; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nm-tour-hole { transition: none; }
+  .nm-tour-card { animation: none; }
+}
+
+/* ---- 专注模式（创作台顶栏「专注」/ Esc 退出）----
+   只留顶栏 + 正文：活动栏、标签行、底部面板全部收起，
+   grid 收成一列，正文占满。 */
+.shell-root.is-focus .dock-shell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'main';
+}
+.shell-root.is-focus .dock-activity-bar,
+.shell-root.is-focus .dock-bottom-area,
+.shell-root.is-focus .dv-tabs-and-actions-container {
+  display: none !important;
+}
+.shell-root.is-focus .dock-main .nm-dock-panel {
+  /* 专注时正文左右各留一点呼吸，不要太贴边 */
+  padding-left: clamp(0px, 4vw, 64px);
+  padding-right: clamp(0px, 4vw, 64px);
+}
+
+/* ---- 毛笔标题（落地页）----
+   Ma Shan Zheng 子集字体：apps/web-rs/fonts/yz-brush.woff2 只打包了页面用到的字
+   （约 16 KB），由 build.mjs 复制到 dist/fonts。仅用于标题层，正文保持 UI 字体。 */
+@font-face {
+  font-family: "YZ Brush";
+  src: url("/fonts/yz-brush.woff2") format("woff2");
+  font-display: swap;
+}
+
+.landing-nav-brand,
+.landing-hero-title,
+.landing-section-title,
+.landing-feature-title,
+.landing-cta-title,
+.landing-footer-brand {
+  font-family: "YZ Brush", "STXingkai", "华文行楷", "KaiTi", "楷体", "Songti SC", serif;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.landing-nav-brand small {
+  font-family: var(--yz-font-ui);
+  font-weight: 400;
+  letter-spacing: 0.14em;
+}
+
+.landing-hero-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.06em;
+  font-size: clamp(46px, 6.4vw, 76px);
+  line-height: 1.12;
+  letter-spacing: 0.06em;
+  margin-bottom: var(--space-8);
+  max-width: none;
+}
+.landing-hero-title-lead {
+  font-size: 0.62em;
+  letter-spacing: 0.16em;
+  /* 字距会在末字后也加一份，向左补回来保持居中 */
+  padding-left: 0.16em;
+  color: var(--landing-text-secondary);
+}
+.landing-hero-title-main {
+  color: var(--landing-text-primary);
+}
+
+/* ---- 题字落地页 ----
+   题字 + 「进入」按钮居中，底部常驻「了解更多」→ 书架。 */
+.landing-page.landing-splash {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3vh 4vw;
+  text-align: center;
+  overflow: hidden;
+}
+
+/* 两行横排：「挥笔方遒，」在上、「书写壮阔篇章」在下，行距 2px。 */
+.landing-splash .splash-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  max-width: none;
+  font-size: clamp(34px, 4.6vw, 56px);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--landing-text-primary);
+}
+.splash-col {
+  display: block;
+}
+
+/* 主入口：进入书架。 */
+.splash-enter-btn {
+  height: 40px;
+  min-width: 108px;
+  margin-top: clamp(20px, 4vh, 36px);
+  padding: 0 var(--space-6);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
+/* 页面最底部的次要入口：原地展开功能介绍（不跳转）。 */
+.splash-more {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(16px, 3vh, 30px);
+  transform: translateX(-50%);
+  padding: 0 0 8px 0.32em;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-family: var(--yz-font-ui);
+  font-size: 12px;
+  letter-spacing: 0.32em;
+  color: var(--landing-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  appearance: none;
+  transition: color 0.2s ease;
+}
+.splash-more::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 24px;
+  height: 1px;
+  transform: translateX(-50%);
+  background: currentColor;
+  opacity: 0.3;
+  transition: width 0.2s ease, opacity 0.2s ease;
+}
+.splash-more:hover { color: var(--landing-text-primary); }
+.splash-more:hover::after { width: 40px; opacity: 0.6; }
+/* 按下即反馈，不用等面板入场。 */
+.splash-more:active { color: var(--landing-text-primary); }
+.splash-more:active::after { width: 40px; opacity: 0.8; }
+.splash-more:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+/* ---- 「了解更多」功能介绍面板 ----
+   原地弹出的纸感对话框：不离开首屏，点击遮罩 / × / Esc 关闭。 */
+.landing-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vh, 48px) clamp(14px, 4vw, 48px);
+  background: hsl(var(--ink) / 0.34);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: landing-more-fade 0.1s linear both;
+}
+.landing-more-panel {
+  width: min(680px, 100%);
+  max-height: min(86vh, 760px);
+  /* 头部和底部固定，只有功能清单滚动：窄窗口下「进入书架」也始终可见。 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: clamp(22px, 3.4vw, 36px) clamp(20px, 3.4vw, 40px);
+  border: 1px solid hsl(var(--ink-light) / 0.16);
+  border-radius: 18px;
+  background: hsl(var(--card));
+  box-shadow: 0 24px 64px hsl(var(--glass-shadow) / 0.22);
+  outline: none;
+  /* 首屏是 text-align:center，面板里的条目要按阅读方向左对齐。 */
+  text-align: left;
+  /* 只做极短的位移入场：面板文字第一帧就是全不透明的，点下去立刻可读。 */
+  animation: landing-more-rise 0.12s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes landing-more-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes landing-more-rise {
+  from { transform: translateY(8px); }
+  to { transform: none; }
+}
+
+.landing-more-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid hsl(var(--border) / 0.8);
+}
+.landing-more-title {
+  margin: 0;
+  font-family: var(--yz-font-display);
+  font-size: clamp(20px, 2.4vw, 26px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: hsl(var(--foreground));
+}
+.landing-more-sub {
+  margin: var(--space-3) 0 0;
+  max-width: 40em;
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: hsl(var(--muted-foreground));
+}
+.landing-more-close {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  margin: -4px -6px 0 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.landing-more-close:hover {
+  color: hsl(var(--foreground));
+  background: hsl(var(--muted));
+}
+.landing-more-close:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.landing-more-list {
+  list-style: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: var(--space-2) 0 0;
+  padding: 0 2px 0 0;
+}
+.landing-more-row {
+  display: grid;
+  grid-template-columns: 2.6rem 1fr;
+  gap: var(--space-4);
+  padding: var(--space-5) 0;
+  border-bottom: 1px solid hsl(var(--border) / 0.55);
+}
+.landing-more-row:last-child {
+  border-bottom: 0;
+}
+.landing-more-num {
+  padding-top: 2px;
+  font-family: var(--yz-font-display);
+  font-size: 13px;
+  font-weight: 500;
+  color: hsl(var(--ink-pale) / 0.7);
+  font-variant-numeric: tabular-nums;
+}
+.landing-more-item-title {
+  margin: 0 0 6px;
+  font-family: var(--yz-font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: hsl(var(--foreground));
+}
+.landing-more-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.85;
+  color: hsl(var(--muted-foreground));
+}
+.landing-more-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+  padding-top: var(--space-5);
+  border-top: 1px solid hsl(var(--border) / 0.8);
+}
+.landing-more-enter {
+  height: 36px;
+  padding: 0 var(--space-6);
+  font-size: 13px;
+}
+.landing-more-note {
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: hsl(var(--ink-pale) / 0.85);
+}
+
+@media (max-width: 480px) {
+  .landing-more-panel { border-radius: 14px; }
+  .landing-more-row { grid-template-columns: 2rem 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-more-backdrop,
+  .landing-more-panel { animation: none; }
+}
+
+@media (max-width: 480px) {
+  .landing-page.landing-splash { padding: 4vh 16px; }
+}

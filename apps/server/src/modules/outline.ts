@@ -22,6 +22,8 @@ const createOutlineSchema = z.object({
   type: z.enum(['act', 'chapter', 'scene', 'beat', 'note']),
   title: z.string().min(1, '大纲标题不能为空'),
   description: z.string().optional(),
+  /** 故事内时间（自由文本），与 chapters.storyTime 同口径。 */
+  storyTime: z.string().optional(),
   order: z.number().int().min(0),
   linkedChapterIds: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),

@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-remote",
+  "description": "主窗口实际加载的是 http://127.0.0.1:<port>/（内嵌 Rust server 托管前端），属于 Tauri 的「远程 origin」。Tauri 对远程 origin 的 IPC 强制 ACL 校验，因此必须显式声明 remote.urls，否则 window.desktopAPI 的 9 个命令会被拒绝。仅放行本机回环地址（任意端口），不放行公网。",
+  "windows": ["main"],
+  "local": false,
+  "remote": {
+    "urls": ["http://127.0.0.1:*", "http://localhost:*"]
+  },
+  "permissions": [
+    "core:default",
+    "allow-get-version",
+    "allow-get-data-path",
+    "allow-relaunch",
+    "allow-updater-get-state",
+    "allow-updater-set-base-url",
+    "allow-updater-check",
+    "allow-updater-apply-app",
+    "allow-updater-install-plugin",
+    "allow-updater-relaunch"
+  ]
+}

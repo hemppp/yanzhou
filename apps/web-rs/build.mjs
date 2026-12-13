@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// Rust/WASM 前端构建：cargo → wasm-bindgen → 静态资源。
+//
+// 用法（先 source C:/Users/1/.poc-tools/rust-env.sh）：
+//   node apps/web-rs/build.mjs
+//
+// 产物：apps/web-rs/dist（由 Rust server 的 WEB_DIST_PATH 托管）。
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const here = import.meta.dirname;
+const repoRoot = path.resolve(here, '..', '..');
+const dist = path.join(here, 'dist');
+// 生产构建（NODE_ENV=production）会把 JS 引擎压缩掉（5.0 MB → 0.66 MB）；
+// 默认保持开发态，方便本地调试（inline sourcemap + 可读堆栈）。
+const production = process.env.NODE_ENV === 'production';
+const isWin = process.platform === 'win32';
+const wasmPath = path.join(
+  here,
+  'target',
+  'wasm32-unknown-unknown',
+  'release',
+  'novel_web_rs.wasm',
+);
+
+function run(cmd, args, options = {}) {
+  console.log(`[web-rs] ${cmd} ${args.join(' ')}`);
+  execFileSync(cmd, args, { stdio: 'inherit', cwd: here, ...options });
+}
+
+// 1. 编译 WASM
+run('cargo', ['build', '--target', 'wasm32-unknown-unknown', '--release']);
+
+// 2. wasm-bindgen 生成 JS 胶水
+fs.rmSync(dist, { recursive: true, force: true });
+fs.mkdirSync(path.join(dist, 'pkg'), { recursive: true });
+// name / producers 两个自定义段只服务调试与遥测：name 段一项就占 16.7 MB
+//（24.8 MB → 7.3 MB）。产物不带这些段不影响运行，任何打包链路都该去掉。
+run('wasm-bindgen', [
+  '--target', 'web',
+  '--out-dir',
+  path.join(dist, 'pkg'),
+  '--no-typescript',
+  '--remove-name-section',
+  '--remove-producers-section',
+  wasmPath,
+]);
+
+// 3. JS 引擎（TipTap / dockview 桥接）
+run(process.execPath, [path.join(here, 'build-engine.mjs')], {
+  env: { ...process.env, NODE_ENV: production ? 'production' : 'development' },
+});
+
+// 4. 静态资源
+fs.copyFileSync(path.join(here, 'index.html'), path.join(dist, 'index.html'));
+
+const assets = [
+  ['index-BaiXAsbX.css', 'app.css'],
+  ['vendor-react-BZV40eAE.css', 'vendor.css'],
+  ['LandingPage-CMgxQHYn.css', 'landing.css'],
+  ['ProjectLayout-Ca_dA2Ec.css', 'project.css'],
+];
+const oldAssets = path.join(repoRoot, 'apps', 'web', 'dist', 'assets');
+fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
+for (const [from, to] of assets) {
+  const src = path.join(oldAssets, from);
+  if (!fs.existsSync(src)) {
+    console.warn(`[web-rs] 缺少旧构建样式 ${from}（先构建 apps/web），跳过 ${to}`);
+    continue;
+  }
+  fs.copyFileSync(src, path.join(dist, 'assets', to));
+}
+
+// favicon / fonts（如果旧产物存在）
+for (const name of ['favicon.svg']) {
+  const src = path.join(repoRoot, 'apps', 'web', 'dist', name);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dist, name));
+}
+const fontsSrc = path.join(repoRoot, 'apps', 'web', 'dist', 'fonts');
+if (fs.existsSync(fontsSrc)) {
+  fs.cpSync(fontsSrc, path.join(dist, 'fonts'), { recursive: true });
+}
+// web-rs 自有字体（毛笔标题字体等）：后复制，可覆盖同名旧产物。
+const ownFonts = path.join(here, 'fonts');
+if (fs.existsSync(ownFonts)) {
+  fs.cpSync(ownFonts, path.join(dist, 'fonts'), { recursive: true });
+}
+fs.copyFileSync(path.join(here, 'styles', 'web-rs.css'), path.join(dist, 'assets', 'web-rs.css'));
+
+// 5. Tailwind：按 web-rs 的 Rust 模板重新生成工具类。
+//    旧 app.css 只包含 React 源码用过的 class；Rust 模板里的新组合（如 z-[9998]）
+//    必须从 web-rs 自己的 content 重新扫描，否则会出现「有结构无样式」。
+try {
+  const tailwind = path.join(repoRoot, 'node_modules', '.bin', isWin ? 'tailwindcss.cmd' : 'tailwindcss');
+  run(tailwind, [
+    '-c', path.join(here, 'tailwind.config.js'),
+    '-i', path.join(here, 'styles', 'tailwind-entry.css'),
+    '-o', path.join(dist, 'assets', 'web-rs-tailwind.css'),
+    '--minify',
+  ], { cwd: repoRoot, shell: isWin });
+} catch (error) {
+  console.warn('[web-rs] Tailwind 生成失败（继续使用旧 app.css）:', error.message);
+}
+
+console.log('[web-rs] 构建完成 →', dist);

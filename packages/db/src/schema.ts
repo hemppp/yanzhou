@@ -279,6 +279,7 @@ export const outlineNodes = sqliteTable('outline_nodes', {
   type: text('type').notNull(),       // 幕|章节|场景|节拍|笔记
   title: text('title').notNull(),
   description: text('description'),
+  storyTime: text('story_time'),               // 故事内时间（与 chapters.story_time 同口径）
   order: integer('order').notNull(),
   linkedChapterIds: text('linked_chapter_ids'), // JSON 字符串数组
   tags: text('tags'),                           // JSON 字符串数组

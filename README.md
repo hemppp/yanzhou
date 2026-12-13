@@ -26,8 +26,8 @@
 |---|---|
 | 前端 | React 19 · TypeScript · Vite 6 · Tailwind 3.4 · Zustand · Tiptap |
 | 后端 | **`@deepseek-ai/cordis` 4.0.1 插件基座** · Hono（经薄适配器接入基座 HTTP 层） |
-| 数据 | SQLite（better-sqlite3）· 多库：主库 `novelmuse.db` + 每项目一库 `projects/{id}.db` · Drizzle ORM |
-| 运行时 | **Node.js 24** — better-sqlite3 编译于 ABI 137，**Node 22 会 `ERR_DLOPEN_FAILED`** |
+| 数据 | SQLite（Node：better-sqlite3 / Bun：内置 `bun:sqlite`）· 多库：主库 `novelmuse.db` + 每项目一库 `projects/{id}.db` · Drizzle ORM |
+| 运行时 | **Node.js 24**（better-sqlite3 编译于 ABI 137，**Node 22 会 `ERR_DLOPEN_FAILED`**）或 **Bun 1.4+**（自动使用 `bun:sqlite`） |
 | 工具链 | pnpm workspaces · Vitest · GitHub Actions |
 
 ---
@@ -57,15 +57,18 @@ apps/server = cordis Context 宿主
 
 ## 快速开始
 
-**环境要求**：Node **24**、pnpm ≥ 8。
+**环境要求**：Node **24** 或 Bun **1.4+**、pnpm ≥ 8。
 
 ```bash
-pnpm install        # 首次安装
-pnpm dev            # 仅前端（Vite，默认 5173）
-pnpm dev:server     # 仅后端（tsx watch，3774）
-pnpm dev:all        # 前端 + 后端 + Python agents（可选）
+pnpm install          # 首次安装
+pnpm dev              # 仅前端（Vite，默认 5173）
+pnpm dev:server       # 仅后端（tsx watch，3774）
+pnpm dev:server:bun   # 仅后端（Bun 运行时，自动使用 bun:sqlite）
+pnpm dev:all          # 前端 + 后端 + Python agents（可选）
 pnpm build && pnpm start:server   # 生产：静态资源由基座托管
 ```
+
+> Bun 运行时采用源码/目录分发，保留全部动态插件能力；`bun build --compile` 单文件与插件里的 bare import 不兼容，详见 [`docs/architecture/bun-runtime.md`](docs/architecture/bun-runtime.md)。
 
 > ⚠️ **better-sqlite3 是 native 模块**，ABI 必须与「安装依赖时所用的 Node 大版本」一致。
 > 切换 Node 大版本后须重跑 `pnpm install` 重新编译，否则启动即 `ERR_DLOPEN_FAILED`，

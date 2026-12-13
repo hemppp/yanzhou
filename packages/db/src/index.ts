@@ -13,6 +13,7 @@ import { drizzle } from 'drizzle-orm/sql-js';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { adapterManager, type DatabaseAdapter } from './adapter.js';
+import { loadNativeEngine, detectNativeEngine } from './native-engine.js';
 
 /** sql.js 初始化函数类型 */
 type InitSqlJsFn = typeof import('sql.js').default;
@@ -1345,9 +1346,10 @@ adapterManager.register(sqlJsAdapter);
 adapterManager.setActive('sqljs');
 
 // ---- 引擎选择 ----
-// 默认启用 better-sqlite3（WAL 增量写入，原生性能，消除 sql.js 整库 export 写放大）。
-// 设置 NOVELMUSE_DB_ENGINE=sqljs 可显式回退到 sql.js（WASM，无需编译）。
-// better-sqlite3 未安装或初始化失败时自动回退 sql.js，不阻断启动。
+// 默认启用「原生 SQLite」：Node 下为 better-sqlite3，Bun 下为内置 bun:sqlite。
+// 两者都使用 WAL 增量写入，消除 sql.js 整库 export 写放大。
+// 设置 NOVELMUSE_DB_ENGINE=sqljs 可显式回退到 sql.js（WASM，无需原生依赖）。
+// 原生驱动不可用或初始化失败时自动回退 sql.js，不阻断启动。
 let engineResolved = false;
 
 async function ensureEngineSelected(): Promise<void> {
@@ -1360,15 +1362,19 @@ async function ensureEngineSelected(): Promise<void> {
     return;
   }
 
+  const nativeEngine = detectNativeEngine();
   try {
+    // 先尝试加载当前运行时的原生驱动，确认可用后再注册适配器，
+    // 避免注册了一个 init 必然失败的适配器。
+    await loadNativeEngine();
     const mod = await import('./better-sqlite3-adapter.js');
     const adapter = mod.createBetterSqliteAdapter();
     adapterManager.register(adapter);
-    adapterManager.setActive('better-sqlite3');
-    console.log('[DB] 已切换到 better-sqlite3 引擎（WAL 增量写入）');
+    adapterManager.setActive(nativeEngine);
+    console.log(`[DB] 已切换到 ${nativeEngine} 引擎（WAL 增量写入）`);
   } catch (e) {
     console.warn(
-      '[DB] better-sqlite3 引擎启用失败（需先安装 better-sqlite3），回退 sql.js：',
+      `[DB] ${nativeEngine} 引擎启用失败，回退 sql.js：`,
       (e as Error)?.message ?? String(e),
     );
   }
@@ -1379,7 +1385,26 @@ async function ensureEngineSelected(): Promise<void> {
 
 export async function initDatabase(dbPath?: string): Promise<unknown | null> {
   await ensureEngineSelected();
-  return adapterManager.activeAdapter.init(dbPath);
+
+  const adapter = adapterManager.activeAdapter;
+  try {
+    return await adapter.init(dbPath);
+  } catch (e) {
+    // 原生引擎在 init 阶段失败（ABI 不匹配、文件损坏等）时回退 sql.js。
+    // 旧实现只捕获「适配器创建失败」，导致 Bun 下 database: unavailable。
+    if (adapter.engine === 'sqljs') throw e;
+    console.warn(
+      `[DB] ${adapter.engine} 初始化失败，回退 sql.js：`,
+      (e as Error)?.message ?? String(e),
+    );
+    try {
+      await adapter.close();
+    } catch {
+      /* 忽略关闭失败 */
+    }
+    adapterManager.setActive('sqljs');
+    return adapterManager.activeAdapter.init(dbPath);
+  }
 }
 
 export function getDb(): DrizzleDb | null {
@@ -1395,14 +1420,14 @@ export async function closeDatabase(): Promise<void> {
 }
 
 /**
- * 获取主库底层 sqlite 实例（better-sqlite3 的 Database）。
- * 仅在 better-sqlite3 引擎下可用；sql.js 引擎下返回 null。
+ * 获取主库底层 sqlite 实例（Node=better-sqlite3 / Bun=bun:sqlite 的 Database）。
+ * 仅在原生引擎下可用；sql.js 引擎下返回 null。
  * 用于数据迁移脚本等需要原生 SQLite API 的场景。
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function getMainSqlite(): any {
   const adapter = adapterManager.activeAdapter;
-  if (adapter.engine !== 'better-sqlite3') return null;
+  if (adapter.engine === 'sqljs') return null;
   return adapter.getRawSqlite?.() ?? null;
 }
 

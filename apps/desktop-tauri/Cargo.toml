@@ -1,0 +1,49 @@
+[package]
+name = "novel-desktop-tauri"
+version = "1.4.1"
+edition = "2021"
+description = "砚舟 桌面壳（Tauri 2，与 Electron 版并存）"
+license = "Apache-2.0"
+publish = false
+
+# 独立构建（不并入 apps/server-rs 的 workspace；路径依赖仍可指向其 crate）。
+[workspace]
+
+[lib]
+# Tauri 2 要求移动端/桌面端共用 lib（`run()` 在 lib 内），main.rs 只做薄入口。
+#
+# ★ 只保留 rlib：本项目只做 Windows 桌面，不需要 staticlib/cdylib。
+#   MinGW 链接带大量导出的 cdylib 时会报 `export ordinal too large`
+#   （ld 的导出序号上限），去掉 cdylib 即可正常链接。
+name = "novel_desktop_tauri_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+# 外链交系统默认浏览器（Rust 侧调用，不暴露 IPC 命令）
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 端口探测（net-port.ts 同逻辑：bind 127.0.0.1:0 取内核分配端口后立即释放）
+# fs：更新器流式落盘；time：重试退避
+tokio = { version = "1", features = ["net", "rt-multi-thread", "macros", "process", "io-util", "time", "fs"] }
+# /api/health 探针 + 更新器下载（走 127.0.0.1 / http(s)，system-proxy 对齐 Electron 的系统代理解析）
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "system-proxy", "stream"] }
+# 更新器：SHA-256 校验
+sha2 = "0.10"
+# 更新器：安全解压（仅 store / deflate）
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+# 更新源 URL 解析（相对 url 相对 baseUrl 解析）
+url = "2"
+# 流式下载（reqwest Response::bytes_stream）
+futures-util = "0.3"
+# version.json 的 updatedAt（RFC3339）
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+# Windows 目录 junction（D7.3：<app-server>/data → <userData>/data）
+[target.'cfg(windows)'.dependencies]
+junction = "2"

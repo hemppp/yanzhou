@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "最小权限：主窗口（本地 origin，如 tauri:// 或前端产物）可使用 core:default 与 9 个桌面命令。前端是普通 Web 应用，业务数据走 HTTP 访问内嵌 Rust server，不启用 fs/shell/http 等插件权限。",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "core:default",
+    "allow-get-version",
+    "allow-get-data-path",
+    "allow-relaunch",
+    "allow-updater-get-state",
+    "allow-updater-set-base-url",
+    "allow-updater-check",
+    "allow-updater-apply-app",
+    "allow-updater-install-plugin",
+    "allow-updater-relaunch"
+  ]
+}

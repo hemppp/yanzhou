@@ -25,7 +25,9 @@ import path from 'node:path';
 import { IPC, IPC_CHANNEL_COUNT } from './ipc-channels.js';
 import { buildServerEnv, parseChromiumProxy } from './env.js';
 import { ShellLogger } from './logger.js';
+import { pickFreePort, selectServerEngine } from './net-port.js';
 import { ensureLayout, findRepoRoot } from './paths.js';
+import { resolveRustServerBinary } from './rust-binary.js';
 import { ServerProcessController } from './server-process.js';
 import { createUpdater } from './updater/index.js';
 import { failure } from './desktop-api.js';
@@ -38,7 +40,7 @@ import type {
   UpdaterState,
 } from './desktop-api.js';
 import type { Updater } from './updater/types.js';
-import type { LogLevel, UserDataLayout } from './types.js';
+import type { LogLevel, ServerEngine, UserDataLayout } from './types.js';
 import { buildNavigationPolicy, createMainWindow, resolveDevOrigin } from './window.js';
 import type { BrowserWindow } from 'electron';
 
@@ -355,14 +357,42 @@ async function resolveUpdaterProxy(): Promise<string | null> {
   }
 }
 
-/** 步骤 ⑥：spawn + 握手 + 就绪探针；首选失败时回退 tsx cli（D4.2 备选）。 */
+/** 步骤 ⑥：spawn + 握手 + 就绪探针；TS 首选失败时回退 tsx cli（D4.2 备选）。 */
 async function startServer(
   isPackaged: boolean,
   layoutValue: UserDataLayout,
   target: ServerTarget,
+  engine: ServerEngine,
+  rustBinPath: string | null,
 ): Promise<string | null> {
   const hostProxy = await resolveHostProxy();
-  const envOptions = { layout: layoutValue, isPackaged, repoRoot: target.repoRoot, hostProxy };
+  // Rust 在握手行里打印的是配置端口 ⇒ 必须先挑一个具体空闲端口注入 PORT。
+  const rustPort = engine === 'rust' ? await pickFreePort() : undefined;
+  // 插件 sidecar 也一样：Rust 的 SidecarConfig 把 PLUGIN_HOST_PORT 原样传给 Bun
+  // 并用它做 /api/health 探针，0 不可用。再挑一个与 Rust server 不同的端口。
+  let rustPluginHostPort: number | undefined;
+  if (engine === 'rust') {
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const candidate = await pickFreePort();
+      if (candidate !== rustPort) {
+        rustPluginHostPort = candidate;
+        break;
+      }
+    }
+    if (rustPluginHostPort === undefined) {
+      rustPluginHostPort = await pickFreePort();
+    }
+  }
+  const envOptions = {
+    layout: layoutValue,
+    isPackaged,
+    repoRoot: target.repoRoot,
+    hostProxy,
+    engine,
+    rustPort,
+    rustPluginHostPort,
+    resourcesPath: resourcesRootOf(isPackaged),
+  };
   const serverEnv = buildServerEnv(envOptions, logger!.log);
   logger!.info(
     `D6 环境变量装配完成：注入 ${serverEnv.injectedKeys.length} 项` +
@@ -398,11 +428,22 @@ async function startServer(
     },
   };
 
-  controller = new ServerProcessController({ ...controllerOptions, spawnMode: 'import' });
+  controller = new ServerProcessController({
+    ...controllerOptions,
+    spawnMode: engine === 'rust' ? 'rust' : 'import',
+    rustBinPath,
+  });
   let failureInfo = await controller.start();
 
-  // D4.2 备选启动方式：`--import tsx` 失败且 tsx cli 存在时，回退 tsx/dist/cli.mjs。
-  if (failureInfo !== null && target.tsxCliPath !== null && fs.existsSync(target.tsxCliPath)) {
+  // D4.2 备选启动方式：仅 TS 引擎下，`--import tsx` 失败且 tsx cli 存在时回退。
+  // ★ Rust 引擎**不静默回退**到 TS：显式选择 rust 即代表用户/运维要验证 Rust，
+  //   失败必须暴露为启动错误（下方 fatal），避免"以为在跑 Rust 实际是 TS"。
+  if (
+    engine === 'ts' &&
+    failureInfo !== null &&
+    target.tsxCliPath !== null &&
+    fs.existsSync(target.tsxCliPath)
+  ) {
     logger!.warn(
       `首选启动方式（--import tsx）失败（stage=${failureInfo.stage}）：${failureInfo.reason}` +
         ` ⇒ 按 D4.2 备选方式改用 tsx cli.mjs 重试。`,
@@ -431,7 +472,9 @@ async function startServer(
         : '砚舟 后端服务启动失败';
     fatal(
       title,
-      `启动阶段：${failureInfo.stage}\n原因：${failureInfo.reason}\n` +
+      `后端引擎：${engine}` +
+        (engine === 'rust' ? '（显式选择，不会回退到 TS）' : '') +
+        `\n启动阶段：${failureInfo.stage}\n原因：${failureInfo.reason}\n` +
         `exitCode=${String(failureInfo.exitCode)}，signal=${String(failureInfo.signalCode)}\n\n` +
         `--- stderr 末尾 ---\n${failureInfo.stderrTail}`,
       1,
@@ -614,6 +657,18 @@ async function main(): Promise<void> {
       `appServerDir=${layout.appServerDir}`,
   );
 
+  // ── 引擎选择（NOVELMUSE_SERVER_ENGINE，默认 ts）────────────
+  const engineSelection = selectServerEngine(process.env.NOVELMUSE_SERVER_ENGINE);
+  if (engineSelection.unrecognized) {
+    logger.warn(
+      `NOVELMUSE_SERVER_ENGINE 取值无法识别（"${engineSelection.raw ?? ''}"）⇒ 回退 ts。` +
+        `允许值：ts | rust。`,
+    );
+  }
+  const engine = engineSelection.engine;
+  logger.info(
+    `后端引擎：${engine}（NOVELMUSE_SERVER_ENGINE=${engineSelection.raw ?? '（未设置，缺省 ts）'}）`,
+  );
   // ── 步骤 ⑥前置：定位 server 入口 ──────────────────────────
   const target = resolveServerTarget(isPackaged, layout);
   if (target === null) {
@@ -624,7 +679,7 @@ async function main(): Promise<void> {
     );
     return;
   }
-  if (!fs.existsSync(target.entryPath)) {
+  if (engine === 'ts' && !fs.existsSync(target.entryPath)) {
     fatal(
       '砚舟 后端入口缺失',
       `未找到 server 入口文件：${target.entryPath}\n` +
@@ -635,12 +690,37 @@ async function main(): Promise<void> {
     );
     return;
   }
-  logger.info(`server 入口：${target.entryPath}（cwd=${target.cwd}）`);
+  logger.info(
+    engine === 'rust'
+      ? `server cwd：${target.cwd}（Rust 引擎，入口由二进制决定）`
+      : `server 入口：${target.entryPath}（cwd=${target.cwd}）`,
+  );
+
+  // ── 步骤 ⑥前置：解析 Rust 二进制（仅 rust 引擎）────────────
+  let rustBinPath: string | null = null;
+  if (engine === 'rust') {
+    const resolution = resolveRustServerBinary({
+      isPackaged,
+      resourcesPath: resourcesRootOf(isPackaged),
+      repoRoot: target.repoRoot,
+      env: process.env,
+    });
+    if (!resolution.ok) {
+      fatal(
+        '砚舟 未找到 Rust 后端二进制',
+        `${resolution.reason}\n\n已尝试以下路径：\n${resolution.searched.join('\n')}`,
+        1,
+      );
+      return;
+    }
+    rustBinPath = resolution.path;
+    logger.info(`Rust 后端二进制：${resolution.path}（来源=${resolution.source}）`);
+  }
 
   registerIpcHandlers();
 
   // ── 步骤 ⑥：spawn + 握手 + 探针 ─────────────────────────
-  const origin = await startServer(isPackaged, layout, target);
+  const origin = await startServer(isPackaged, layout, target, engine, rustBinPath);
   if (origin === null) {
     // fatal() 已负责关停与退出。
     return;

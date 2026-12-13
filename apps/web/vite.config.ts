@@ -117,7 +117,8 @@ export default defineConfig(({ command, mode }) => {
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:3774',
+        // 默认代理到 TS 后端；NOVELMUSE_API_TARGET 可切到 Rust（如 http://localhost:3774）
+        target: process.env.NOVELMUSE_API_TARGET || 'http://localhost:3774',
         changeOrigin: true,
         secure: false,
         configure: (proxy) => {

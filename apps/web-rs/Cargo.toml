@@ -1,0 +1,64 @@
+[package]
+name = "novel-web-rs"
+version = "0.1.0"
+edition = "2021"
+description = "砚舟前端 Rust/WASM 重写（Leptos CSR）"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = { version = "0.8" }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "Element",
+    "DomRect",
+    "HtmlElement",
+    "HtmlInputElement",
+    "HtmlTextAreaElement",
+    "HtmlSelectElement",
+    "HtmlDialogElement",
+    "Storage",
+    "Location",
+    "History",
+    "Navigator",
+    "console",
+    "Event",
+    "EventTarget",
+    "KeyboardEvent",
+    "MouseEvent",
+    "CustomEvent",
+    "CustomEventInit",
+    "Headers",
+    "Request",
+    "RequestInit",
+    "Response",
+    "AbortController",
+    "AbortSignal",
+    "Url",
+    "UrlSearchParams",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
+    "TextDecoder",
+    "TextDecodeOptions",
+    "TextEncoder",
+    "Blob",
+    "File",
+    "FileList",
+    "HtmlAudioElement",
+    "AudioContext",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gloo-net = { version = "0.6", features = ["http"] }
+# 书架章节数并发拉取（join_all）+ GET 请求合并（Shared future）。
+# 不用 executor 相关特性，只取组合子。
+futures = { version = "0.3", default-features = false, features = ["std"] }
+console_error_panic_hook = "0.1"
+wasm-logger = "0.2"

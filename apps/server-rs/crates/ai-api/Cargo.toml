@@ -1,0 +1,20 @@
+[package]
+name = "novel-ai-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum.workspace = true
+encoding_rs = "0.8"
+futures-util.workspace = true
+novel-ai.workspace = true
+novel-core.workspace = true
+novel-db.workspace = true
+novel-ai-tools = { path = "../ai-tools" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true

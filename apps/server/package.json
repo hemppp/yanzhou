@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:bun": "bun --watch src/index.ts",
     "build": "tsc",
     "start": "tsx src/index.ts",
+    "start:bun": "bun src/index.ts",
     "type-check": "tsc --noEmit",
     "lint": "eslint src/",
     "test": "vitest run"

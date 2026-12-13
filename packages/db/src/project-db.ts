@@ -3,7 +3,7 @@
 //
 // 设计要点：
 // - 每个项目对应一个独立的 .db 文件：data/projects/{projectId}.db
-// - 使用 better-sqlite3（WAL 模式，增量写入）
+// - 使用原生 SQLite（Node=better-sqlite3 / Bun=bun:sqlite，WAL 模式，增量写入）
 // - LRU 缓存最近使用的项目库实例，避免频繁打开/关闭
 // - 项目库的 schema 见 drizzle/project_tables.sql（16 张项目级表，无跨库外键）
 // - 主库 novelmuse.db 保留全局表：users / user_settings / projects / series
@@ -11,10 +11,12 @@
 
 import * as schema from './schema.js';
 import type { DrizzleDb } from './index.js';
-
-// 用变量形式持有模块名，避免 TS 编译期静态解析缺失模块
-const BETTER_SQLITE3: string = 'better-sqlite3';
-const DRIZZLE_BETTER_SQLITE3: string = 'drizzle-orm/better-sqlite3';
+import {
+  loadNativeEngine,
+  applyPragmas,
+  tableInfo,
+  checkpoint,
+} from './native-engine.js';
 
 /** 项目库实例缓存条目 */
 interface ProjectDbEntry {
@@ -89,11 +91,10 @@ async function resolveProjectRoot(): Promise<string> {
   return dir;
 }
 
-/** 异步加载 better-sqlite3 和 drizzle-orm/better-sqlite3 模块 */
+/** 异步加载当前运行时的原生 SQLite 驱动（Node=better-sqlite3 / Bun=bun:sqlite） */
 async function loadModules(): Promise<void> {
   if (_moduleLoaded) return;
-  const { default: Database } = (await import(BETTER_SQLITE3)) as any;
-  const { drizzle } = (await import(DRIZZLE_BETTER_SQLITE3)) as any;
+  const { Database, drizzle } = await loadNativeEngine();
   _DatabaseCtor = Database;
   _drizzleCtor = drizzle;
   _moduleLoaded = true;
@@ -198,7 +199,7 @@ async function runProjectMigrations(sqlite: any): Promise<void> {
   // 兼容补列：project_tables.sql 的 CREATE TABLE IF NOT EXISTS 对旧库不生效，
   // 后加的列（如 items.credit_price）需在此检测补齐，否则 drizzle 整表查询会报 no such column
   try {
-    const itemCols = sqlite.pragma('table_info(items)') as Array<{ name: string }>;
+    const itemCols = tableInfo(sqlite, 'items');
     if (!itemCols.some((c) => c.name === 'credit_price')) {
       console.log('[ProjectDB] items 表缺少 credit_price 列，正在添加...');
       sqlite.exec('ALTER TABLE items ADD COLUMN credit_price REAL');
@@ -209,7 +210,7 @@ async function runProjectMigrations(sqlite: any): Promise<void> {
 
   // 冲突裁决留痕列（fact_conflicts 是本轮新表，旧库可能只有早期版本）
   try {
-    const conflictCols = sqlite.pragma('table_info(fact_conflicts)') as Array<{ name: string }>;
+    const conflictCols = tableInfo(sqlite, 'fact_conflicts');
     if (conflictCols.length > 0 && !conflictCols.some((c) => c.name === 'resolution')) {
       console.log('[ProjectDB] fact_conflicts 表缺少 resolution 列，正在添加...');
       sqlite.exec('ALTER TABLE fact_conflicts ADD COLUMN resolution text');
@@ -220,7 +221,7 @@ async function runProjectMigrations(sqlite: any): Promise<void> {
 
   // 同理补地点的显式关系列（新增功能：地点间/地点-角色关系不再靠章节共现推断）
   try {
-    const locCols = sqlite.pragma('table_info(locations)') as Array<{ name: string }>;
+    const locCols = tableInfo(sqlite, 'locations');
     if (locCols.length > 0 && !locCols.some((c) => c.name === 'relations')) {
       console.log('[ProjectDB] locations 表缺少 relations 列，正在添加...');
       sqlite.exec('ALTER TABLE locations ADD COLUMN relations TEXT');
@@ -232,13 +233,24 @@ async function runProjectMigrations(sqlite: any): Promise<void> {
 
   // 同理补章的故事内时间（水车三层时间戳的第三层）
   try {
-    const chapterCols = sqlite.pragma('table_info(chapters)') as Array<{ name: string }>;
+    const chapterCols = tableInfo(sqlite, 'chapters');
     if (!chapterCols.some((c) => c.name === 'story_time')) {
       console.log('[ProjectDB] chapters 表缺少 story_time 列，正在添加...');
       sqlite.exec('ALTER TABLE chapters ADD COLUMN story_time text');
     }
   } catch (e) {
     console.warn('[ProjectDB] 检查 chapters.story_time 列失败:', e);
+  }
+
+  // 大纲节点的故事内时间（旧库缺列；新库由 project_tables.sql 建好）
+  try {
+    const outlineCols = tableInfo(sqlite, 'outline_nodes');
+    if (outlineCols.length > 0 && !outlineCols.some((c) => c.name === 'story_time')) {
+      console.log('[ProjectDB] outline_nodes 表缺少 story_time 列，正在添加...');
+      sqlite.exec('ALTER TABLE outline_nodes ADD COLUMN story_time text');
+    }
+  } catch (e) {
+    console.warn('[ProjectDB] 检查 outline_nodes.story_time 列失败:', e);
   }
 }
 
@@ -280,9 +292,7 @@ async function openProjectDb(projectId: string): Promise<DrizzleDb> {
   }
 
   const sqlite = new _DatabaseCtor(dbPath);
-  sqlite.pragma('journal_mode = WAL');
-  sqlite.pragma('busy_timeout = 5000');
-  sqlite.pragma('foreign_keys = ON');
+  applyPragmas(sqlite);
 
   await runProjectMigrations(sqlite);
 
@@ -351,7 +361,7 @@ export async function persistProjectDb(projectId: string, force = false): Promis
   if (!entry) return;
   if (force) {
     try {
-      entry.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+      checkpoint(entry.sqlite);
     } catch (e) {
       console.error(`[ProjectDB] checkpoint 失败 (${projectId}):`, e);
     }
@@ -365,7 +375,7 @@ export async function closeProjectDb(projectId: string): Promise<void> {
   const entry = _projectDbCache.get(projectId);
   if (!entry) return;
   try {
-    entry.sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    checkpoint(entry.sqlite);
     entry.sqlite.close();
   } catch (e) {
     console.error(`[ProjectDB] 关闭失败 (${projectId}):`, e);

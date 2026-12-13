@@ -1,0 +1,548 @@
+//! `/ai/scan` 与实体查重所需的 API 封装。
+//!
+//! 与 React 版的差异：
+//! - React 走 `/ai/scan-timeline-stream`（SSE，边扫边写 store）；
+//! - 这里走非流式 `POST /ai/scan`，一次性拿到候选，交给用户勾选后再写入。
+//!
+//! `POST /ai/scan` 的**真实响应形状**（见 `apps/server-rs/crates/ai-api/src/scan.rs`）：
+//!
+//! ```json
+//! {
+//!   "success": true,
+//!   "data": {
+//!     "entities": [
+//!       { "type": "character|item|location", "name": "…", "description": "…",
+//!         "mentioned": true, "active": true }
+//!     ],
+//!     "events": [
+//!       { "title": "…", "description": "…", "type": "event|foreshadow|state_change",
+//!         "characterNames": ["…"], "chapterOrder": 1, "timestamp": "…" }
+//!     ],
+//!     "stateChanges": [], "foreshadows": [], "consistencyIssues": [],
+//!     "themes": [], "tone": "", "keyLines": []
+//!   }
+//! }
+//! ```
+//!
+//! 注意：
+//! - 后端把 `data` 直接放在顶层（不是 `{ "data": { "data": … } }`），且成功时没有
+//!   额外的 `data` 信封；因此这里直接解析原始 JSON。
+//! - 功能被「红石开关」冻结时返回 `{ "skipped": true, "reason": "功能已关闭" }`，
+//!   没有 `data` 字段；必须单独识别，否则会被误判成协议错误。
+//! - `entities` / `events` **没有 confidence 字段**（只有 `foreshadows` 有）。
+//!   UI 会显示 `—`，不伪造置信度。
+
+use std::collections::{HashMap, HashSet};
+
+use gloo_net::http::Request;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::features::entities::{characters, events, items, locations};
+use crate::features::writing::models::Chapter;
+use crate::models::Project;
+use crate::services::{api_get, set_current_project_id, ApiError};
+
+const SCAN_PATH: &str = "/api/ai/scan";
+
+/// 一次扫描所需的章节输入。
+///
+/// 正文可以来自调用方（编辑器未保存内容），也可以在缺省时由
+/// [`fetch_chapter`] 从 `GET /chapters/:id` 读取。
+#[derive(Debug, Clone)]
+pub struct PreparedInput {
+    pub chapter_id: String,
+    pub content: String,
+    pub title: String,
+    pub order: i64,
+}
+
+// ---------------------------------------------------------------------------
+// 请求体（对应 scan.rs 的 ScanRequest）
+// ---------------------------------------------------------------------------
+
+/// 与后端 `ScanRequest` 一致；`projectId` 故意不放进 body，只通过
+/// `X-Project-Id` 头传递，避免后端对 body UUID 的额外格式校验。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanRequest<'a> {
+    pub chapter_content: &'a str,
+    pub chapter_title: &'a str,
+    pub chapter_order: i64,
+    pub project_name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing_entities: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// 响应体（对应 scan.rs 的 scan_result_from_parsed）
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResult {
+    #[serde(default)]
+    pub entities: Vec<ScanEntity>,
+    #[serde(default)]
+    pub events: Vec<ScanEvent>,
+    /// 以下字段当前面板不消费；用 `Value` 兜底，避免任何形状差异破坏整包解析。
+    #[serde(default)]
+    pub state_changes: Value,
+    #[serde(default)]
+    pub foreshadows: Value,
+    #[serde(default)]
+    pub consistency_issues: Value,
+    #[serde(default)]
+    pub themes: Value,
+    #[serde(default)]
+    pub tone: Value,
+    #[serde(default)]
+    pub key_lines: Value,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanEntity {
+    /// JSON 键是 `type`，取值 `character|item|location`（事件已被后端拆到 `events`）。
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// 模型偶尔会附带 `context` / `appearance` / `personality` / `role` /
+    /// `speechStyle` / `confidence` 等扩展字段；统一收进 extra。
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
+}
+
+impl ScanEntity {
+    pub fn text(&self, key: &str) -> Option<String> {
+        self.extra
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    }
+
+    pub fn confidence(&self) -> Option<f64> {
+        self.extra.get("confidence").and_then(Value::as_f64)
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanEvent {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(rename = "type", default)]
+    pub event_type: String,
+    #[serde(default)]
+    pub character_names: Vec<String>,
+    #[serde(default)]
+    pub chapter_order: Option<i64>,
+    #[serde(default)]
+    pub timestamp: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// 错误体
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct ErrorEnvelope {
+    error: ErrorBody,
+}
+
+#[derive(Debug, Deserialize)]
+struct ErrorBody {
+    code: String,
+    message: String,
+}
+
+fn network_error(message: impl Into<String>) -> ApiError {
+    ApiError { status: 0, code: "NETWORK_ERROR".into(), message: message.into() }
+}
+
+// ---------------------------------------------------------------------------
+// 扫描
+// ---------------------------------------------------------------------------
+
+/// 调用 `POST /api/ai/scan`，返回候选实体与事件。
+pub async fn scan(request: &ScanRequest<'_>, project_id: &str) -> Result<ScanResult, ApiError> {
+    let body = serde_json::to_value(request)
+        .map_err(|error| network_error(format!("序列化扫描请求失败: {error}")))?;
+    let builder = Request::post(SCAN_PATH)
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .header("X-Project-Id", project_id);
+    let request = builder
+        .json(&body)
+        .map_err(|error| network_error(format!("构造扫描请求失败: {error}")))?;
+    let response = request
+        .send()
+        .await
+        .map_err(|error| network_error(format!("扫描请求失败: {error}")))?;
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| network_error(format!("读取扫描响应失败: {error}")))?;
+
+    if !(200..300).contains(&status) {
+        if let Ok(envelope) = serde_json::from_str::<ErrorEnvelope>(&text) {
+            return Err(ApiError {
+                status,
+                code: envelope.error.code,
+                message: envelope.error.message,
+            });
+        }
+        return Err(ApiError {
+            status,
+            code: "HTTP_ERROR".into(),
+            message: if text.is_empty() { format!("HTTP {status}") } else { text },
+        });
+    }
+
+    let value: Value = serde_json::from_str(&text).map_err(|error| ApiError {
+        status,
+        code: "INVALID_RESPONSE".into(),
+        message: format!("扫描响应不是合法 JSON: {error}; body={text}"),
+    })?;
+
+    // 红石开关关闭：`{skipped:true, reason}`，没有 `data`。
+    if value.get("skipped").and_then(Value::as_bool) == Some(true) {
+        let reason = value
+            .get("reason")
+            .and_then(Value::as_str)
+            .unwrap_or("功能已关闭");
+        return Err(ApiError {
+            status,
+            code: "AI_SCAN_SKIPPED".into(),
+            message: format!("章节扫描已关闭：{reason}"),
+        });
+    }
+
+    let data = value.get("data").cloned().unwrap_or(value);
+    serde_json::from_value::<ScanResult>(data).map_err(|error| ApiError {
+        status,
+        code: "INVALID_RESPONSE".into(),
+        message: format!("扫描结果不符合约定结构: {error}"),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 章节 / 项目 / 已有实体
+// ---------------------------------------------------------------------------
+
+pub async fn fetch_chapter(project_id: &str, chapter_id: &str) -> Result<Chapter, ApiError> {
+    set_current_project_id(Some(project_id.to_string()));
+    api_get(&format!("/chapters/{chapter_id}")).await
+}
+
+pub async fn fetch_project(project_id: &str) -> Result<Project, ApiError> {
+    set_current_project_id(Some(project_id.to_string()));
+    api_get(&format!("/projects/{project_id}")).await
+}
+
+/// 扫描去重所需的既有实体索引。
+#[derive(Debug, Clone, Default)]
+pub struct ExistingEntities {
+    /// 小写、去首尾空白后的名字（角色含别名）。
+    pub characters: HashSet<String>,
+    pub locations: HashSet<String>,
+    pub items: HashSet<String>,
+    pub events: HashSet<String>,
+    /// 名字 / 别名 → 角色 id，用于把扫描事件里的 `characterNames` 落成参与者 id。
+    pub character_ids: HashMap<String, String>,
+    /// 直接拼进 prompt 的「已有实体列表」文本。
+    pub prompt: String,
+}
+
+fn normalize_name(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// 拉取项目下已有的角色 / 地点 / 物品 / 事件。
+///
+/// 单个列表失败不会阻塞扫描（例如某项接口临时不可用），只牺牲对应的去重能力。
+pub async fn load_existing(project_id: &str) -> ExistingEntities {
+    let mut index = ExistingEntities::default();
+
+    if let Ok(list) = characters::list(project_id).await {
+        let mut parts = Vec::new();
+        for character in list {
+            let name = normalize_name(&character.name);
+            if !name.is_empty() {
+                index.characters.insert(name.clone());
+                index.character_ids.entry(name).or_insert_with(|| character.id.clone());
+            }
+            let aliases: Vec<String> = character
+                .aliases
+                .iter()
+                .filter_map(|alias| {
+                    let alias = normalize_name(alias);
+                    if alias.is_empty() {
+                        None
+                    } else {
+                        index.characters.insert(alias.clone());
+                        index
+                            .character_ids
+                            .entry(alias.clone())
+                            .or_insert_with(|| character.id.clone());
+                        Some(alias)
+                    }
+                })
+                .collect();
+            if !character.name.trim().is_empty() {
+                if aliases.is_empty() {
+                    parts.push(character.name.trim().to_string());
+                } else {
+                    parts.push(format!(
+                        "{}(别名:{})",
+                        character.name.trim(),
+                        aliases.join("/")
+                    ));
+                }
+            }
+        }
+        if !parts.is_empty() {
+            index.prompt.push_str("角色: ");
+            index.prompt.push_str(&parts.join("、"));
+            index.prompt.push('\n');
+        }
+    }
+
+    if let Ok(list) = locations::list(project_id).await {
+        let names: Vec<String> = list
+            .into_iter()
+            .filter_map(|location| {
+                let name = normalize_name(&location.name);
+                if name.is_empty() {
+                    None
+                } else {
+                    index.locations.insert(name.clone());
+                    Some(location.name.trim().to_string())
+                }
+            })
+            .collect();
+        if !names.is_empty() {
+            index.prompt.push_str("地点: ");
+            index.prompt.push_str(&names.join("、"));
+            index.prompt.push('\n');
+        }
+    }
+
+    if let Ok(list) = items::list(project_id).await {
+        let names: Vec<String> = list
+            .into_iter()
+            .filter_map(|item| {
+                let name = normalize_name(&item.name);
+                if name.is_empty() {
+                    None
+                } else {
+                    index.items.insert(name.clone());
+                    Some(item.name.trim().to_string())
+                }
+            })
+            .collect();
+        if !names.is_empty() {
+            index.prompt.push_str("物品: ");
+            index.prompt.push_str(&names.join("、"));
+            index.prompt.push('\n');
+        }
+    }
+
+    if let Ok(list) = events::list(project_id).await {
+        let titles: Vec<String> = list
+            .into_iter()
+            .filter_map(|event| {
+                let title = normalize_name(&event.title);
+                if title.is_empty() {
+                    None
+                } else {
+                    index.events.insert(title);
+                    Some(event.title.trim().to_string())
+                }
+            })
+            .collect();
+        if !titles.is_empty() {
+            index.prompt.push_str("事件: ");
+            index.prompt.push_str(&titles.join("、"));
+        }
+    }
+
+    index
+}
+
+/// 为扫描结果构造事件参与者：把名字精确解析成已有角色 id。
+pub fn resolve_participants(
+    names: &[String],
+    character_ids: &HashMap<String, String>,
+) -> Vec<String> {
+    let mut seen = HashSet::new();
+    names
+        .iter()
+        .filter_map(|name| character_ids.get(&normalize_name(name)).cloned())
+        .filter(|id| seen.insert(id.clone()))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// 创建请求体（各 domain 的 POST 合同）
+// ---------------------------------------------------------------------------
+
+/// 角色：`POST /api/characters`（projectId + name 必填）。
+pub fn character_body(
+    project_id: &str,
+    name: &str,
+    description: &str,
+    chapter_order: i64,
+    role: Option<&str>,
+    appearance: Option<&str>,
+    personality: Option<&str>,
+    speech_style: Option<&str>,
+) -> Value {
+    let mut body = json!({
+        "projectId": project_id,
+        "name": name,
+        "backstory": description,
+        "aliases": [],
+        "states": [],
+        "relations": [],
+        "chapters": [chapter_order],
+        "tags": ["AI识别"],
+    });
+    if let Some(map) = body.as_object_mut() {
+        if let Some(role) = role.filter(|value| !value.is_empty()) {
+            map.insert("role".into(), json!(role));
+        }
+        if let Some(value) = appearance.filter(|value| !value.is_empty()) {
+            map.insert("appearance".into(), json!(value));
+        }
+        if let Some(value) = personality.filter(|value| !value.is_empty()) {
+            map.insert("personality".into(), json!(value));
+        }
+        if let Some(value) = speech_style.filter(|value| !value.is_empty()) {
+            map.insert("speechStyle".into(), json!(value));
+        }
+    }
+    body
+}
+
+/// 地点：`POST /api/locations`（projectId + name 必填）。
+pub fn location_body(project_id: &str, name: &str, description: &str, chapter_order: i64) -> Value {
+    json!({
+        "projectId": project_id,
+        "name": name,
+        "description": description,
+        "states": [],
+        "relations": [],
+        "chapters": [chapter_order],
+        "tags": ["AI识别"],
+    })
+}
+
+/// 物品：`POST /api/items`（projectId + name 必填；type 缺省 `other`）。
+pub fn item_body(
+    project_id: &str,
+    name: &str,
+    description: &str,
+    chapter_order: i64,
+    item_type: Option<&str>,
+) -> Value {
+    json!({
+        "projectId": project_id,
+        "name": name,
+        "type": item_type.filter(|value| !value.is_empty()).unwrap_or("other"),
+        "description": description,
+        "states": [],
+        "holders": [],
+        "currentHolders": [],
+        "relations": [],
+        "chapters": [chapter_order],
+        "tags": ["AI识别"],
+    })
+}
+
+/// 事件：`POST /api/events`（projectId + title + chapter 必填）。
+///
+/// `participants` 必须是角色 **id**（domain `StoryEvent` 的合同）；扫描返回的是
+/// 名字，调用方先用 [`resolve_participants`] 做精确解析，解析不到就留空。
+pub fn event_body(
+    project_id: &str,
+    title: &str,
+    description: &str,
+    chapter_order: i64,
+    participants: &[String],
+) -> Value {
+    json!({
+        "projectId": project_id,
+        "title": title,
+        "description": description,
+        "chapter": chapter_order.max(0),
+        "participants": participants,
+        "relatedItems": [],
+        "relatedLocations": [],
+        "consequences": [],
+        "tags": ["AI识别"],
+    })
+}
+
+/// 把 HTML 正文转成扫描用的纯文本（React 版 `htmlToText` 的简化实现）。
+///
+/// 只做标签剥离 + 少量实体反转义，不引入 regex 依赖；对扫描 prompt 足够。
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    let mut tag = String::new();
+    for ch in html.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                tag.clear();
+            }
+            '>' if in_tag => {
+                in_tag = false;
+                let lower = tag.to_ascii_lowercase();
+                if lower.starts_with("br") || lower.starts_with("/p") || lower.starts_with("/div")
+                    || lower.starts_with("/li") || lower.starts_with("/h")
+                {
+                    out.push('\n');
+                }
+            }
+            _ if in_tag => tag.push(ch),
+            _ => out.push(ch),
+        }
+    }
+    let text = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    // 折叠空行/多余空格，保持段落边界。
+    let mut cleaned = String::with_capacity(text.len());
+    let mut previous_blank = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            if !previous_blank && !cleaned.is_empty() {
+                cleaned.push('\n');
+            }
+            previous_blank = true;
+        } else {
+            cleaned.push_str(line);
+            cleaned.push('\n');
+            previous_blank = false;
+        }
+    }
+    cleaned.trim().to_string()
+}

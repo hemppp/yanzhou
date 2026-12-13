@@ -17,6 +17,13 @@
 // - 主库记录迁移完成标记到 __novelmuse_migrations 表
 // ============================================================
 
+import {
+  loadNativeEngine,
+  execPragma,
+  tableInfo,
+  checkpoint,
+} from './native-engine.js';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySqlite = any;
 
@@ -116,7 +123,7 @@ function copyTableByProjectId(
   projectId: string,
 ): number {
   // 获取列名
-  const cols = mainSqlite.pragma(`table_info(${table})`) as Array<{ name: string }>;
+  const cols = tableInfo(mainSqlite, table);
   if (cols.length === 0) return 0;
   const colNames = cols.map((c) => c.name);
   const placeholders = colNames.map(() => '?').join(', ');
@@ -151,7 +158,7 @@ function copyTableByChapter(
   table: string,
   projectId: string,
 ): number {
-  const cols = mainSqlite.pragma(`table_info(${table})`) as Array<{ name: string }>;
+  const cols = tableInfo(mainSqlite, table);
   if (cols.length === 0) return 0;
   const colNames = cols.map((c) => c.name);
   const placeholders = colNames.map(() => '?').join(', ');
@@ -225,7 +232,7 @@ export async function migrateToProjectDbs(
 
   console.log(`[Migrate] 开始迁移：${projectIds.length} 个项目`);
 
-  const { default: Database } = await import('better-sqlite3');
+  const { Database } = await loadNativeEngine();
   const { initProjectDb, getProjectDbPath, closeProjectDb } = await import('./project-db.js');
 
   for (const projectId of projectIds) {
@@ -235,8 +242,8 @@ export async function migrateToProjectDbs(
     // 单独打开一个连接做数据迁移（避免与 LRU 缓存的实例冲突）
     const dbPath = await getProjectDbPath(projectId);
     const projectSqlite = new Database(dbPath);
-    projectSqlite.pragma('foreign_keys = OFF'); // 迁移时关闭外键检查，避免顺序问题
-    projectSqlite.pragma('journal_mode = WAL');
+    execPragma(projectSqlite, 'foreign_keys = OFF'); // 迁移时关闭外键检查，避免顺序问题
+    execPragma(projectSqlite, 'journal_mode = WAL');
 
     try {
       let projectRows = 0;
@@ -247,7 +254,7 @@ export async function migrateToProjectDbs(
         projectRows += copyTableByChapter(mainSqlite, projectSqlite, table, projectId);
       }
 
-      projectSqlite.pragma('wal_checkpoint(TRUNCATE)');
+      checkpoint(projectSqlite);
       stats.projectsMigrated++;
       stats.totalRowsMigrated += projectRows;
       console.log(`[Migrate] 项目 ${projectId}: 迁移 ${projectRows} 行`);
@@ -280,7 +287,7 @@ export async function migrateToProjectDbs(
 
   // 强制主库 checkpoint
   try {
-    mainSqlite.pragma('wal_checkpoint(TRUNCATE)');
+    checkpoint(mainSqlite);
   } catch {
     /* ignore */
   }

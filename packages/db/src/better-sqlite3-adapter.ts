@@ -1,23 +1,30 @@
 // ============================================================
-// better-sqlite3 持久化适配器
+// 原生 SQLite 持久化适配器（Node / Bun 共用）
+//
+// - Node：better-sqlite3
+// - Bun ：内置 bun:sqlite（Bun 不支持 better-sqlite3）
 //
 // 基于原生 SQLite，支持 WAL（预写日志）+ 增量页写入，
 // 消除 sql.js 的"整库 export 重写"写放大。
 //
 // 设计要点：
-// - 动态导入 better-sqlite3 / drizzle-orm/better-sqlite3，使用「变量形式的 specifier」
-//   以避免 TypeScript 在编译期静态解析缺失模块（未安装时仍能 tsc 通过）。
+// - 具体驱动由 native-engine.ts 按运行时动态加载。
 // - 迁移复用 packages/db/drizzle 下的 SQL 文件（与 sql.js 同源），保证 schema 一致。
 // - 补充与 sql.js 等价的 ALTER TABLE 兼容性迁移，保证旧库可平滑升级。
 // ============================================================
 
 import type { DatabaseAdapter } from './adapter.js';
 import * as schema from './schema.js';
+import {
+  loadNativeEngine,
+  detectNativeEngine,
+  applyPragmas,
+  tableInfo,
+  checkpoint,
+} from './native-engine.js';
 
-// 用变量形式持有模块名（显式标注为 string，而非字面量类型），
-// 避免 TypeScript 在编译期静态解析缺失模块而报错（未安装时仍能 tsc 通过）。
-const BETTER_SQLITE3: string = 'better-sqlite3';
-const DRIZZLE_BETTER_SQLITE3: string = 'drizzle-orm/better-sqlite3';
+// 原生引擎（Node=better-sqlite3 / Bun=bun:sqlite）由 native-engine 统一选择。
+// 本文件名保留 better-sqlite3-adapter.ts 以尽量减少改动面，实际是「原生 SQLite 适配器」。
 
 /** 解析默认数据库路径（与 sql.js 同源：项目根 data/novelmuse.db） */
 async function resolveDefaultDbPath(): Promise<string> {
@@ -52,7 +59,7 @@ async function resolveDefaultDbPath(): Promise<string> {
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function bootstrapTables(sqlite: any): void {
-  console.log('[better-sqlite3] 使用内联建表（迁移文件不可用）');
+  console.log('[native-db] 使用内联建表（迁移文件不可用）');
 
   const statements = [
     // 核心表：users, projects, user_settings
@@ -438,10 +445,10 @@ function bootstrapTables(sqlite: any): void {
     try {
       sqlite.exec(sql);
     } catch (e) {
-      console.warn('[better-sqlite3] 建表语句执行失败:', e);
+      console.warn('[native-db] 建表语句执行失败:', e);
     }
   }
-  console.log('[better-sqlite3] ✅ 内联建表完成');
+  console.log('[native-db] ✅ 内联建表完成');
 }
 
 /** 运行 drizzle 迁移（读取 ../drizzle/*.sql，已应用的跳过） */
@@ -482,12 +489,12 @@ async function runMigrations(sqlite: any): Promise<void> {
     const rows = sqlite.prepare('SELECT filename FROM __novelmuse_migrations').all() as Array<{ filename: string }>;
     for (const row of rows) applied.add(row.filename);
   } catch (e) {
-    console.warn('[better-sqlite3] 读取迁移记录失败（按空处理）:', e);
+    console.warn('[native-db] 读取迁移记录失败（按空处理）:', e);
   }
 
   const migrationsDir = path.resolve(_moduleDir, '../drizzle');
   if (!fs.existsSync(migrationsDir)) {
-    console.warn('[better-sqlite3] 迁移目录不存在:', migrationsDir);
+    console.warn('[native-db] 迁移目录不存在:', migrationsDir);
     // 回退到内联建表（确保 Electron 打包版能正常启动）
     bootstrapTables(sqlite);
     return;
@@ -503,7 +510,7 @@ async function runMigrations(sqlite: any): Promise<void> {
       `SELECT name FROM sqlite_master WHERE type='table' AND name='projects'`,
     ).get();
     if (hasBusinessTable) {
-      console.log('[better-sqlite3] 检测到历史库（业务表已存在但迁移记录为空），跳过 drizzle migration 并标记为已应用。');
+      console.log('[native-db] 检测到历史库（业务表已存在但迁移记录为空），跳过 drizzle migration 并标记为已应用。');
       const ts = Date.now();
       sqlite.exec('BEGIN');
       for (const file of files) {
@@ -533,10 +540,10 @@ async function runMigrations(sqlite: any): Promise<void> {
         'INSERT INTO __novelmuse_migrations (filename, applied_at) VALUES (?, ?)',
       ).run(file, ts);
       sqlite.exec('COMMIT');
-      console.log(`[better-sqlite3] 已执行迁移: ${file}`);
+      console.log(`[native-db] 已执行迁移: ${file}`);
     } catch (e) {
       try { sqlite.exec('ROLLBACK'); } catch { /* ignore */ }
-      console.error(`[better-sqlite3] 迁移失败: ${file}`, e);
+      console.error(`[native-db] 迁移失败: ${file}`, e);
       migrationFailed = true;
       break;
     }
@@ -544,11 +551,11 @@ async function runMigrations(sqlite: any): Promise<void> {
 
   // 任一迁移失败则回退到内联建表（确保不中断启动）
   if (migrationFailed) {
-    console.warn('[better-sqlite3] 迁移失败，回退到内联建表作为兜底');
+    console.warn('[native-db] 迁移失败，回退到内联建表作为兜底');
     try {
       bootstrapTables(sqlite);
     } catch (e) {
-      console.error('[better-sqlite3] 内联建表也失败:', e);
+      console.error('[native-db] 内联建表也失败:', e);
       throw e;
     }
   }
@@ -564,7 +571,7 @@ async function runMigrations(sqlite: any): Promise<void> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function applyCompatPatches(sqlite: any): Promise<void> {
   const hasColumn = (table: string, col: string): boolean => {
-    const info = sqlite.pragma(`table_info(${table})`) as Array<{ name: string }>;
+    const info = tableInfo(sqlite, table);
     return info.some((row) => row.name === col);
   };
 
@@ -578,53 +585,53 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
   // 1. projects.user_id（数据隔离）
   try {
     if (hasTable('projects') && !hasColumn('projects', 'user_id')) {
-      console.log('[better-sqlite3] projects 表缺少 user_id 列，正在添加...');
+      console.log('[native-db] projects 表缺少 user_id 列，正在添加...');
       sqlite.exec('ALTER TABLE projects ADD COLUMN user_id TEXT');
       const firstUser = sqlite.prepare('SELECT id FROM users LIMIT 1').get() as { id: string } | undefined;
       if (firstUser) {
         sqlite.prepare(
           'UPDATE projects SET user_id = ? WHERE user_id IS NULL OR user_id = ?',
         ).run(firstUser.id, '');
-        console.log(`[better-sqlite3] 已将已有项目关联到用户 ${firstUser.id}`);
+        console.log(`[native-db] 已将已有项目关联到用户 ${firstUser.id}`);
       }
       sqlite.exec('CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id)');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 projects.user_id 失败:', e);
+    console.warn('[native-db] 检查 projects.user_id 失败:', e);
   }
 
   // 1b. projects.mode（创作模式：manual = 手写框架 / auto = AI 写作框架）
   // 旧库补列后为 NULL，读取侧统一按 'manual' 兜底，因此刻意不回填数据。
   try {
     if (hasTable('projects') && !hasColumn('projects', 'mode')) {
-      console.log('[better-sqlite3] projects 表缺少 mode 列，正在添加...');
+      console.log('[native-db] projects 表缺少 mode 列，正在添加...');
       sqlite.exec('ALTER TABLE projects ADD COLUMN mode TEXT');
-      console.log('[better-sqlite3] projects.mode 列添加成功。');
+      console.log('[native-db] projects.mode 列添加成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 projects.mode 失败:', e);
+    console.warn('[native-db] 检查 projects.mode 失败:', e);
   }
 
   // 1c. projects.brief（AI 写作的开书设定，JSON 文本）
   // 旧库补列后为 NULL，读取侧按「没有设定」兜底，刻意不回填。
   try {
     if (hasTable('projects') && !hasColumn('projects', 'brief')) {
-      console.log('[better-sqlite3] projects 表缺少 brief 列，正在添加...');
+      console.log('[native-db] projects 表缺少 brief 列，正在添加...');
       sqlite.exec('ALTER TABLE projects ADD COLUMN brief TEXT');
-      console.log('[better-sqlite3] projects.brief 列添加成功。');
+      console.log('[native-db] projects.brief 列添加成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 projects.brief 失败:', e);
+    console.warn('[native-db] 检查 projects.brief 失败:', e);
   }
 
   // 2. user_settings.ai_provider_config
   try {
     if (hasTable('user_settings') && !hasColumn('user_settings', 'ai_provider_config')) {
       sqlite.exec('ALTER TABLE user_settings ADD COLUMN ai_provider_config TEXT');
-      console.log('[better-sqlite3] user_settings.ai_provider_config 列已添加。');
+      console.log('[native-db] user_settings.ai_provider_config 列已添加。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 user_settings.ai_provider_config 失败:', e);
+    console.warn('[native-db] 检查 user_settings.ai_provider_config 失败:', e);
   }
 
   // 3. chapters.deleted_at
@@ -632,18 +639,18 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
     if (hasTable('chapters')) {
       if (!hasColumn('chapters', 'deleted_at')) {
         sqlite.exec('ALTER TABLE chapters ADD COLUMN deleted_at INTEGER');
-        console.log('[better-sqlite3] chapters.deleted_at 列添加成功。');
+        console.log('[native-db] chapters.deleted_at 列添加成功。');
       }
       sqlite.exec('CREATE INDEX IF NOT EXISTS idx_chapters_deleted_at ON chapters(deleted_at)');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 chapters.deleted_at 失败:', e);
+    console.warn('[native-db] 检查 chapters.deleted_at 失败:', e);
   }
 
   // 4. items.current_holders（从 holders 流转记录推导填充）
   try {
     if (hasTable('items') && !hasColumn('items', 'current_holders')) {
-      console.log('[better-sqlite3] items 表缺少 current_holders 列，正在添加...');
+      console.log('[native-db] items 表缺少 current_holders 列，正在添加...');
       sqlite.exec('ALTER TABLE items ADD COLUMN current_holders TEXT');
       const allItems = sqlite.prepare('SELECT id, holders FROM items').all() as Array<{
         id: string; holders: string | null;
@@ -670,16 +677,16 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
           JSON.stringify(currentHolders), row.id,
         );
       }
-      console.log('[better-sqlite3] items.current_holders 列添加并迁移成功。');
+      console.log('[native-db] items.current_holders 列添加并迁移成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 items.current_holders 失败:', e);
+    console.warn('[native-db] 检查 items.current_holders 失败:', e);
   }
 
   // 5. items.relations
   try {
     if (hasTable('items') && !hasColumn('items', 'relations')) {
-      console.log('[better-sqlite3] items 表缺少 relations 列，正在添加...');
+      console.log('[native-db] items 表缺少 relations 列，正在添加...');
       sqlite.exec('ALTER TABLE items ADD COLUMN relations TEXT');
       const allItems = sqlite.prepare('SELECT id FROM items').all() as Array<{ id: string }>;
       for (const row of allItems) {
@@ -687,40 +694,40 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
           JSON.stringify([]), row.id,
         );
       }
-      console.log('[better-sqlite3] items.relations 列添加并初始化完成。');
+      console.log('[native-db] items.relations 列添加并初始化完成。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 items.relations 失败:', e);
+    console.warn('[native-db] 检查 items.relations 失败:', e);
   }
 
   // 6. characters.role
   try {
     if (hasTable('characters') && !hasColumn('characters', 'role')) {
       sqlite.exec('ALTER TABLE characters ADD COLUMN role TEXT');
-      console.log('[better-sqlite3] characters.role 列添加成功。');
+      console.log('[native-db] characters.role 列添加成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 characters.role 失败:', e);
+    console.warn('[native-db] 检查 characters.role 失败:', e);
   }
 
   // 6.5 items.credit_price（系统文：积分定价）
   try {
     if (hasTable('items') && !hasColumn('items', 'credit_price')) {
       sqlite.exec('ALTER TABLE items ADD COLUMN credit_price REAL');
-      console.log('[better-sqlite3] items.credit_price 列添加成功。');
+      console.log('[native-db] items.credit_price 列添加成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 items.credit_price 失败:', e);
+    console.warn('[native-db] 检查 items.credit_price 失败:', e);
   }
 
   // 7. locations.world
   try {
     if (hasTable('locations') && !hasColumn('locations', 'world')) {
       sqlite.exec('ALTER TABLE locations ADD COLUMN world TEXT');
-      console.log('[better-sqlite3] locations.world 列添加成功。');
+      console.log('[native-db] locations.world 列添加成功。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 locations.world 失败:', e);
+    console.warn('[native-db] 检查 locations.world 失败:', e);
   }
 
   // 7.5 locations.relations（地点间 / 地点-角色 的显式关系）
@@ -731,10 +738,10 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
       for (const row of rows) {
         sqlite.prepare('UPDATE locations SET relations = ? WHERE id = ?').run(JSON.stringify([]), row.id);
       }
-      console.log('[better-sqlite3] locations.relations 列添加并初始化完成。');
+      console.log('[native-db] locations.relations 列添加并初始化完成。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 locations.relations 失败:', e);
+    console.warn('[native-db] 检查 locations.relations 失败:', e);
   }
 
   // 8. writing_stats.created_at / updated_at
@@ -748,7 +755,7 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
       }
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 writing_stats 列失败:', e);
+    console.warn('[native-db] 检查 writing_stats 列失败:', e);
   }
 
   // 9. snapshots.updated_at
@@ -756,10 +763,10 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
     if (hasTable('snapshots') && !hasColumn('snapshots', 'updated_at')) {
       sqlite.exec('ALTER TABLE snapshots ADD COLUMN updated_at INTEGER');
       sqlite.exec('UPDATE snapshots SET updated_at = created_at WHERE updated_at IS NULL');
-      console.log('[better-sqlite3] snapshots.updated_at 列添加并回填完成。');
+      console.log('[native-db] snapshots.updated_at 列添加并回填完成。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 snapshots.updated_at 失败:', e);
+    console.warn('[native-db] 检查 snapshots.updated_at 失败:', e);
   }
 
   // 10. 复合索引（全部为字面量语句，逐条容错；不使用模板拼接以杜绝任何动态注入面）
@@ -783,23 +790,23 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
   try {
     if (hasTable('users') && !hasColumn('users', 'is_admin')) {
       sqlite.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
-      console.log('[better-sqlite3] users.is_admin 列已添加。');
+      console.log('[native-db] users.is_admin 列已添加。');
       // 把 username='admin' 的用户提升为管理员（如果存在）
       const adminUser = sqlite.prepare('SELECT id FROM users WHERE username = ?').get('admin') as { id: string } | undefined;
       if (adminUser) {
         sqlite.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(adminUser.id);
-        console.log(`[better-sqlite3] 已将用户 'admin' (${adminUser.id}) 提升为管理员。`);
+        console.log(`[native-db] 已将用户 'admin' (${adminUser.id}) 提升为管理员。`);
       } else {
         // 没有 admin 用户时，把第一个用户提升为管理员（保证至少有一个管理员）
         const firstUser = sqlite.prepare('SELECT id FROM users ORDER BY created_at ASC LIMIT 1').get() as { id: string } | undefined;
         if (firstUser) {
           sqlite.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(firstUser.id);
-          console.log(`[better-sqlite3] 已将第一个用户 (${firstUser.id}) 提升为管理员。`);
+          console.log(`[native-db] 已将第一个用户 (${firstUser.id}) 提升为管理员。`);
         }
       }
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 users.is_admin 失败:', e);
+    console.warn('[native-db] 检查 users.is_admin 失败:', e);
   }
 
   // 9. skill_library.user_id（技能归属：NULL=公共，非空=该用户私有）
@@ -807,13 +814,13 @@ async function applyCompatPatches(sqlite: any): Promise<void> {
   //      这正是"只有公共插件才是全局的"这条口径的落地。
   try {
     if (hasTable('skill_library') && !hasColumn('skill_library', 'user_id')) {
-      console.log('[better-sqlite3] skill_library 表缺少 user_id 列，正在添加...');
+      console.log('[native-db] skill_library 表缺少 user_id 列，正在添加...');
       sqlite.exec('ALTER TABLE skill_library ADD COLUMN user_id TEXT');
       sqlite.exec('CREATE INDEX IF NOT EXISTS idx_skill_library_user ON skill_library(user_id)');
-      console.log('[better-sqlite3] skill_library.user_id 已添加（已有技能保持 NULL=公共）。');
+      console.log('[native-db] skill_library.user_id 已添加（已有技能保持 NULL=公共）。');
     }
   } catch (e) {
-    console.warn('[better-sqlite3] 检查 skill_library.user_id 失败:', e);
+    console.warn('[native-db] 检查 skill_library.user_id 失败:', e);
   }
 }
 
@@ -825,11 +832,10 @@ export function createBetterSqliteAdapter(): DatabaseAdapter {
   let dbPath = './novelmuse.db';
 
   return {
-    engine: 'better-sqlite3',
+    engine: detectNativeEngine(),
 
     async init(path?: string) {
-      const { default: Database } = (await import(BETTER_SQLITE3)) as any;
-      const { drizzle } = (await import(DRIZZLE_BETTER_SQLITE3)) as any;
+      const { Database, drizzle } = await loadNativeEngine();
 
       dbPath = path ?? (await resolveDefaultDbPath());
 
@@ -842,9 +848,7 @@ export function createBetterSqliteAdapter(): DatabaseAdapter {
       }
 
       sqlite = new Database(dbPath);
-      sqlite.pragma('journal_mode = WAL');
-      sqlite.pragma('busy_timeout = 5000');
-      sqlite.pragma('foreign_keys = ON');
+      applyPragmas(sqlite);
 
       db = drizzle(sqlite, { schema });
 
@@ -867,9 +871,9 @@ export function createBetterSqliteAdapter(): DatabaseAdapter {
       // 保证关键节点（登录、保存配置）后数据立即可见于文件系统。
       if (force) {
         try {
-          sqlite.pragma('wal_checkpoint(TRUNCATE)');
+          checkpoint(sqlite);
         } catch (e) {
-          console.error('[better-sqlite3] checkpoint 失败:', e);
+          console.error('[native-db] checkpoint 失败:', e);
         }
       }
     },
@@ -877,7 +881,7 @@ export function createBetterSqliteAdapter(): DatabaseAdapter {
     async close() {
       if (sqlite) {
         try {
-          sqlite.pragma('wal_checkpoint(TRUNCATE)');
+          checkpoint(sqlite);
         } catch {
           /* ignore */
         }

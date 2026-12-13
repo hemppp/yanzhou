@@ -222,6 +222,7 @@ CREATE TABLE IF NOT EXISTS `outline_nodes` (
 	`type` text NOT NULL,
 	`title` text NOT NULL,
 	`description` text,
+	`story_time` text,
 	`order` integer NOT NULL,
 	`linked_chapter_ids` text,
 	`tags` text,

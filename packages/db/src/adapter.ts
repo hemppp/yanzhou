@@ -11,7 +11,7 @@
 // ============================================================
 
 /** 支持的数据库引擎标识 */
-export type DbEngine = 'sqljs' | 'better-sqlite3';
+export type DbEngine = 'sqljs' | 'better-sqlite3' | 'bun-sqlite';
 
 /**
  * 数据库适配器接口。
@@ -24,7 +24,7 @@ export interface DatabaseAdapter {
   init(dbPath?: string): Promise<unknown | null>;
   /** 获取已初始化的 Drizzle 实例（未初始化返回 null） */
   getDb(): unknown | null;
-  /** 获取底层 sqlite 引擎实例（better-sqlite3 的 Database / sql.js 的 Database）。未初始化返回 null */
+  /** 获取底层 sqlite 引擎实例（better-sqlite3 / bun:sqlite / sql.js 的 Database）。未初始化返回 null */
   getRawSqlite?(): unknown | null;
   /** 持久化到磁盘。force=true 立即写入，否则走实现内部的合并/防抖策略 */
   persist(force?: boolean): Promise<void>;
