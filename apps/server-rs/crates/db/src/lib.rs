@@ -132,6 +132,84 @@ impl Db {
         &self.main
     }
 
+    /// 启动自愈：项目库文件还在、但主库 `projects` 行丢失时，补一条记录。
+    ///
+    /// 正常流程不应出现；可一旦主库记录因为异常启动、迁移或误删丢失，章节与
+    /// 实体仍然完整地躺在 `data/projects/<id>.db` 里，而书架完全看不到这本书。
+    /// 这里用项目库里的第一章标题作为兜底名称，把项目重新挂回书架，避免静默丢书。
+    pub async fn recover_orphan_projects(&self) -> Result<usize> {
+        let known: HashSet<String> = sqlx::query_scalar::<_, String>("SELECT id FROM projects")
+            .fetch_all(&self.main)
+            .await?
+            .into_iter()
+            .collect();
+
+        let mut entries = tokio::fs::read_dir(&self.projects_dir).await?;
+        let mut recovered = 0usize;
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("db") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|value| value.to_str()) else {
+                continue;
+            };
+            let project_id = stem.to_string();
+            if known.contains(&project_id) || validate_project_id(&project_id).is_err() {
+                continue;
+            }
+
+            let pool = match open_pool(&path).await {
+                Ok(pool) => pool,
+                Err(err) => {
+                    warn!(project_id = %project_id, error = %err, "孤儿项目库无法打开，跳过自愈");
+                    continue;
+                }
+            };
+            let title: Option<String> =
+                sqlx::query_scalar("SELECT title FROM chapters ORDER BY \"order\" LIMIT 1")
+                    .fetch_optional(&pool)
+                    .await
+                    .ok()
+                    .flatten();
+            let words: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(word_count), 0) FROM chapters")
+                .fetch_one(&pool)
+                .await
+                .unwrap_or(0);
+            let created: Option<i64> = sqlx::query_scalar("SELECT MIN(created_at) FROM chapters")
+                .fetch_one(&pool)
+                .await
+                .ok();
+            pool.close().await;
+
+            let name = title.unwrap_or_else(|| "未命名作品".to_string());
+            let now = now_sec();
+            let created_at = created.unwrap_or(now);
+            let result = sqlx::query(
+                "INSERT OR IGNORE INTO projects (id, user_id, name, current_word_count, mode, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, 'manual', ?, ?)",
+            )
+            .bind(&project_id)
+            .bind(LOCAL_USER_ID)
+            .bind(&name)
+            .bind(words)
+            .bind(created_at)
+            .bind(now)
+            .execute(&self.main)
+            .await;
+            match result {
+                Ok(_) => {
+                    recovered += 1;
+                    warn!(project_id = %project_id, name = %name, "已从孤儿项目库恢复主库记录");
+                }
+                Err(err) => {
+                    warn!(project_id = %project_id, error = %err, "恢复孤儿项目主库记录失败");
+                }
+            }
+        }
+        Ok(recovered)
+    }
+
     /// 健康检查：主库是否可查询。
     pub async fn ping(&self) -> bool {
         sqlx::query("SELECT 1").execute(&self.main).await.is_ok()

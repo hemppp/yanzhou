@@ -153,6 +153,15 @@ Rust 二进制定位（同 Electron `rust-binary.ts`）：
 2. 开发态：`apps/server-rs/target/debug/novel-server-rs[.exe]` → `release/`
 3. 打包态：`<资源目录>/server-rs/novel-server-rs[.exe]`
 
+## 数据保护
+
+- **启动备份**：每次启动、server 子进程打开主库之前，把 `<userData>/data/novelmuse.db`
+  复制到 `<userData>/backups/db/novelmuse-<时间戳>.db`，只保留最近 10 份。
+- **孤儿项目自愈**：server 启动时扫描 `data/projects/*.db`；若项目库存在而主库
+  `projects` 行丢失，用项目库第一章标题补一条记录，把书重新挂回书架（名称可再改）。
+- **绝对路径**：`userData` 统一解析为绝对路径；`APPDATA` 缺失时回退到
+  `%USERPROFILE%\AppData\Roaming`，避免数据目录随启动 cwd 漂移。
+
 ## 构建与运行
 
 前置：

@@ -73,6 +73,16 @@ fn default_user_data_dir() -> PathBuf {
                 return PathBuf::from(appdata).join("NovelMuse");
             }
         }
+        // APPDATA 缺失时（无头/受限环境）回退到用户配置目录，避免落到相对路径
+        // ——相对路径会随启动 cwd 漂移，导致同一份数据在书架里「消失」。
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            if !profile.trim().is_empty() {
+                return PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Roaming")
+                    .join("NovelMuse");
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     {
@@ -107,6 +117,8 @@ pub fn user_data_root() -> PathBuf {
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        // 相对路径会随启动 cwd 漂移；统一解析成绝对路径。
+        .map(|p| std::path::absolute(&p).unwrap_or(p))
         .unwrap_or_else(|| default_user_data_dir_for(dev_mode(), &repo_root()))
 }
 

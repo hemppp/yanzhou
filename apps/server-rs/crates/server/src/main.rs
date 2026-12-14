@@ -61,6 +61,15 @@ async fn run() -> anyhow::Result<()> {
         Err(err) => tracing::warn!("项目库拆分跳过: {err}"),
     }
 
+    // 启动自愈：项目库还在但主库行丢失时，把书重新挂回书架。
+    match db.recover_orphan_projects().await {
+        Ok(recovered) if recovered > 0 => {
+            info!(recovered, "已从孤儿项目库恢复主库记录");
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!("孤儿项目自愈失败: {err}"),
+    }
+
     // 插件宿主：优先使用外部 `PLUGIN_HOST_URL`；否则由 Supervisor 拉起 Bun sidecar。
     // 启动失败不阻断主服务（插件路由降级为 503）。
     let mut supervisor: Option<novel_plugin_host::Supervisor> = None;

@@ -77,10 +77,50 @@ struct LaunchSpec {
 // 公共入口
 // ------------------------------------------------------------
 
+/// 启动前备份主库（只保留最近 10 份）。
+///
+/// 主库只有几百 KB，却握着所有作品的「目录行」；一旦它被异常迁移 / 误删，
+/// 项目库还在但书架会整体消失。这里在 server 子进程尚未打开库之前做一份快照，
+/// 出问题时可以从 `<userData>/backups/db/` 找回。
+fn backup_main_db(layout: &Layout) {
+    let db = &layout.db_path;
+    if !db.is_file() {
+        return;
+    }
+    let dir = layout.user_data.join("backups").join("db");
+    if let Err(err) = fs::create_dir_all(&dir) {
+        log_line(&format!("主库备份目录创建失败：{err}"));
+        return;
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let dest = dir.join(format!("novelmuse-{stamp}.db"));
+    if !dest.exists() {
+        match fs::copy(db, &dest) {
+            Ok(size) => log_line(&format!("主库已备份：{}（{size} B）", dest.display())),
+            Err(err) => log_line(&format!("主库备份失败：{err}")),
+        }
+    }
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) == Some("db") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    while files.len() > 10 {
+        let old = files.remove(0);
+        let _ = fs::remove_file(old);
+    }
+}
+
 /// 启动 Rust server 并等待 `/api/health` 就绪。
 pub async fn start(app: &AppHandle) -> Result<ServerHandle, String> {
     let layout = resolve_layout(app)?;
     ensure_layout(&layout)?;
+    backup_main_db(&layout);
     log_line(&format!(
         "布局：mode={}，userData={}，webDist={}，plugins={}",
         if layout.dev { "dev" } else { "packaged" },
