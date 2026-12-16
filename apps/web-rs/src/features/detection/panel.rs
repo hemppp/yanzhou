@@ -91,7 +91,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
             <div class="px-4 py-3 border-b border-border/50 space-y-3">
                 <div class="flex items-center justify-between gap-2">
                     <div class="min-w-0">
-                        <div class="text-sm font-semibold tracking-tight">"自动实体识别"</div>
+                        <div class="nm-panel-title">"自动实体识别"</div>
                         <div class="mt-0.5 text-[11px] text-muted-foreground">
                             "扫描选中章节（读取已保存正文），识别新的角色 / 地点 / 物品 / 事件，勾选后写入项目。"
                         </div>

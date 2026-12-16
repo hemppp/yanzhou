@@ -53,8 +53,8 @@ pub fn SearchPanel() -> impl IntoView {
 
     view! {
         <div class="space-y-4">
-            <h2 class="text-base font-semibold">"联网搜索"</h2>
-            <p class="text-xs text-muted-foreground">
+            <h2 class="nm-display-title">"联网搜索"</h2>
+            <p class="nm-display-sub">
                 "用于查证资料、时代背景；不是本地章节全文检索。"
             </p>
             <div class="flex gap-2">

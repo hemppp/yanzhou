@@ -23,6 +23,7 @@ pub fn icon_static(name: &str) -> &'static str {
         "message-square", "messages-square", "shield-check", "activity", "book-open-text",
         "pen-tool", "settings", "arrow-left", "moon", "sun", "search", "plus", "trash-2",
         "x", "send", "map", "clipboard-list", "type", "zap", "sparkles", "wrench", "book-marked", "construction",
+        "calendar", "bookmark", "highlighter",
     ];
     NAMES.iter().copied().find(|n| *n == name).unwrap_or("book-open")
 }

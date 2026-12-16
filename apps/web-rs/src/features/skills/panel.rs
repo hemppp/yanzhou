@@ -14,7 +14,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::{push_toast, EmptyState, ErrorBanner, Spinner, ToastKind};
+use crate::components::{push_toast, EmptyState, ErrorBanner, Icon, Spinner, ToastKind};
 use crate::services::ApiError;
 
 use super::api::{
@@ -49,26 +49,15 @@ pub fn SkillsPanel() -> impl IntoView {
     view! {
         <div class="flex h-full min-h-0 flex-col">
             // 标题栏：与其它面板同一套视觉语言（图标 + 标题 + 一句说明）
-            <div
-                class="shrink-0 flex items-center gap-2 px-3.5 py-2.5"
-                style="border-bottom:0.5px solid hsl(var(--border) / 0.6)"
-            >
-                <span style="color:hsl(var(--mountain-cyan))" aria-hidden="true">"✦"</span>
-                <span class="text-[12.5px] font-medium" style="color:hsl(var(--foreground))">
-                    "技能库"
-                </span>
-                <span class="text-[11px]" style="color:hsl(var(--muted-foreground))">
-                    "安装 / 删除技能，并在这里给智能体开启"
-                </span>
+            <div class="nm-panel-head">
+                <Icon name="wand-2" size=14 class="text-muted-foreground"/>
+                <span class="nm-panel-title">"技能库"</span>
+                <span class="nm-panel-hint">"安装 / 删除技能，并在这里给智能体开启"</span>
             </div>
 
             <div class="flex-1 min-h-0 overflow-y-auto">
                 <div class="flex flex-col gap-2 p-2.5">
-                    <div
-                        class="flex gap-1 p-0.5 rounded-xl"
-                        style="background:hsl(var(--muted) / 0.5)"
-                        role="tablist"
-                    >
+                    <div class="nm-tabstrip" role="tablist">
                         {[(Tab::Library, "技能库"), (Tab::Market, "技能市场"), (Tab::Writer, "写作 agent"), (Tab::Agents, "智能体")]
                             .into_iter()
                             .map(|(key, label)| {
@@ -78,14 +67,7 @@ pub fn SkillsPanel() -> impl IntoView {
                                         role="tab"
                                         aria-selected=move || (tab.get() == key).to_string()
                                         on:click=move |_| tab.set(key)
-                                        class="flex-1 px-2 py-1 rounded-lg text-[11px] transition-all"
-                                        style=move || {
-                                            if tab.get() == key {
-                                                "background:hsl(var(--background));font-weight:600;color:hsl(var(--foreground))"
-                                            } else {
-                                                "background:transparent;font-weight:400;color:hsl(var(--muted-foreground))"
-                                            }
-                                        }
+                                        class="nm-tab"
                                     >
                                         {label}
                                     </button>

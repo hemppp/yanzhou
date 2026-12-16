@@ -132,9 +132,9 @@ pub fn CreditsPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="space-y-4">
-            <div class="flex items-center gap-3">
-                <h2 class="text-base font-semibold">"系统积分"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-display-head">
+                <h2 class="nm-display-title">"系统积分"</h2>
+                <span class="nm-panel-count">
                     {move || match credits.get() {
                         Some(Ok(list)) => {
                             let balance: f64 = list.iter().map(|c| c.amount).sum();

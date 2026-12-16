@@ -74,9 +74,9 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col">
-            <div class="px-6 py-3 flex items-center gap-2 border-b border-border">
-                <h2 class="text-sm font-semibold text-foreground">"参考书"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-panel-head">
+                <span class="nm-panel-title">"参考书"</span>
+                <span class="nm-panel-count">
                     {move || match books.get() {
                         Some(Ok(list)) => format!("{} 本", list.len()),
                         _ => "…".to_string(),

@@ -707,7 +707,12 @@ fn render_panel(
                 let order = chapter.as_ref().map(|c| c.order).unwrap_or(0);
                 let project_id = pid.clone();
                 view! {
-                    <div class="mx-auto max-w-3xl px-8 py-6">
+                    // w-full 不能省：`.nm-dock-panel` 是纵向 flex，这个块如果只是
+                    // `mx-auto` + `align-self:auto`，宽度会被当成 fit-content ——
+                    // 于是「编辑区宽度」反过来由正文内容决定。页面视图下正文宽度
+                    // 又由 `--nm-page-fit`（按外层宽度算）决定，形成回授：每 500ms
+                    // 量一次、缩一截，打开页面视图时看到的就是一帧一帧地缩小。
+                    <div class="mx-auto w-full max-w-xl px-8 py-6">
                         <h1
                             class="font-serif"
                             style="font-size:1.75rem;font-weight:700;letter-spacing:.04em;margin-bottom:.4rem"

@@ -215,7 +215,7 @@ pub fn builtin_plugin_descriptors() -> Vec<PluginDescriptor> {
             "手写台",
             MANUAL,
             "apps/plugins/manual/workbench/web/index.tsx",
-            "13 个项目面板 + chapters / ai-chat 内置槽 + 3 个 AI 能力。",
+            "19 个项目面板（React 13 + Rust 补充 6）+ chapters / ai-chat 内置槽 + 3 个 AI 能力。",
         ),
         descriptor(
             "novel.auto.workbench",
@@ -274,12 +274,14 @@ pub fn register_builtin(registry: &PluginRegistry) -> Vec<Unregister> {
         handles.push(registry.register_plugin(plugin));
     }
 
-    // 2) 手写台：13 个面板（apps/plugins/manual/workbench/web/panels.tsx）。
+    // 2) 手写台面板：React 版 13 个（apps/plugins/manual/workbench/web/panels.tsx）
+    //    + Rust 侧补充 6 个（创作助手 / 扫榜 / 联网搜索 / 事件 / 书角标记 / 批注）。
     // 顺序与 React 版活动栏一致（同组内按 order 升序）。
     // 资料组：参考书 10 / 笔记 12 / 大纲 13 / 时间线 14 / 角色 15 / 地点 16 /
-    //         伏笔 17 / 物品 18 / 系统积分 19 / 地图 20
-    // 工具组：统计 31 / 关系图 32 / 导出 33
-    let manual_panels: [(&str, &str, &str, Option<&str>, i32, Option<u32>, Option<u32>); 16] = [
+    //         伏笔 17 / 物品 18 / 系统积分 19 / 地图 20 / 事件 21 / 书角标记 22
+    // 写作组：批注 3
+    // 工具组：统计 31 / 关系图 32 / 导出 33 / 创作助手 34 / 联网搜索 35
+    let manual_panels: [(&str, &str, &str, Option<&str>, i32, Option<u32>, Option<u32>); 19] = [
         ("reference", "参考书", "book-open", Some("资料"), 10, Some(560), Some(800)),
         ("notes", "笔记", "sticky-note", Some("资料"), 12, Some(900), Some(800)),
         ("stats", "统计", "bar-chart-3", Some("工具"), 31, Some(900), Some(800)),
@@ -296,6 +298,9 @@ pub fn register_builtin(registry: &PluginRegistry) -> Vec<Unregister> {
         ("creative", "创作助手", "sparkles", Some("工具"), 34, Some(720), Some(760)),
         ("bookscan", "扫榜", "book-marked", Some("资料"), 11, Some(760), Some(760)),
         ("search", "联网搜索", "search", Some("工具"), 35, Some(620), Some(700)),
+        ("events", "事件", "calendar", Some("资料"), 21, Some(900), Some(800)),
+        ("earmarks", "书角标记", "bookmark", Some("资料"), 22, Some(900), Some(800)),
+        ("annotations", "批注", "highlighter", Some("写作"), 3, Some(900), Some(800)),
     ];
     for (key, label, icon, section, order, width, height) in manual_panels {
         handles.push(registry.register_panel(project_panel(

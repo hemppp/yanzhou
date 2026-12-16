@@ -14,7 +14,7 @@ use super::fields::{
 use super::model::{EntityHandle, EntityKind, EntityModel, FieldDef};
 use crate::services::{api_delete, api_get, api_post, api_put, set_current_project_id, ApiError};
 
-const TYPE_OPTIONS: &[(&str, &str)] = &[
+pub(crate) const TYPE_OPTIONS: &[(&str, &str)] = &[
     ("foreshadow_seed", "伏笔播种"),
     ("foreshadow_payoff", "伏笔回收"),
     ("possibility", "可能性"),
@@ -142,7 +142,7 @@ impl EntityModel for Earmark {
                 Some(self.earmark_type.as_str()),
                 TYPE_OPTIONS,
             ),
-            opt_text("foreshadowId", "关联伏笔 ID", &self.foreshadow_id),
+            opt_text("foreshadowId", "关联伏笔", &self.foreshadow_id),
             textarea(
                 "description",
                 "备注说明",

@@ -38,9 +38,9 @@ pub fn ErrorBanner(error: ApiError) -> impl IntoView {
 #[component]
 pub fn EmptyState(title: String, hint: String) -> impl IntoView {
     view! {
-        <div class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-16 text-center">
-            <div class="text-base font-medium text-foreground">{title}</div>
-            <div class="mt-2 text-sm text-muted-foreground">{hint}</div>
+        <div class="nm-empty">
+            <div class="nm-empty-title">{title}</div>
+            <div class="nm-empty-hint">{hint}</div>
         </div>
     }
 }

@@ -225,9 +225,9 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="space-y-3">
-            <div class="flex items-center gap-3">
-                <h2 class="text-base font-semibold">"关系图"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-display-head">
+                <h2 class="nm-display-title">"关系图"</h2>
+                <span class="nm-panel-count">
                     {move || format!("{} 个节点 · {} 条关系", nodes.get().len(), edges.get().len())}
                 </span>
                 <div class="ml-auto flex items-center gap-1">

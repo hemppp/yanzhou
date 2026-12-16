@@ -47,9 +47,9 @@ pub fn StoryMapPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="space-y-3">
-            <div class="flex items-center gap-3">
-                <h2 class="text-base font-semibold">"世界地图"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-display-head">
+                <h2 class="nm-display-title">"世界地图"</h2>
+                <span class="nm-panel-count">
                     {move || match locations.get() {
                         Some(Ok(list)) => {
                             let mapped = list.iter().filter(|l| l.latitude.is_some() && l.longitude.is_some()).count();

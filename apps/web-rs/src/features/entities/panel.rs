@@ -12,6 +12,7 @@
 //! ```
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use super::model::{EntityHandle, EntityKind, EntityModel, FieldDef, FieldKind};
@@ -58,15 +59,18 @@ fn render_row(
     let id_for_click = id.clone();
     let model_for_click = model;
     let is_selected = move || selected.get().as_deref() == Some(id.as_str());
+    // `class` 与 `aria-pressed` 各要一个闭包；闭包捕获 String，按值移动前先克隆。
+    let is_selected_class = is_selected.clone();
 
     view! {
         <button
             type="button"
+            aria-pressed=move || is_selected().to_string()
             class=move || {
-                if is_selected() {
-                    "w-full text-left px-3 py-2 rounded-lg mb-1 bg-foreground/5"
+                if is_selected_class() {
+                    "nm-list-row is-active"
                 } else {
-                    "w-full text-left px-3 py-2 rounded-lg mb-1 hover:bg-foreground/[0.04]"
+                    "nm-list-row"
                 }
             }
             on:click=move |_| {
@@ -77,14 +81,75 @@ fn render_row(
                 form_key.update(|n| *n += 1);
             }
         >
-            <div class="text-sm text-foreground truncate">{name}</div>
+            <div class="truncate">{name}</div>
         </button>
     }
     .into_any()
 }
 
+/// 书角标记的「关联伏笔」选择器：用项目里的伏笔下拉替代手填 ID。
+#[component]
+fn ForeshadowPicker(
+    project_id: String,
+    value: String,
+    on_change: Callback<String>,
+) -> impl IntoView {
+    let pid = project_id;
+    let resource = LocalResource::new(move || {
+        let pid = pid.clone();
+        async move { super::foreshadows::list(&pid).await }
+    });
+
+    view! {
+        <select
+            class="nm-input"
+            prop:value=value
+            on:change=move |ev| on_change.run(event_target_value(&ev))
+        >
+            <option value="">"不关联伏笔"</option>
+            {move || match resource.get() {
+                Some(Ok(list)) => {
+                    list
+                        .into_iter()
+                        .map(|foreshadow| {
+                            let id = foreshadow.id.clone();
+                            let type_label = super::foreshadows::TYPE_OPTIONS
+                                .iter()
+                                .find(|(value, _)| *value == foreshadow.foreshadow_type)
+                                .map(|(_, label)| *label)
+                                .unwrap_or("伏笔");
+                            let description: String = if foreshadow.description.chars().count() > 28
+                            {
+                                let mut text: String =
+                                    foreshadow.description.chars().take(28).collect();
+                                text.push('…');
+                                text
+                            } else {
+                                foreshadow.description.clone()
+                            };
+                            let label = if description.trim().is_empty() {
+                                format!("{type_label} · 未命名伏笔")
+                            } else {
+                                format!("{type_label} · {description}")
+                            };
+                            view! { <option value=id>{label}</option> }
+                        })
+                        .collect_view()
+                        .into_any()
+                }
+                _ => view! {}.into_any(),
+            }}
+        </select>
+    }
+}
+
 /// 单个表单字段。
-fn field_editor(field: FieldDef, draft: RwSignal<Option<Draft>>) -> AnyView {
+fn field_editor(
+    field: FieldDef,
+    draft: RwSignal<Option<Draft>>,
+    kind: EntityKind,
+    project_id: String,
+) -> AnyView {
     let key = field.key;
     let label = field.label;
     let value = field.value;
@@ -96,6 +161,24 @@ fn field_editor(field: FieldDef, draft: RwSignal<Option<Draft>>) -> AnyView {
             }
         });
     };
+
+    // 书角标记的「关联伏笔」改用下拉：直接选已有伏笔，避免手抄 UUID。
+    if kind == EntityKind::Earmarks && key == "foreshadowId" {
+        let on_change = Callback::new(move |next: String| {
+            draft.update(|slot| {
+                if let Some(current) = slot {
+                    current.set("foreshadowId", next);
+                }
+            });
+        });
+        return view! {
+            <label class="block space-y-1.5">
+                <span class="nm-label">{label}</span>
+                <ForeshadowPicker project_id=project_id value=value on_change=on_change/>
+            </label>
+        }
+        .into_any();
+    }
 
     match field.kind {
         FieldKind::Text => view! {
@@ -174,6 +257,28 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
     let error = RwSignal::new(None::<String>);
     let notice = RwSignal::new(None::<String>);
     let merge_target = RwSignal::new(String::new());
+
+    // 外部入口（选区「伏笔」/「标记」）创建实体后派发 nm:entities-changed：
+    // 只刷新与当前面板同类的一份列表，其它类别不动。
+    {
+        let slug = kind.slug();
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "nm:entities-changed",
+            move |ev| {
+                let ev: web_sys::CustomEvent = ev.unchecked_into();
+                let changed = js_sys::Reflect::get(
+                    &ev.detail(),
+                    &wasm_bindgen::JsValue::from_str("kind"),
+                )
+                .ok()
+                .and_then(|value| value.as_string());
+                if changed.as_deref().map_or(true, |value| value == slug) {
+                    refresh.update(|n| *n += 1);
+                }
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
 
     let pid_for_list = project_id.clone();
     let items = LocalResource::new(move || {
@@ -428,10 +533,12 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
             };
 
             view! {
-                <div class="px-6 py-6 max-w-2xl">
-                    <div class="mb-6">
-                        <div class="text-2xl font-bold text-foreground truncate">{display}</div>
-                        <div class="mt-2 h-px bg-border"></div>
+                <div class="px-6 py-5 max-w-2xl">
+                    <div class="mb-5">
+                        <div class="text-lg font-semibold tracking-tight text-foreground truncate">
+                            {display}
+                        </div>
+                        <div class="mt-1.5 h-px bg-border"></div>
                     </div>
 
                     {if is_new {
@@ -472,7 +579,9 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     <div class="space-y-4">
                         {fields
                             .into_iter()
-                            .map(|field| field_editor(field, draft))
+                            .map(|field| {
+                                field_editor(field, draft, kind, project_id.clone())
+                            })
                             .collect_view()}
                     </div>
 
@@ -516,7 +625,7 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                         view! {}.into_any()
                     }}
 
-                    <div class="mt-8 border-t border-border/60 pt-6 flex items-center gap-2">
+                    <div class="mt-6 border-t border-border/60 pt-4 flex items-center gap-2">
                         <button
                             type="button"
                             class="nm-btn-apple-primary"
@@ -563,17 +672,15 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col bg-background text-foreground">
-            <div class="flex items-center justify-between px-4 py-2 border-b border-border/50">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="text-sm font-semibold tracking-tight">{kind.label()}</span>
-                    <span class="text-[10px] text-muted-foreground">
-                        {move || match items.get() {
-                            Some(Ok(list)) => format!("{} 项", list.len()),
-                            _ => String::new(),
-                        }}
-                    </span>
-                </div>
-                <div class="flex items-center gap-1.5">
+            <div class="nm-panel-head">
+                <span class="nm-panel-title">{kind.label()}</span>
+                <span class="nm-panel-count">
+                    {move || match items.get() {
+                        Some(Ok(list)) => format!("{} 项", list.len()),
+                        _ => String::new(),
+                    }}
+                </span>
+                <div class="nm-panel-actions">
                     {if kind == EntityKind::Characters {
                         view! {
                             <button
@@ -607,7 +714,6 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     <button
                         type="button"
                         class="nm-btn-apple-primary"
-                        style="height:32px"
                         on:click=open_new
                     >
                         "＋ 新建"
@@ -640,10 +746,9 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     class="w-72 border-r border-border/50 flex flex-col"
                     style="background:hsl(var(--card) / 0.4)"
                 >
-                    <div class="px-3 pt-3 pb-2">
+                    <div class="px-2 pt-2 pb-1">
                         <input
                             class="nm-input"
-                            style="height:34px;font-size:13px"
                             placeholder=format!("搜索{}…", kind.singular())
                             on:input=move |ev| search.set(event_target_value(&ev))
                         />
@@ -665,12 +770,21 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                                     .collect();
                                 if filtered.is_empty() {
                                     view! {
-                                        <div class="px-3 py-8 text-center text-xs text-muted-foreground">
-                                            {if query.trim().is_empty() {
-                                                format!("暂无{}", kind.singular())
-                                            } else {
-                                                "无匹配结果".to_string()
-                                            }}
+                                        <div class="nm-empty mx-1 my-2" style="padding:var(--space-6) var(--space-3)">
+                                            <div class="nm-empty-title">
+                                                {if query.trim().is_empty() {
+                                                    format!("暂无{}", kind.singular())
+                                                } else {
+                                                    "无匹配结果".to_string()
+                                                }}
+                                            </div>
+                                            <div class="nm-empty-hint">
+                                                {if query.trim().is_empty() {
+                                                    "点右上角「＋ 新建」添加第一个".to_string()
+                                                } else {
+                                                    "换个关键词试试".to_string()
+                                                }}
+                                            </div>
                                         </div>
                                     }
                                     .into_any()

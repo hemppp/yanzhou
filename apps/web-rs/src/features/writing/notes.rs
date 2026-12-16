@@ -71,9 +71,9 @@ pub fn NotesPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col">
-            <div class="px-6 py-3 flex items-center gap-2 border-b border-border">
-                <h2 class="text-sm font-semibold text-foreground">"笔记"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-panel-head">
+                <span class="nm-panel-title">"笔记"</span>
+                <span class="nm-panel-count">
                     {move || match notes.get() {
                         Some(Ok(list)) => format!("{} 条", list.len()),
                         _ => "…".to_string(),

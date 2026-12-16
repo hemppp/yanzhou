@@ -146,8 +146,8 @@ pub fn ExportPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="max-w-xl space-y-4">
-            <h2 class="text-base font-semibold">"导出作品"</h2>
-            <p class="text-sm text-muted-foreground">
+            <h2 class="nm-display-title">"导出作品"</h2>
+            <p class="nm-display-sub">
                 "在本地生成文件并下载，不会上传到服务器。"
             </p>
 

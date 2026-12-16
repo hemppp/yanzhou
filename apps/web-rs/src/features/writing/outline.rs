@@ -197,20 +197,22 @@ pub fn OutlinePanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col">
-            <div class="px-6 py-3 flex items-center gap-2 border-b border-border">
-                <h2 class="text-sm font-semibold text-foreground">"大纲编辑器"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-panel-head">
+                <span class="nm-panel-title">"大纲编辑器"</span>
+                <span class="nm-panel-count">
                     {move || match nodes.get() {
                         Some(Ok(list)) => format!("{} 个节点", list.len()),
                         _ => "…".to_string(),
                     }}
                 </span>
-                <button
-                    class="ml-auto nm-btn-apple nm-btn-apple-primary text-xs px-3 py-1.5"
-                    on:click=start_new
-                >
-                    "+ 新建节点"
-                </button>
+                <div class="nm-panel-actions">
+                    <button
+                        class="nm-btn-apple nm-btn-apple-primary text-xs"
+                        on:click=start_new
+                    >
+                        "＋ 新建节点"
+                    </button>
+                </div>
             </div>
 
             <InlineError message=error/>

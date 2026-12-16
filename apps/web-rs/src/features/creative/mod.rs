@@ -128,25 +128,14 @@ pub fn CreativePanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="flex h-full min-h-0 flex-col">
-            <div
-                class="shrink-0 flex items-center gap-2 px-3.5 py-2.5"
-                style="border-bottom:0.5px solid hsl(var(--border) / 0.6)"
-            >
-                <Icon name="sparkles" size=13 class="text-primary"/>
-                <span class="text-[12.5px] font-medium" style="color:hsl(var(--foreground))">
-                    "创作助手"
-                </span>
-                <span class="text-[11px]" style="color:hsl(var(--muted-foreground))">
-                    "脑洞 · 简介 · 抽卡"
-                </span>
+            <div class="nm-panel-head">
+                <Icon name="sparkles" size=14 class="text-muted-foreground"/>
+                <span class="nm-panel-title">"创作助手"</span>
+                <span class="nm-panel-hint">"脑洞 · 简介 · 抽卡"</span>
             </div>
 
             <div class="shrink-0 px-2.5 pt-2">
-                <div
-                    class="flex gap-1 p-0.5 rounded-xl"
-                    style="background:hsl(var(--muted) / 0.5)"
-                    role="tablist"
-                >
+                <div class="nm-tabstrip" role="tablist">
                     {[
                         (Tab::Inspiration, "脑洞"),
                         (Tab::Synopsis, "简介"),
@@ -161,14 +150,7 @@ pub fn CreativePanel(project_id: String) -> impl IntoView {
                                     role="tab"
                                     aria-selected=move || (tab.get() == key).to_string()
                                     on:click=move |_| tab.set(key)
-                                    class="flex-1 px-2 py-1 rounded-lg text-[11px] transition-all"
-                                    style=move || {
-                                        if tab.get() == key {
-                                            "background:hsl(var(--background));font-weight:600;color:hsl(var(--foreground))"
-                                        } else {
-                                            "background:transparent;font-weight:400;color:hsl(var(--muted-foreground))"
-                                        }
-                                    }
+                                    class="nm-tab"
                                 >
                                     {label}
                                 </button>

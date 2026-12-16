@@ -27,6 +27,7 @@ use web_sys::HtmlElement;
 #[allow(dead_code)]
 pub mod annotation_dialog;
 pub mod annotation_layer;
+pub mod earmark_dialog;
 pub mod find_replace;
 pub mod ghost_text;
 #[allow(dead_code)]
@@ -37,6 +38,8 @@ pub mod selection_menu;
 pub use annotation_dialog::AnnotationDialog;
 #[allow(unused_imports)]
 pub use annotation_layer::AnnotationLayer;
+#[allow(unused_imports)]
+pub use earmark_dialog::EarmarkDialog;
 pub use find_replace::FindReplaceBar;
 pub use ghost_text::GhostText;
 #[allow(unused_imports)]
@@ -68,6 +71,34 @@ pub(crate) fn dispatch_custom_event(event_name: &str, detail: &JsValue) {
         let event: &web_sys::Event = event.unchecked_ref();
         let _ = window.dispatch_event(event);
     }
+}
+
+/// 实体集合发生变化（选区建伏笔 / 书角标记等）时派发。
+///
+/// `detail.kind` 与 [`EntityKind::slug`](crate::features::entities::model::EntityKind::slug)
+/// 对齐；实体面板据此只刷新自己那一类，避免整页重载。
+pub(crate) fn dispatch_entities_changed(kind: &str) {
+    let detail = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &detail,
+        &JsValue::from_str("kind"),
+        &JsValue::from_str(kind),
+    );
+    dispatch_custom_event("nm:entities-changed", detail.as_ref());
+}
+
+/// 当前章节在项目里的 order（1 起）。选区建伏笔 / 书角标记时写 `seedChapter`；
+/// 章节列表拉取失败或找不到时回落到 1（与 React 版 `currentChapter?.order ?? 1` 一致）。
+pub(crate) async fn chapter_order(project_id: &str, chapter_id: &str) -> i64 {
+    crate::features::writing::api::list_chapters(project_id)
+        .await
+        .ok()
+        .and_then(|list| {
+            list.into_iter()
+                .find(|chapter| chapter.id == chapter_id)
+                .map(|chapter| chapter.order)
+        })
+        .unwrap_or(1)
 }
 
 /// 引擎回传的内容变更（与 JS `EditorUpdatePayload` 对应）。

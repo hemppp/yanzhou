@@ -208,7 +208,7 @@
               transform var(--nm-dur-fast) var(--nm-ease-out);
 }
 .dock-activity-item:hover { transform: translateY(-1px); }
-.dock-activity-item:active { transform: translateY(0) scale(0.97); }
+.dock-activity-item:active { transform: translateY(0); }
 .dock-activity-item:nth-child(2) { animation-delay: 18ms; }
 .dock-activity-item:nth-child(3) { animation-delay: 36ms; }
 .dock-activity-item:nth-child(4) { animation-delay: 54ms; }
@@ -222,13 +222,24 @@
   animation: nm-slide-in-right var(--nm-dur-fast) var(--nm-ease-out-strong) both;
 }
 
-/* ---- 4. 弹窗 / 对话框 / 命令面板 ---- */
+/* ---- 4. 弹窗 / 对话框 / 命令面板 ----
+   入场只做淡入 + 轻微上浮，不做 scale：连续开关对话框时，缩放起始帧
+   会让人感觉整个卡片先“缩一下”，很别扭。 */
 [role="dialog"] {
-  animation: nm-pop-in var(--nm-dur-base) var(--nm-ease-out-strong) both;
+  animation: nm-fade-up var(--nm-dur-fast) var(--nm-ease-out-strong) both;
 }
 .nm-annotation-dialog {
-  animation: nm-pop-in var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+  animation: nm-fade-up var(--nm-dur-fast) var(--nm-ease-out-strong) both;
   transform-origin: top center;
+}
+/* 覆盖 app.css 的 nm-modal-in（带 scale(0.98)）；必须排在上面的
+   [role="dialog"] 之后，同优先级时后者生效。 */
+.nm-modal-card {
+  animation: nm-fade-up var(--nm-dur-fast) var(--nm-ease-out-strong) both;
+}
+/* 选区里的内联伏笔表单贴着选区出现，不做缩放/位移，只淡入。 */
+.nm-selection-form {
+  animation: nm-fade-in 120ms var(--nm-ease-out) both;
 }
 
 /* 命令面板：遮罩淡入 + 卡片下浮 */
@@ -297,7 +308,8 @@
 .sx-nav-item:nth-child(5) { animation-delay: 120ms; }
 .sx-nav-item:nth-child(6) { animation-delay: 150ms; }
 
-/* ---- 10. 按钮统一反馈（按下回弹）---- */
+/* ---- 10. 按钮颜色反馈（不做按下缩放）----
+   连续点选时 scale(0.985) 的“缩一下”很别扭，按下反馈交给背景色。 */
 button,
 .nm-btn-apple-primary,
 .nm-btn-apple-secondary,
@@ -305,10 +317,16 @@ button,
   transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
               color var(--nm-dur-fast) var(--nm-ease-in-out),
               border-color var(--nm-dur-fast) var(--nm-ease-in-out),
-              transform var(--nm-dur-fast) var(--nm-ease-out),
               box-shadow var(--nm-dur-fast) var(--nm-ease-out);
 }
-button:active { transform: scale(0.985); }
+
+/* app.css 里仍有三处按钮按下缩放：基类 .nm-btn-apple（设置页）、
+   .nm-btn-mist-primary / .nm-btn-mist-soft（设置与技能面板）。同优先级后声明生效，统一压掉。 */
+.nm-btn-apple:active,
+.nm-btn-mist-primary:active:not(:disabled),
+.nm-btn-mist-soft:active:not(:disabled) {
+  transform: none;
+}
 
 /* ---- 11. 侧栏 / 停靠栏开合 ---- */
 .dock-activity-bar { animation: nm-fade-in var(--nm-dur-base) var(--nm-ease-out) both; }
@@ -339,7 +357,6 @@ button:active { transform: scale(0.985); }
     animation: nm-fade-in var(--nm-dur-fast) linear both !important;
     transition-duration: 1ms !important;
   }
-  button:active,
   .dock-activity-item:hover,
   .book-card-item:hover,
   .sx-nav-item:hover {
@@ -770,4 +787,270 @@ button:active { transform: scale(0.985); }
 
 @media (max-width: 480px) {
   .landing-page.landing-splash { padding: 4vh 16px; }
+}
+
+/* ============================================================================
+   面板视觉层级统一层（2026-12-16）
+   ----------------------------------------------------------------------------
+   全站功能面板共用一套「层级语法」：抬头一个标题层、一句说明层、一组行动层；
+   正文里列表行有统一选中态，空态有统一形态，主色只留给主行动。
+   此前各面板各自为政（标题 12.5–24px 不等、说明与正文同色、次级按钮抢主色、
+   选中行只有 5% 灰底），一屏里「什么重要」要靠内容去猜。
+
+   ★ 全部规则收在 `.nm-dock-panel` 之内：设置页、书架、对话框、落地页不受影响。
+   ★ 不引入新色值：层级差异只用现有的 foreground / muted-foreground / primary。
+   ========================================================================== */
+
+/* ---- 1. 面板基底 ---- */
+.nm-dock-panel {
+  font-size: 13px;
+  line-height: 1.55;
+  color: hsl(var(--foreground));
+  background: hsl(var(--background));
+}
+
+/* ---- 2. 面板抬头：标题 / 说明 / 计数 / 行动 ----
+   用法：
+     <div class="nm-panel-head">
+       <span class="nm-panel-title">…</span>
+       <span class="nm-panel-hint">…</span>   ← 可选，说明或计数二选一
+       <div class="nm-panel-actions">…</div>   ← 可选
+     </div> */
+.nm-panel-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid hsl(var(--border) / 0.6);
+}
+.nm-panel-title {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+}
+.nm-panel-hint {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nm-panel-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+.nm-panel-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* ---- 3. 页面式面板的标题区（导出 / 积分 / 关系图 / 搜索…）----
+   摘要式面板没有工具条，标题直接落在内容流里：给同一级字阶。 */
+.nm-display-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.nm-display-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: hsl(var(--foreground));
+}
+.nm-display-sub {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---- 4. 列表行：选中态 = 左侧主色竖线 + 淡主色底 + 加粗 ----
+   取代原先各面板自造的 bg-foreground/5 / 无选中态。 */
+.nm-list-row {
+  display: block;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              border-color var(--nm-dur-fast) var(--nm-ease-in-out);
+}
+.nm-list-row:hover { background: hsl(var(--muted) / 0.55); }
+.nm-list-row.is-active {
+  border-left-color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.08);
+  font-weight: 600;
+}
+.nm-list-row:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+
+/* ---- 5. 空态：虚线框 + 两级文案 ---- */
+.nm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  border: 1px dashed hsl(var(--border));
+  border-radius: var(--r-lg);
+  text-align: center;
+}
+.nm-empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: hsl(var(--foreground));
+}
+.nm-empty-hint {
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---- 6. 分段标签页（创作助手 / 技能库等共用）---- */
+.nm-tabstrip {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: hsl(var(--muted) / 0.6);
+}
+.nm-tab {
+  flex: 1 1 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.nm-tab:hover { color: hsl(var(--foreground)); }
+.nm-tab[aria-selected="true"] {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-weight: 600;
+  box-shadow: 0 1px 2px hsl(var(--glass-shadow) / 0.08);
+}
+.nm-tab:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+
+/* ---- 7. 面板内控件：次级收声，主行动保留唯一强调 ----
+   ① 次级（ghost）按钮不再用主色文字 —— 工具条里同时出现 3 个蓝色文字按钮时，
+      主行动被淹没；hover 才升到前景色。
+   ② 主按钮在工具条里收紧一档（无内联高度的场合）。
+   ③ 输入框从 40px 表单高度收到 34px，贴近面板密度。 */
+.nm-dock-panel .nm-btn-apple-ghost {
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+.nm-dock-panel .nm-btn-apple-ghost:hover {
+  color: hsl(var(--foreground));
+  background: hsl(var(--muted) / 0.7);
+}
+.nm-dock-panel .nm-btn-apple-primary {
+  min-height: 30px;
+  padding: 0 var(--space-4);
+  font-size: 12.5px;
+}
+.nm-dock-panel .nm-btn-apple-destructive {
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  font-size: 12px;
+}
+.nm-dock-panel .nm-input {
+  height: 34px;
+  font-size: 13px;
+}
+.nm-dock-panel .nm-label {
+  margin-bottom: var(--space-1);
+  font-size: 12px;
+  font-weight: 500;
+  color: hsl(var(--muted-foreground));
+}
+
+/* 减弱动效时新增的过渡同样只保留即时切换。 */
+@media (prefers-reduced-motion: reduce) {
+  .nm-list-row,
+  .nm-tab {
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---- 8. ink-craft 密集工具条控件（发布中心 / 势力）----
+   `mc-hotbar-btn` 在 React 版就没有样式定义（全仓 CSS 无此选择器），而停靠壳层
+   的 dockview abyss 主题给 `.dv-shell` 设了 `color-scheme: dark`，原生
+   input/select 会按 UA 深色样式渲染成「黑底 + 深色文字」，完全读不出内容。
+   这里补上控件样式，并把 color-scheme 按明暗主题显式回正。 */
+input.mc-hotbar-btn,
+select.mc-hotbar-btn,
+textarea.mc-hotbar-btn {
+  color-scheme: light;
+  border: 1px solid hsl(var(--border) / 0.7);
+  border-radius: var(--r-xs);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font: inherit;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dark input.mc-hotbar-btn,
+.dark select.mc-hotbar-btn,
+.dark textarea.mc-hotbar-btn { color-scheme: dark; }
+input.mc-hotbar-btn:focus,
+select.mc-hotbar-btn:focus,
+textarea.mc-hotbar-btn:focus {
+  border-color: hsl(var(--ring));
+  box-shadow: 0 0 0 3px hsl(var(--ring) / 0.15);
+}
+button.mc-hotbar-btn {
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: hsl(var(--foreground));
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+button.mc-hotbar-btn:hover { background: hsl(var(--muted) / 0.6); }
+button.mc-hotbar-btn:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+
+/* 发布中心 / 势力的页头标题：`mc-title` 同样没有历史样式，h2 的 UA 默认
+   （1.5em 粗体）比全站任何面板标题都大。收进与 `.nm-display-title` 同一档。 */
+.mc-title {
+  margin: 0;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: hsl(var(--foreground));
 }

@@ -140,7 +140,7 @@ fn dialog_style(x: f64, y: f64) -> String {
     format!("left: {left}px; top: {top}px; width: {WIDTH}px;")
 }
 
-fn dispatch_annotations_changed(chapter_id: &str, data: &serde_json::Value) {
+pub(crate) fn dispatch_annotations_changed(chapter_id: &str, data: &serde_json::Value) {
     let detail = js_sys::Object::new();
     let _ = js_sys::Reflect::set(
         &detail,

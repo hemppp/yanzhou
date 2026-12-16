@@ -45,16 +45,18 @@ pub fn PanelHeader(
     tick: RwSignal<u32>,
 ) -> impl IntoView {
     view! {
-        <div class="flex shrink-0 items-center gap-2 border-b border-border/60 px-4 py-2.5">
-            <span class="shrink-0 whitespace-nowrap text-sm font-semibold tracking-tight text-foreground">{title}</span>
-            <span class="min-w-0 truncate text-[11px] text-muted-foreground">{hint}</span>
-            <button
-                type="button"
-                class="ml-auto shrink-0 rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
-                on:click=move |_| tick.update(|n| *n += 1)
-            >
-                {move || if loading.get() { "刷新中…" } else { "刷新" }}
-            </button>
+        <div class="nm-panel-head">
+            <span class="nm-panel-title">{title}</span>
+            <span class="nm-panel-hint">{hint}</span>
+            <div class="nm-panel-actions">
+                <button
+                    type="button"
+                    class="shrink-0 rounded px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    on:click=move |_| tick.update(|n| *n += 1)
+                >
+                    {move || if loading.get() { "刷新中…" } else { "刷新" }}
+                </button>
+            </div>
         </div>
     }
 }

@@ -253,8 +253,17 @@ const BASE_CSS = `
 }
 .nm-editor-surface .ProseMirror .nm-annotation {
   border-radius: 2px;
+  /* 背景色由装饰层写进 --nm-annotation-color：批注存储的是 #fef3c7 这类
+     浅色实心值，夜间直接铺浅底会把浅色正文压在上面，整段发白看不清。 */
+  background-color: var(--nm-annotation-color, rgba(245, 158, 11, 0.28));
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.18);
   cursor: help;
+}
+/* 夜间：同色相压成半透明色晕（--nm-annotation-dark 由装饰层算好），
+   正文继续继承主题前景色。 */
+html.dark .nm-editor-surface .ProseMirror .nm-annotation {
+  background-color: var(--nm-annotation-dark, rgba(245, 158, 11, 0.3));
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.14);
 }
 `;
 
@@ -762,6 +771,38 @@ function reanchorAnnotations(
   return { list: resolved, reanchored, dropped };
 }
 
+/**
+ * 批注底色 → 夜间版本：保留色相、统一压到 ~30% 透明度。
+ * 批注存的颜色是给亮色纸面配的实心浅色（#fef3c7 等）；夜间若照搬，
+ * 浅底叠浅字等于看不见。认不出的颜色原样返回。
+ */
+function annotationDarkColor(color: string): string {
+  let rgb: [number, number, number] | null = null;
+  const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const body =
+      hex[1].length === 3
+        ? hex[1].split('').map((ch) => ch + ch).join('')
+        : hex[1];
+    rgb = [
+      parseInt(body.slice(0, 2), 16),
+      parseInt(body.slice(2, 4), 16),
+      parseInt(body.slice(4, 6), 16),
+    ];
+  } else {
+    const fn = color.match(/rgba?\(([^)]+)\)/i);
+    if (fn) {
+      const parts = fn[1].split(',').map((part) => parseFloat(part));
+      if (parts.length >= 3 && parts.slice(0, 3).every(Number.isFinite)) {
+        rgb = [parts[0], parts[1], parts[2]];
+      }
+    }
+  }
+  if (!rgb) return color;
+  const clamp = (n: number) => Math.round(Math.max(0, Math.min(255, n)));
+  return `rgba(${clamp(rgb[0])}, ${clamp(rgb[1])}, ${clamp(rgb[2])}, 0.3)`;
+}
+
 function buildAnnotationDecorations(doc: PMNode, list: unknown): DecorationSet {
   if (!Array.isArray(list) || list.length === 0) return DecorationSet.empty;
   const decorations: Decoration[] = [];
@@ -778,7 +819,9 @@ function buildAnnotationDecorations(doc: PMNode, list: unknown): DecorationSet {
       typeof item.description === 'string' ? item.description : '';
     const attrs: Record<string, string> = {
       class: 'nm-annotation',
-      style: `background-color:${color}`,
+      // 不直接写 background-color：交给主题 CSS 决定亮/暗两套底色
+      // （见 BASE_CSS 的 .nm-annotation 与 html.dark 规则）。
+      style: `--nm-annotation-color:${color};--nm-annotation-dark:${annotationDarkColor(color)}`,
       title: description,
     };
     if (item.id !== undefined && item.id !== null) {

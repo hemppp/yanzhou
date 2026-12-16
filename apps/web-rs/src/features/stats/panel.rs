@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use leptos::prelude::*;
 
-use crate::components::{ErrorBanner, Spinner};
+use crate::components::{ErrorBanner, Icon, Spinner};
 use crate::features::settings::storage;
 
 use super::achievements::{
@@ -75,10 +75,21 @@ pub fn StatsPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full overflow-y-auto">
-            <div class="mx-auto max-w-4xl space-y-8 px-8 py-8">
-                <h2 class="text-2xl font-semibold text-foreground" style="letter-spacing:-0.02em">
-                    "📊 写作统计"
-                </h2>
+            <div class="mx-auto max-w-4xl space-y-6 px-2 py-2">
+                <div class="flex items-center gap-2.5">
+                    <span
+                        class="flex h-8 w-8 items-center justify-center rounded-lg"
+                        style="background:hsl(var(--primary) / 0.1);color:hsl(var(--primary))"
+                    >
+                        <Icon name="bar-chart-3" size=17/>
+                    </span>
+                    <div>
+                        <h2 class="text-xl font-semibold text-foreground" style="letter-spacing:-0.01em">
+                            "写作统计"
+                        </h2>
+                        <p class="text-xs text-muted-foreground">"进度、趋势与成就"</p>
+                    </div>
+                </div>
 
                 {move || match data.get() {
                     None => view! { <Spinner/> }.into_any(),
@@ -172,23 +183,23 @@ pub fn StatsPanel(project_id: String) -> impl IntoView {
                             </Show>
 
                             <section class="rounded-xl border border-border/50 p-6">
-                                <h3 class="mb-4 text-xs font-semibold uppercase text-muted-foreground" style="letter-spacing:0.05em">
+                                <h3 class="nm-section-title" style="margin-bottom:var(--space-4)">
                                     "本周写作趋势"
                                 </h3>
                                 <WeeklyChart days=bundle.summary.last7_days.clone()/>
                             </section>
 
                             <section class="rounded-xl border border-border/40 bg-foreground/[0.03] p-6">
-                                <h3 class="mb-4 text-xs font-semibold uppercase text-muted-foreground" style="letter-spacing:0.05em">
+                                <h3 class="nm-section-title" style="margin-bottom:var(--space-4)">
                                     "章节字数排名"
                                 </h3>
                                 <ChapterRanking chapters=bundle.chapters.clone()/>
                             </section>
 
                             <section class="rounded-xl border border-border/50 p-6">
-                                <h3 class="mb-4 flex items-center gap-2 text-xs font-semibold uppercase text-muted-foreground" style="letter-spacing:0.05em">
-                                    "🏅 成就徽章"
-                                    <span class="ml-auto text-xs font-normal normal-case text-muted-foreground">
+                                <h3 class="nm-section-title flex items-center gap-2" style="margin-bottom:var(--space-4)">
+                                    "成就徽章"
+                                    <span class="ml-auto text-xs font-normal text-muted-foreground">
                                         {format!("{}/{}", unlocked_count, ALL_ACHIEVEMENTS.len())}
                                     </span>
                                 </h3>

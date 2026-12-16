@@ -91,8 +91,8 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col">
-            <div class="px-6 py-3 flex flex-wrap items-center gap-2 border-b border-border">
-                <h2 class="text-sm font-semibold text-foreground">"快照"</h2>
+            <div class="nm-panel-head flex-wrap" style="padding-top:var(--space-1);padding-bottom:var(--space-1)">
+                <span class="nm-panel-title">"快照"</span>
                 <select
                     class="rounded-md border border-input bg-background px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-ring"
                     prop:value=move || selected.get().unwrap_or_default()
@@ -111,7 +111,7 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
                         _ => view! { <option disabled=true>"加载章节中…"</option> }.into_any(),
                     }}
                 </select>
-                <span class="text-xs text-muted-foreground">
+                <span class="nm-panel-count">
                     {move || match snapshots.get() {
                         Some(Ok(list)) => format!("{} 个快照", list.len()),
                         _ => "…".to_string(),

@@ -50,6 +50,19 @@ impl EntityKind {
         }
     }
 
+    /// 稳定英文标识：用于 `nm:entities-changed` 事件的 `detail.kind`。
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Characters => "characters",
+            Self::Locations => "locations",
+            Self::Items => "items",
+            Self::Events => "events",
+            Self::Foreshadows => "foreshadows",
+            Self::Earmarks => "earmarks",
+            Self::Annotations => "annotations",
+        }
+    }
+
     /// 列表接口路径（项目级，调用前会设置 `X-Project-Id`）。
     pub fn list_path(self, project_id: &str) -> String {
         match self {

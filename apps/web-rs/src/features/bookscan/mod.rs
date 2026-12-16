@@ -202,22 +202,19 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="flex h-full min-h-0 flex-col">
-            <div
-                class="shrink-0 flex items-center gap-2 px-3.5 py-2.5"
-                style="border-bottom:0.5px solid hsl(var(--border) / 0.6)"
-            >
-                <Icon name="book-marked" size=13 class="text-primary"/>
-                <span class="text-[12.5px] font-medium" style="color:hsl(var(--foreground))">"扫榜"</span>
-                <span class="text-[11px]" style="color:hsl(var(--muted-foreground))">
-                    "晋江 · 番茄 · 七猫 · 起点"
-                </span>
-                <button
-                    class="ml-auto rounded-lg border px-2 py-0.5 text-[10.5px] hover:bg-muted/60"
-                    title="强制重新抓取"
-                    on:click=move |_| fetch_rankings(source_id.get_untracked(), board_key.get_untracked(), true)
-                >
-                    "刷新"
-                </button>
+            <div class="nm-panel-head">
+                <Icon name="book-marked" size=14 class="text-muted-foreground"/>
+                <span class="nm-panel-title">"扫榜"</span>
+                <span class="nm-panel-hint">"晋江 · 番茄 · 七猫 · 起点"</span>
+                <div class="nm-panel-actions">
+                    <button
+                        class="rounded-lg border px-2 py-0.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                        title="强制重新抓取"
+                        on:click=move |_| fetch_rankings(source_id.get_untracked(), board_key.get_untracked(), true)
+                    >
+                        "刷新"
+                    </button>
+                </div>
             </div>
 
             <Show when=move || error.get().is_some()>

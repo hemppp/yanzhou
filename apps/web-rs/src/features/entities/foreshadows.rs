@@ -16,7 +16,7 @@ use super::fields::{
 use super::model::{EntityHandle, EntityKind, EntityModel, FieldDef};
 use crate::services::{api_delete, api_get, api_post, api_put, set_current_project_id, ApiError};
 
-const TYPE_OPTIONS: &[(&str, &str)] = &[
+pub(crate) const TYPE_OPTIONS: &[(&str, &str)] = &[
     ("identity", "身份"),
     ("motivation", "动机"),
     ("relation", "关系"),

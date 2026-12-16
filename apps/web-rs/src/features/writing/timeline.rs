@@ -89,9 +89,9 @@ pub fn TimelinePanel(project_id: String) -> impl IntoView {
 
     view! {
         <div class="h-full flex flex-col">
-            <div class="px-6 py-3 flex items-center gap-2 border-b border-border">
-                <h2 class="text-sm font-semibold text-foreground">"时间线"</h2>
-                <span class="text-xs text-muted-foreground">
+            <div class="nm-panel-head">
+                <span class="nm-panel-title">"时间线"</span>
+                <span class="nm-panel-count">
                     {move || match events.get() {
                         Some(Ok(list)) => format!("{} 个事件", list.len()),
                         _ => "…".to_string(),
