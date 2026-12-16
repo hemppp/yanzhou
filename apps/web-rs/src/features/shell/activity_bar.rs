@@ -133,7 +133,7 @@ pub fn ActivityBar(
                                                     }
                                                 }
                                             >
-                                                <Icon name=icon_name size=18/>
+                                                <Icon name=icon_name size=16/>
                                             </button>
                                         }
                                     })

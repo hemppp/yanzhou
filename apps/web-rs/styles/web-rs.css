@@ -222,6 +222,19 @@
   animation: nm-slide-in-right var(--nm-dur-fast) var(--nm-ease-out-strong) both;
 }
 
+/* 活动栏紧凑尺寸（作者口径「侧边的功能按钮缩小一些，间距也缩小」）。
+   app.css 里的原值：竖栏 52px / 条目 44×32 / 组内间距 2px、滚动间距 6px、
+   分组上内边距 8px、组间 8px、小标题下内边距 6px。这里整体收一档：
+   竖栏 44px、条目 36×28（图标 16px，见 activity_bar.rs），间距减半。
+   web-rs.css 排在 app.css 之后，同优先级后声明生效。 */
+.dock-shell { --dock-rail-w: 44px; }
+.dock-activity-bar { padding: 4px 0 6px; }
+.dock-activity-scroll { gap: 2px; }
+.dock-activity-group { gap: 0; padding-top: 4px; }
+.dock-activity-group + .dock-activity-group { margin-top: 4px; }
+.dock-activity-group-label { padding: 0 0 4px; }
+.dock-activity-item { width: 36px; height: 28px; }
+
 /* ---- 4. 弹窗 / 对话框 / 命令面板 ----
    入场只做淡入 + 轻微上浮，不做 scale：连续开关对话框时，缩放起始帧
    会让人感觉整个卡片先“缩一下”，很别扭。 */
