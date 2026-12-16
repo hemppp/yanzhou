@@ -1,6 +1,6 @@
 [package]
 name = "novel-desktop-tauri"
-version = "1.4.3"
+version = "1.4.4"
 edition = "2021"
 description = "砚舟 桌面壳（Tauri 2，与 Electron 版并存）"
 license = "Apache-2.0"
