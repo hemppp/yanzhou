@@ -30,7 +30,8 @@ import { useAutoEntityDetection } from '../hooks/useAutoEntityDetection';
 import { useLatestChapterPolling } from '../hooks/useLatestChapterPolling';
 import { useEntityChapterSync } from '../hooks/useEntityChapterSync';
 import { htmlToText, ensureHtmlContent } from '@novel-plugins/data-core/editor/entityDetector';
-import { FileText, Plus, BookOpen as BookOpenIcon, Rows3, ScrollText } from 'lucide-react';
+import { FileText, Plus, BookOpen as BookOpenIcon, Rows3, ScrollText, GitCompare } from 'lucide-react';
+import { ChapterDiffPanel } from './ChapterDiffPanel';
 import { FindReplaceBar } from './FindReplaceBar';
 // ★ 2026-10-26 页面视图（A4 稿纸分页）：纸卡片/页码层 + 分页行为（量页/翻页/缩放/光标跟随）
 import { PageLayer } from './PageLayer';
@@ -162,6 +163,9 @@ export function EditorPage() {
   //   偏好存 localStorage 而非服务端 KV：它与「面板开合」同量级（视图偏好，
   //   不是作品/排版数据），panelOpenStore 也是 localStorage 口径。
   const [pageView, setPageView] = useState<boolean>(readPageViewPref);
+  // 「修改对比」弹窗：回看最近一次 AI 确认写入的「修改前 → 当前正文」
+  const [diffOpen, setDiffOpen] = useState(false);
+  useEffect(() => { setDiffOpen(false); }, [currentChapterId]);
   const togglePageView = useCallback(() => {
     setPageView((on) => {
       const next = !on;
@@ -608,10 +612,10 @@ export function EditorPage() {
               <FileText size={26} className="text-[rgba(255,255,255,0.92)]" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-[20.5px] font-[Noto_Serif_SC,serif] font-semibold" style={{ color: 'hsl(var(--ink))' }}>
+              <h2 className="text-xl font-[Noto_Serif_SC,serif] font-semibold" style={{ color: 'hsl(var(--ink))' }}>
                 尚未开启章节
               </h2>
-              <p className="text-[12px] leading-7" style={{ color: 'hsl(var(--ink-light))' }}>
+              <p className="text-xs leading-7" style={{ color: 'hsl(var(--ink-light))' }}>
                 在左侧章节树中点选一个章节开始你的创作。
                 <br />
                 或者从下方新建一个章节。
@@ -620,7 +624,7 @@ export function EditorPage() {
             <div className="flex items-center justify-center gap-2 pt-2">
               <button
                 onClick={handleCreateChapter}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-medium rounded-xl nm-btn-mist-primary transition-all duration-200"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl nm-btn-mist-primary transition-all duration-200"
               >
                 <Plus size={14} />
                 <span>新建章节</span>
@@ -628,14 +632,14 @@ export function EditorPage() {
               <button
                 onClick={() => { if (recentChapterId) openChapterInEditor(recentChapterId); }}
                 disabled={!recentChapterId}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-medium rounded-xl nm-btn-mist-primary transition-all duration-200 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl nm-btn-mist-primary transition-all duration-200 disabled:opacity-40"
               >
                 <BookOpenIcon size={14} />
                 <span>打开最近章节</span>
               </button>
               <button
                 onClick={() => navigate(PATHS.bookshelf)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-medium rounded-xl nm-btn-mist-soft transition-all duration-200"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-xl nm-btn-mist-soft transition-all duration-200"
               >
                 <Plus size={14} />
                 <span>前往书架</span>
@@ -669,13 +673,13 @@ export function EditorPage() {
         />
         {/* 副标题：所属卷 */}
         {currentChapter.label && (
-          <div className="text-left mt-2 text-[11px] font-[Noto_Serif_SC,serif] tracking-wider" style={SUBTITLE_STYLE}>
+          <div className="text-left mt-2 text-xs font-[Noto_Serif_SC,serif] tracking-wider" style={SUBTITLE_STYLE}>
             {currentChapter.label}
           </div>
         )}
         {/* 元信息行：字数 · 最后修改 · 本章标识 · 在场人物（四段均为真实数据，缺失段不渲染） */}
         <div
-          className="flex flex-wrap items-center justify-start gap-x-2 gap-y-1 mt-2 text-[11px]"
+          className="flex flex-wrap items-center justify-start gap-x-2 gap-y-1 mt-2 text-xs"
           style={{ color: 'hsl(var(--ink-pale))' }}
         >
           {metaSegments.map((segment, index) => (
@@ -729,6 +733,19 @@ export function EditorPage() {
               </span>
             </>
           )}
+          {/* 修改对比：回看最近一次 AI 确认写入前后的双页差异 */}
+          <button
+            type="button"
+            onClick={() => setDiffOpen((v) => !v)}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors hover:bg-[hsl(var(--mist-pale))]"
+            style={diffOpen ? { background: 'hsl(var(--primary) / 0.12)', color: 'hsl(var(--primary))' } : undefined}
+            title={diffOpen ? '当前：分屏改动对照 · 点一下返回正文' : '把当前正文区域分成左右两半，对照最近一次 AI 修改前后'}
+            aria-label="修改对比"
+            aria-pressed={diffOpen}
+          >
+            <GitCompare size={11} aria-hidden="true" />
+            <span>修改对比</span>
+          </button>
         </div>
       </div>
 
@@ -743,7 +760,19 @@ export function EditorPage() {
       </div>
 
       {/* Editor area - 卡片化容器（外层不滚动，文本框内部独立滑动） */}
-      <div className="flex-1 overflow-hidden min-h-0 relative nm-editor-responsive">
+      <div
+        className="flex-1 overflow-hidden min-h-0 relative nm-editor-responsive"
+        style={diffOpen ? { width: '94%', maxWidth: 'none' } : undefined}
+      >
+        {diffOpen && (
+          <ChapterDiffPanel
+            chapterId={currentChapter.id}
+            currentContent={editor && !editor.isDestroyed ? editor.getHTML() : currentChapter.content ?? ''}
+            onClose={() => setDiffOpen(false)}
+          />
+        )}
+        {/* 对照开启时保留编辑器挂载，只隐藏，退出对照后原样显示 */}
+        <div className="h-full" style={{ display: diffOpen ? 'none' : undefined }}>
         {/* 查找替换浮层 */}
         <FindReplaceBar
           editor={editor}
@@ -797,6 +826,7 @@ export function EditorPage() {
             )}
             {editor && <SelectionMenu editor={editor} />}
           </div>
+        </div>
         </div>
       </div>
 

@@ -182,10 +182,10 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                             <div class="min-w-0 flex-1">
                                                                 <div class="flex flex-wrap items-center gap-2">
                                                                     <span class="truncate text-sm font-semibold text-foreground">{book_title.clone()}</span>
-                                                                    {(!author.is_empty()).then(|| view! { <span class="text-[11px] text-muted-foreground">{author.clone()}</span> })}
-                                                                    {(!source.is_empty()).then(|| view! { <span class="rounded px-1.5 py-0.5 text-[10px] bg-muted text-muted-foreground">{source.clone()}</span> })}
+                                                                    {(!author.is_empty()).then(|| view! { <span class="text-xs text-muted-foreground">{author.clone()}</span> })}
+                                                                    {(!source.is_empty()).then(|| view! { <span class="rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">{source.clone()}</span> })}
                                                                 </div>
-                                                                <div class="mt-1 flex items-center gap-3 text-[10px] text-muted-foreground">
+                                                                <div class="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
                                                                     <span>{format!("{} 章", chapter_count)}</span>
                                                                     <span>{format!("已读到第 {} 章", book_current + 1)}</span>
                                                                     <span>{format!("{} 字", content.chars().count())}</span>
@@ -195,11 +195,11 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                                 </Show>
                                                             </div>
                                                             <div class="flex shrink-0 items-center gap-1">
-                                                                <button class="rounded px-1.5 py-0.5 text-[10px] hover:bg-muted" title="编辑" on:click=start_edit>
+                                                                <button class="rounded px-1.5 py-0.5 text-xs hover:bg-muted" title="编辑" on:click=start_edit>
                                                                     "编辑"
                                                                 </button>
                                                                 <button
-                                                                    class="rounded px-1.5 py-0.5 text-[10px] text-destructive hover:bg-destructive/10 disabled:opacity-40"
+                                                                    class="rounded px-1.5 py-0.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-40"
                                                                     title="删除"
                                                                     disabled=move || busy.get()
                                                                     on:click={
@@ -262,11 +262,11 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                         on:input=move |ev| edit_content.set(event_target_value(&ev))
                                                     ></textarea>
                                                     <div class="flex justify-end gap-2">
-                                                        <button class="rounded border border-border px-2 py-1 text-[11px]" on:click=move |_| editing_id.set(None)>
+                                                        <button class="rounded border border-border px-2 py-1 text-xs" on:click=move |_| editing_id.set(None)>
                                                             "取消"
                                                         </button>
                                                         <button
-                                                            class="rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground disabled:opacity-40"
+                                                            class="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-40"
                                                             disabled=move || busy.get()
                                                             on:click={
                                                                 let id = id_save.clone();

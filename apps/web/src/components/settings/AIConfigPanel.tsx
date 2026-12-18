@@ -68,7 +68,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       <span className="nm-label">{label}</span>
       {children}
       {hint && (
-        <span className="block text-[10px] mt-1" style={{ color: MUTED }}>{hint}</span>
+        <span className="block text-xs mt-1" style={{ color: MUTED }}>{hint}</span>
       )}
     </div>
   );
@@ -220,7 +220,15 @@ export function AIConfigPanel() {
         setModels(result.models);
         if (result.models.length === 0) setModelListError('服务端返回了空模型列表，请手动填写模型名');
         // ★ 拉到了就**直接摊开**（原生 datalist 不弹，用户以为"没显示"）
-        else { setModelQuery(null); setModelMenuOpen(true); }
+        else {
+          // 当前模型为空、或不在拉到的列表里（如刚切到 Magpie 还留着上一个
+          // 服务商的默认模型名）时，自动选第一个，省得用户还要多点一次。
+          const current = model.trim();
+          const inList = result.models.some((m) => m.id === current);
+          if ((!current || !inList) && result.models[0]?.id) setModel(result.models[0].id);
+          setModelQuery(null);
+          setModelMenuOpen(true);
+        }
       } else {
         setModels([]);
         setModelListError(result.error);
@@ -231,13 +239,13 @@ export function AIConfigPanel() {
     } finally {
       setFetchingModels(false);
     }
-  }, [dirty, persist]);
+  }, [dirty, persist, model]);
 
   if (loadState === 'loading') {
     return (
       <section className="nm-card p-6">
         <h2 className="nm-section-title">AI 设置</h2>
-        <p className="text-[11px] inline-flex items-center gap-2" style={{ color: MUTED }}>
+        <p className="text-xs inline-flex items-center gap-2" style={{ color: MUTED }}>
           <Loader2 size={14} className="animate-spin" /> 正在读取配置…
         </p>
       </section>
@@ -248,7 +256,7 @@ export function AIConfigPanel() {
     return (
       <section className="nm-card p-6">
         <h2 className="nm-section-title">AI 设置</h2>
-        <p className="text-[11px] inline-flex items-center gap-2" style={{ color: 'hsl(var(--destructive))' }}>
+        <p className="text-xs inline-flex items-center gap-2" style={{ color: 'hsl(var(--destructive))' }}>
           <AlertTriangle size={14} /> {loadError}
         </p>
         <button type="button" onClick={() => setReloadToken((t) => t + 1)} className={`${BTN_SOFT} mt-4`}>
@@ -259,7 +267,19 @@ export function AIConfigPanel() {
   }
 
   const sourceNote = config ? describeConfigSource(config) : null;
-  const keyMissing = Boolean(config) && !config!.apiKeyConfigured && !clearApiKey && provider !== 'ollama';
+  const localProvider = provider === 'ollama' || provider === 'magpie';
+  const keyMissing = Boolean(config) && !config!.apiKeyConfigured && !clearApiKey && !localProvider;
+  /** 切到 Magpie 且地址为空（或还是别的预设的默认地址）时自动填入本机网关地址 */
+  const selectProvider = (key: AIProvider) => {
+    setProvider(key);
+    if (key === 'magpie') {
+      const trimmed = baseUrl.trim();
+      const isOtherDefault = PROVIDER_KEYS.some(
+        (other) => other !== 'magpie' && PROVIDER_PRESETS[other].baseUrlPlaceholder === trimmed,
+      );
+      if (!trimmed || isOtherDefault) setBaseUrl(PROVIDER_PRESETS.magpie.baseUrlPlaceholder);
+    }
+  };
 
   return (
     <>
@@ -267,14 +287,14 @@ export function AIConfigPanel() {
         <h2 className="nm-section-title flex items-center gap-2">
           <Bot size={15} /> 模型提供商
         </h2>
-        <p className="text-[11px] leading-relaxed" style={{ color: MUTED }}>
+        <p className="text-xs leading-relaxed" style={{ color: MUTED }}>
           配置保存在本机数据库。API Key 只存服务端、从不回传明文 —— 界面上看到的
           {' '}<code style={{ color: INK }}>***xxxx</code>{' '}
           是后 4 位脱敏提示。
         </p>
 
         {(sourceNote || keyMissing) && (
-          <div className="mt-4 rounded-lg px-3 py-2 text-[11px] leading-relaxed"
+          <div className="mt-4 rounded-lg px-3 py-2 text-xs leading-relaxed"
             style={{
               background: 'rgb(var(--glass-tint) / 0.35)',
               border: `0.5px solid ${BORDER}`,
@@ -286,7 +306,7 @@ export function AIConfigPanel() {
             </div>}
             {keyMissing && <div className="inline-flex items-start gap-1.5 mt-1">
               <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-              <span>未配置 API Key —— 除本地 Ollama 外，AI 调用会以 401 失败。</span>
+              <span>未配置 API Key —— 除本地 Ollama / Magpie 外，AI 调用会以 401 失败。</span>
             </div>}
           </div>
         )}
@@ -300,9 +320,9 @@ export function AIConfigPanel() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setProvider(key)}
+                  onClick={() => selectProvider(key)}
                   aria-pressed={active}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs transition-colors"
                   style={{
                     background: active ? 'rgb(var(--glass-tint) / 0.6)' : 'transparent',
                     border: active ? '1px solid hsl(var(--ring) / 0.7)' : `0.5px solid ${BORDER}`,
@@ -316,7 +336,7 @@ export function AIConfigPanel() {
               );
             })}
           </div>
-          <span className="block text-[10px] mt-1.5" style={{ color: MUTED }}>{preset.hint}</span>
+          <span className="block text-xs mt-1.5" style={{ color: MUTED }}>{preset.hint}</span>
         </div>
 
         <Field
@@ -340,7 +360,9 @@ export function AIConfigPanel() {
             ? '已勾选清除：保存后会删除服务端已存密钥'
             : config?.apiKeyConfigured
               ? `已配置 ${config.apiKeyHint}；留空表示不改动`
-              : 'Ollama 通常不需要；其它提供商必填'}
+              : localProvider
+                ? '本地 Ollama / Magpie 通常不需要 API Key'
+                : 'Ollama / Magpie 通常不需要；其它提供商必填'}
         >
           <div className="flex items-center gap-2">
             <input
@@ -367,7 +389,12 @@ export function AIConfigPanel() {
           </div>
         </Field>
 
-        <Field label="模型" hint="拉取列表失败时可直接手填（部分中转站不开放 /models）">
+        <Field
+          label="模型"
+          hint={provider === 'magpie'
+            ? 'Magpie 需要明确指定模型：点「拉取列表」从网关已接入的模型里挑；也可直接手填'
+            : '拉取列表失败时可直接手填（部分中转站不开放 /models）'}
+        >
           <div className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0" ref={modelBoxRef}>
               <input
@@ -384,7 +411,7 @@ export function AIConfigPanel() {
                   // ↓ 直接拉出列表（原生 datalist 的老习惯，保留）：列全部，不做过滤
                   if (e.key === 'ArrowDown' && models.length > 0) { e.preventDefault(); setModelQuery(null); setModelMenuOpen(true); }
                 }}
-                placeholder="gpt-4o-mini"
+                placeholder={provider === 'magpie' ? '点右侧「拉取列表」挑一个 Magpie 模型' : 'gpt-4o-mini'}
                 spellCheck={false}
                 autoComplete="off"
                 role="combobox"
@@ -421,7 +448,7 @@ export function AIConfigPanel() {
                         />
                         <span className="truncate">{m.name || m.id}</span>
                         {m.name && m.name !== m.id && (
-                          <span className="ml-auto shrink-0 truncate text-[9.5px]" style={{ color: MUTED }}>{m.id}</span>
+                          <span className="ml-auto shrink-0 truncate text-xs" style={{ color: MUTED }}>{m.id}</span>
                         )}
                       </button>
                     </li>
@@ -438,12 +465,12 @@ export function AIConfigPanel() {
             </button>
           </div>
           {modelListError && (
-            <span className="block text-[10px] mt-1.5" style={{ color: 'hsl(var(--destructive) / 0.9)' }}>
+            <span className="block text-xs mt-1.5" style={{ color: 'hsl(var(--destructive) / 0.9)' }}>
               {modelListError}
             </span>
           )}
           {!modelListError && models.length > 0 && (
-            <span className="block text-[10px] mt-1.5" style={{ color: MUTED }}>
+            <span className="block text-xs mt-1.5" style={{ color: MUTED }}>
               已拉取 {models.length} 个模型 —— 点输入框（或按 ↓）挑一个；打字可过滤，也可直接手填
             </span>
           )}
@@ -458,11 +485,11 @@ export function AIConfigPanel() {
             {busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
             {dirty ? '保存并测试连接' : '测试连接'}
           </button>
-          {dirty && <span className="text-[10px]" style={{ color: MUTED }}>有未保存的改动</span>}
+          {dirty && <span className="text-xs" style={{ color: MUTED }}>有未保存的改动</span>}
         </div>
 
         {notice && (
-          <p className="text-[11px] mt-3 leading-relaxed"
+          <p className="text-xs mt-3 leading-relaxed"
             style={{
               color: notice.kind === 'err'
                 ? 'hsl(var(--destructive) / 0.9)'
@@ -474,7 +501,7 @@ export function AIConfigPanel() {
         )}
 
         {testResult?.connected && (
-          <div className="mt-3 rounded-lg px-3 py-2 text-[10px] font-mono break-all"
+          <div className="mt-3 rounded-lg px-3 py-2 text-xs font-mono break-all"
             style={{ background: 'rgb(var(--glass-tint) / 0.35)', border: `0.5px solid ${BORDER}`, color: MUTED }}>
             模型回包：{testResult.response || '（空）'}
           </div>
@@ -483,7 +510,7 @@ export function AIConfigPanel() {
 
       <section className="nm-card p-6 mt-6">
         <h2 className="nm-section-title">生成参数</h2>
-        <p className="text-[11px] leading-relaxed" style={{ color: MUTED }}>
+        <p className="text-xs leading-relaxed" style={{ color: MUTED }}>
           留空 = 不干预，由服务商默认值决定（不是 0）。已填的数值保存后对所有 AI 请求生效。
         </p>
 
@@ -494,7 +521,7 @@ export function AIConfigPanel() {
               <div key={key}>
                 <span className="nm-label">
                   {spec.label}
-                  <span className="ml-1.5 font-normal text-[10px]" style={{ color: MUTED }}>{spec.hint}</span>
+                  <span className="ml-1.5 font-normal text-xs" style={{ color: MUTED }}>{spec.hint}</span>
                 </span>
                 <div className="flex items-center gap-2">
                   <input
@@ -514,7 +541,7 @@ export function AIConfigPanel() {
                     清空
                   </button>
                 </div>
-                <span className="block text-[10px] mt-1" style={{ color: MUTED }}>
+                <span className="block text-xs mt-1" style={{ color: MUTED }}>
                   范围 {spec.min} ~ {spec.max}
                 </span>
               </div>
@@ -527,7 +554,7 @@ export function AIConfigPanel() {
             {busy === 'save' ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
             保存
           </button>
-          {dirty && <span className="text-[10px]" style={{ color: MUTED }}>有未保存的改动</span>}
+          {dirty && <span className="text-xs" style={{ color: MUTED }}>有未保存的改动</span>}
         </div>
       </section>
     </>

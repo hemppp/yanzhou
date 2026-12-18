@@ -37,6 +37,9 @@ import { plainTextToHtml, htmlToText } from '@novel-plugins/data-core';
 import { useChapterStore } from '@novel-plugins/data-core/stores';
 import { updateChapter } from '@novel-plugins/data-core/data/databaseService';
 import { publishExternalChapterContent } from '../editor/externalContent';
+import { countDiffChanges, diffParagraphs } from './textDiff';
+import { DiffSegments } from './DiffSegments';
+import { saveChapterDiffSnapshot } from '../editor/chapterDiffSnapshot';
 
 /** 服务端 `propose_chapter_edit` 的 payload 形状（见 registry 的 ToolHandlerResult.entity） */
 export interface ChapterProposal {
@@ -95,18 +98,35 @@ export function ChapterProposalDialog({
   const [err, setErr] = useState('');
   /** 作者可编辑提案正文 —— 「确认」不等于「原样接受」 */
   const [draft, setDraft] = useState('');
+  /** 右页形态：对比（带增删高亮）/ 编辑（textarea 直接改提案正文） */
+  const [rightMode, setRightMode] = useState<'diff' | 'edit'>('diff');
 
   useEffect(() => {
     setDraft(proposal?.content ?? '');
     setErr('');
     setBusy(false);
+    setRightMode('diff');
   }, [proposal]);
 
-  const preview = useMemo(() => {
-    const text = draft.trim();
-    if (!text) return '（空）';
-    return text.length > 600 ? `${text.slice(0, 600)}\n\n…（共 ${text.length} 字）` : text;
-  }, [draft]);
+  /** 左页：原稿纯文本（章节 HTML → 纯文本，保留段落换行） */
+  const originalText = useMemo(
+    () => htmlToText(baseContent).replace(/\r\n?/g, '\n').trim(),
+    [baseContent],
+  );
+  /** 右页：写入后的最终全文（替换 = 提案；追加 = 原稿 + 提案） */
+  const finalText = useMemo(() => {
+    const body = draft.trim();
+    if (proposal?.mode === 'replace') return body;
+    if (!originalText) return body;
+    return body ? `${originalText}\n${body}` : originalText;
+  }, [draft, proposal?.mode, originalText]);
+  const diffBlocks = useMemo(
+    () => diffParagraphs(originalText, finalText),
+    [originalText, finalText],
+  );
+  const diffStats = useMemo(() => countDiffChanges(diffBlocks), [diffBlocks]);
+  const leftBlocks = useMemo(() => diffBlocks.filter((b) => b.left.length > 0), [diffBlocks]);
+  const rightBlocks = useMemo(() => diffBlocks.filter((b) => b.right.length > 0), [diffBlocks]);
 
   /** 流式写入的计时器；组件卸载时要清掉，否则会继续往已关闭的对话框写 */
   const timerRef = useRef<number | null>(null);
@@ -185,6 +205,8 @@ export function ChapterProposalDialog({
       setErr('正文为空，无法写入。');
       return;
     }
+    // 记录本次修改前的正文，供章节标题行的「修改对比」之后回看（只留最近一次）
+    saveChapterDiffSnapshot(proposal.chapterId, originalText, finalText);
     setBusy(true);
     setErr('');
     stoppedRef.current = false;
@@ -221,7 +243,7 @@ export function ChapterProposalDialog({
       onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
     >
       <div
-        className="flex max-h-[86vh] w-full max-w-[620px] flex-col overflow-hidden rounded-window border shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-[min(1120px,96vw)] flex-col overflow-hidden rounded-window border shadow-xl"
         style={{ background: 'hsl(var(--card))', borderColor: 'hsl(var(--border))' }}
       >
         {/* 标题条 */}
@@ -231,7 +253,7 @@ export function ChapterProposalDialog({
           ) : (
             <Check size={14} style={{ color: 'hsl(var(--primary))' }} aria-hidden="true" />
           )}
-          <span className="text-[12px] font-semibold" style={{ color: 'hsl(var(--foreground))' }}>
+          <span className="text-xs font-semibold" style={{ color: 'hsl(var(--foreground))' }}>
             AI 想{isReplace ? '替换' : '追加'}第 {proposal.chapterOrder} 章「{proposal.chapterTitle}」
           </span>
           <button
@@ -247,7 +269,7 @@ export function ChapterProposalDialog({
         </div>
 
         {/* 影响面 */}
-        <div className="shrink-0 px-4 py-2 text-[11px]" style={{ background: 'hsl(var(--muted) / 0.4)', color: 'hsl(var(--muted-foreground))' }}>
+        <div className="shrink-0 px-4 py-2 text-xs" style={{ background: 'hsl(var(--muted) / 0.4)', color: 'hsl(var(--muted-foreground))' }}>
           <div className="mc-num">
             字数 <b style={{ color: 'hsl(var(--foreground))' }}>{proposal.currentChars}</b>
             {' → '}
@@ -259,38 +281,119 @@ export function ChapterProposalDialog({
           {proposal.reason && <div className="mt-1">AI 说明：{proposal.reason}</div>}
         </div>
 
-        {/* 正文：可编辑 */}
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-4 py-3">
-          <span className="shrink-0 text-[10.5px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
-            提案正文（可直接改，改完再确认）
-          </span>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            spellCheck={false}
-            aria-label="提案正文"
-            className="min-h-[160px] flex-1 resize-none rounded-md border p-2 font-[Inter,sans-serif] text-[11.5px] leading-[1.7] outline-none"
-            style={{
-              background: 'hsl(var(--background))',
-              borderColor: 'hsl(var(--border))',
-              color: 'hsl(var(--foreground))',
-            }}
-          />
-          {preview && preview !== draft.trim() && (
-            <span className="shrink-0 text-[10px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
-              预览：{preview.split('\n')[0]}…
-            </span>
-          )}
-          {err && (
-            <div role="alert" className="shrink-0 text-[10.5px]" style={{ color: 'hsl(var(--destructive))' }}>
-              {err}
+        {/* 双页修改对比：左 = 原稿，右 = 修改稿（增删高亮；可切到编辑直接改提案正文） */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto px-4 py-3 md:grid-cols-2 md:overflow-hidden">
+          {/* 左页：原稿 */}
+          <section className="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="原稿">
+            <div className="flex shrink-0 items-center justify-between text-xs">
+              <span className="font-medium" style={{ color: 'hsl(var(--foreground))' }}>
+                原稿
+              </span>
+              <span className="mc-num flex items-center gap-2" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                <span>{originalText.length} 字</span>
+                {diffStats.removed > 0 && (
+                  <span style={{ color: 'hsl(var(--destructive))' }}>−{diffStats.removed} 字</span>
+                )}
+              </span>
             </div>
-          )}
+            <div
+              className="mc-scrollbar min-h-[160px] flex-1 overflow-y-auto rounded-md border p-3 font-[Inter,sans-serif] text-xs leading-[1.8]"
+              style={{
+                background: 'hsl(var(--background))',
+                borderColor: 'hsl(var(--border))',
+                color: 'hsl(var(--foreground))',
+              }}
+            >
+              {leftBlocks.length === 0 ? (
+                <span style={{ color: 'hsl(var(--muted-foreground))' }}>
+                  （原稿为空{isReplace ? '，这是新增的一章正文' : ''}）
+                </span>
+              ) : (
+                leftBlocks.map((block, i) => (
+                  <p key={i} className="m-0 mb-2 last:mb-0 whitespace-pre-wrap break-words">
+                    <DiffSegments segments={block.left} />
+                  </p>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* 右页：修改稿（对比 / 编辑） */}
+          <section className="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="修改稿">
+            <div className="flex shrink-0 items-center justify-between gap-2 text-xs">
+              <span className="flex items-center gap-1.5 font-medium" style={{ color: 'hsl(var(--foreground))' }}>
+                修改稿{!isReplace && <span style={{ color: 'hsl(var(--muted-foreground))', fontWeight: 400 }}>（追加后全文）</span>}
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="mc-num flex items-center gap-2" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                  <span>{finalText.length} 字</span>
+                  {diffStats.added > 0 && (
+                    <span style={{ color: 'hsl(var(--state-done, 142 71% 45%))' }}>+{diffStats.added} 字</span>
+                  )}
+                </span>
+                <span className="flex items-center rounded-chip border p-0.5" style={{ borderColor: 'hsl(var(--border))' }}>
+                  {(['diff', 'edit'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setRightMode(m)}
+                      aria-pressed={rightMode === m}
+                      className="rounded-chip px-1.5 py-0.5 transition-colors"
+                      style={{
+                        background: rightMode === m ? 'hsl(var(--primary) / 0.12)' : 'transparent',
+                        color: rightMode === m ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
+                      }}
+                    >
+                      {m === 'diff' ? '对比' : '编辑'}
+                    </button>
+                  ))}
+                </span>
+              </span>
+            </div>
+            {rightMode === 'edit' ? (
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                spellCheck={false}
+                aria-label="提案正文"
+                className="mc-scrollbar min-h-[160px] flex-1 resize-none rounded-md border p-3 font-[Inter,sans-serif] text-xs leading-[1.8] outline-none"
+                style={{
+                  background: 'hsl(var(--background))',
+                  borderColor: 'hsl(var(--border))',
+                  color: 'hsl(var(--foreground))',
+                }}
+              />
+            ) : (
+              <div
+                className="mc-scrollbar min-h-[160px] flex-1 overflow-y-auto rounded-md border p-3 font-[Inter,sans-serif] text-xs leading-[1.8]"
+                style={{
+                  background: 'hsl(var(--background))',
+                  borderColor: 'hsl(var(--border))',
+                  color: 'hsl(var(--foreground))',
+                }}
+              >
+                {rightBlocks.length === 0 ? (
+                  <span style={{ color: 'hsl(var(--muted-foreground))' }}>（空）</span>
+                ) : (
+                  rightBlocks.map((block, i) => (
+                    <p key={i} className="m-0 mb-2 last:mb-0 whitespace-pre-wrap break-words">
+                      <DiffSegments segments={block.right} />
+                    </p>
+                  ))
+                )}
+              </div>
+            )}
+          </section>
         </div>
+        {err && (
+          <div role="alert" className="shrink-0 px-4 pb-2 text-xs" style={{ color: 'hsl(var(--destructive))' }}>
+            {err}
+          </div>
+        )}
 
         {/* 动作 */}
         <div className="flex shrink-0 items-center gap-2 px-4 py-3" style={{ borderTop: '1px solid hsl(var(--border))' }}>
-          <span className="text-[10.5px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+          <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
             {busy
               ? `正在流入正文 ${progress.done}/${progress.total} · 停止后已写部分保留`
               : '不确认则正文保持不变'}
@@ -299,7 +402,7 @@ export function ChapterProposalDialog({
             <button
               type="button"
               onClick={handleStop}
-              className="ml-auto rounded-chip border px-3 py-1.5 text-[11px] transition-colors"
+              className="ml-auto rounded-chip border px-3 py-1.5 text-xs transition-colors"
               style={{ borderColor: 'hsl(var(--border))', color: 'hsl(var(--foreground))' }}
             >
               停止
@@ -308,7 +411,7 @@ export function ChapterProposalDialog({
             <button
               type="button"
               onClick={onClose}
-              className="ml-auto rounded-chip border px-3 py-1.5 text-[11px] transition-colors"
+              className="ml-auto rounded-chip border px-3 py-1.5 text-xs transition-colors"
               style={{ borderColor: 'hsl(var(--border))', color: 'hsl(var(--muted-foreground))' }}
             >
               放弃
@@ -318,7 +421,7 @@ export function ChapterProposalDialog({
             type="button"
             onClick={() => void handleApply()}
             disabled={busy || draft.trim().length === 0}
-            className="rounded-chip px-3 py-1.5 text-[11px] font-medium text-white transition-opacity disabled:opacity-40"
+            className="rounded-chip px-3 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-40"
             style={{ background: isReplace ? 'hsl(var(--destructive))' : 'hsl(var(--primary))' }}
           >
             {busy ? '流入中…' : isReplace ? '确认替换' : '确认追加'}

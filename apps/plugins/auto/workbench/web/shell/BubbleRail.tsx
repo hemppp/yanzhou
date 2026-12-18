@@ -108,7 +108,7 @@ function Bubble({
       {/* 实时徽标 */}
       {signal?.badge !== undefined && (
         <span
-          className="absolute rounded-full text-[8px] leading-[13px] text-center"
+          className="absolute rounded-full text-xs leading-[13px] text-center"
           style={{
             right: -2,
             bottom: -2,

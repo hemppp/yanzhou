@@ -174,7 +174,7 @@ pub fn NotesPanel(project_id: String) -> impl IntoView {
                                                             <div class="min-w-0 flex-1">
                                                                 <div class="flex items-center gap-2">
                                                                     {note_pinned.then(|| view! {
-                                                                        <span class="rounded px-1.5 py-0.5 text-[10px] bg-primary/10 text-primary">"置顶"</span>
+                                                                        <span class="rounded px-1.5 py-0.5 text-xs bg-primary/10 text-primary">"置顶"</span>
                                                                     })}
                                                                     <span class="truncate text-sm font-semibold text-foreground">{display_title.clone()}</span>
                                                                 </div>
@@ -182,17 +182,17 @@ pub fn NotesPanel(project_id: String) -> impl IntoView {
                                                                 {(!tags.is_empty()).then(|| view! {
                                                                     <div class="mt-1 flex flex-wrap gap-1">
                                                                         {tags.into_iter().map(|tag| view! {
-                                                                            <span class="rounded px-1.5 py-0.5 text-[10px] bg-muted text-muted-foreground">{format!("#{tag}")}</span>
+                                                                            <span class="rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">{format!("#{tag}")}</span>
                                                                         }).collect_view()}
                                                                     </div>
                                                                 })}
                                                             </div>
                                                             <div class="flex shrink-0 items-center gap-1">
-                                                                <button class="rounded px-1.5 py-0.5 text-[10px] hover:bg-muted" title="编辑" on:click=start_edit>
+                                                                <button class="rounded px-1.5 py-0.5 text-xs hover:bg-muted" title="编辑" on:click=start_edit>
                                                                     "编辑"
                                                                 </button>
                                                                 <button
-                                                                    class="rounded px-1.5 py-0.5 text-[10px] text-destructive hover:bg-destructive/10 disabled:opacity-40"
+                                                                    class="rounded px-1.5 py-0.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-40"
                                                                     title="删除"
                                                                     disabled=move || busy.get()
                                                                     on:click={
@@ -249,11 +249,11 @@ pub fn NotesPanel(project_id: String) -> impl IntoView {
                                                         on:input=move |ev| edit_tags.set(event_target_value(&ev))
                                                     />
                                                     <div class="flex justify-end gap-2">
-                                                        <button class="rounded border border-border px-2 py-1 text-[11px]" on:click=move |_| editing_id.set(None)>
+                                                        <button class="rounded border border-border px-2 py-1 text-xs" on:click=move |_| editing_id.set(None)>
                                                             "取消"
                                                         </button>
                                                         <button
-                                                            class="rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground disabled:opacity-40"
+                                                            class="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-40"
                                                             disabled=move || busy.get()
                                                             on:click={
                                                                 let id = id_save.clone();

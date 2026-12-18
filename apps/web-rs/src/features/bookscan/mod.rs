@@ -208,7 +208,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                 <span class="nm-panel-hint">"晋江 · 番茄 · 七猫 · 起点"</span>
                 <div class="nm-panel-actions">
                     <button
-                        class="rounded-lg border px-2 py-0.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                        class="rounded-lg border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
                         title="强制重新抓取"
                         on:click=move |_| fetch_rankings(source_id.get_untracked(), board_key.get_untracked(), true)
                     >
@@ -218,7 +218,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="mx-2 mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                <div class="mx-2 mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
@@ -227,7 +227,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                 {move || match sources.get() {
                     None => view! { <Spinner/> }.into_any(),
                     Some(Err(err)) => view! {
-                        <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                        <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                             {format!("扫榜服务不可用：{}", err.message)}
                         </div>
                     }.into_any(),
@@ -235,7 +235,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                         let list = data.sources;
                         if list.is_empty() {
                             return view! {
-                                <p class="p-4 text-center text-[11px] text-muted-foreground">"没有可用的书源"</p>
+                                <p class="p-4 text-center text-xs text-muted-foreground">"没有可用的书源"</p>
                             }.into_any();
                         }
                         let current = source_id.get();
@@ -254,7 +254,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                         let first_board = source.boards.first().map(|board| board.key.clone()).unwrap_or_default();
                                         view! {
                                             <button
-                                                class="px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-colors"
+                                                class="px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
                                                 style=if active {
                                                     "background:hsl(var(--primary));color:hsl(var(--primary-foreground))"
                                                 } else {
@@ -276,7 +276,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                         let active = active_board == board.key;
                                         view! {
                                             <button
-                                                class="px-2 py-0.5 rounded-full text-[10px] transition-colors"
+                                                class="px-2 py-0.5 rounded-full text-xs transition-colors"
                                                 aria-pressed=active.to_string()
                                                 style=if active {
                                                     "background:hsl(var(--primary) / 0.14);color:hsl(var(--foreground));border:1px solid hsl(var(--primary) / 0.4)"
@@ -297,7 +297,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
 
                                 {move || rankings.get().map(|result| match result {
                                     Err(err) => view! {
-                                        <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                                        <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                                             {format!("榜单抓取失败：{}", err.message)}
                                         </div>
                                     }.into_any(),
@@ -307,7 +307,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                         let items = data.items;
                                         if items.is_empty() {
                                             return view! {
-                                                <p class="py-6 text-center text-[11px] text-muted-foreground">
+                                                <p class="py-6 text-center text-xs text-muted-foreground">
                                                     "这个榜单没有抓到条目（站点结构可能已变化）"
                                                 </p>
                                             }.into_any();
@@ -315,7 +315,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                         view! {
                                             <div class="flex flex-col gap-1.5">
                                                 {stale.then(|| view! {
-                                                    <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700 dark:text-amber-300">
+                                                    <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">
                                                         {warning.clone().unwrap_or_else(|| "缓存数据（站点抓取失败）".into())}
                                                     </div>
                                                 })}
@@ -331,15 +331,15 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                                     view! {
                                                         <div class="rounded-xl border px-2 py-1.5">
                                                             <div class="flex items-center gap-2">
-                                                                <span class="text-[10px] tabular-nums" style="color:hsl(var(--muted-foreground))">
+                                                                <span class="text-xs tabular-nums" style="color:hsl(var(--muted-foreground))">
                                                                     {item.rank.to_string()}
                                                                 </span>
-                                                                <span class="min-w-0 flex-1 truncate text-[12px] font-medium">{item.title.clone()}</span>
-                                                                <span class="shrink-0 text-[10px]" style="color:hsl(var(--muted-foreground))">
+                                                                <span class="min-w-0 flex-1 truncate text-xs font-medium">{item.title.clone()}</span>
+                                                                <span class="shrink-0 text-xs" style="color:hsl(var(--muted-foreground))">
                                                                     {item.author.clone()}
                                                                 </span>
                                                                 <button
-                                                                    class="shrink-0 rounded-lg px-2 py-0.5 text-[10px] disabled:opacity-50"
+                                                                    class="shrink-0 rounded-lg px-2 py-0.5 text-xs disabled:opacity-50"
                                                                     style=if collected {
                                                                         "border:1px solid hsl(var(--border));color:hsl(var(--muted-foreground))"
                                                                     } else {
@@ -351,7 +351,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                                                     {if collected { "已收藏" } else if busy { "收藏中…" } else { "收藏" }}
                                                                 </button>
                                                             </div>
-                                                            <div class="mt-0.5 flex items-center gap-2 text-[10px]" style="color:hsl(var(--muted-foreground))">
+                                                            <div class="mt-0.5 flex items-center gap-2 text-xs" style="color:hsl(var(--muted-foreground))">
                                                                 <span>{item.category.clone()}</span>
                                                                 {item.meta.clone().map(|meta| view! { <span>{meta}</span> })}
                                                                 {has_intro.then(|| {
@@ -376,7 +376,7 @@ pub fn BookScanPanel(project_id: String) -> impl IntoView {
                                                                 })}
                                                             </div>
                                                             <Show when=move || expanded.get().as_deref() == Some(novel_id.as_str())>
-                                                                <div class="mt-1 whitespace-pre-wrap text-[10.5px] leading-relaxed" style="color:hsl(var(--foreground) / 0.75)">
+                                                                <div class="mt-1 whitespace-pre-wrap text-xs leading-relaxed" style="color:hsl(var(--foreground) / 0.75)">
                                                                     {intro.clone()}
                                                                 </div>
                                                             </Show>

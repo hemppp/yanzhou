@@ -385,7 +385,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, className, style, sh
         <span
           style={{
             fontFamily: 'var(--yz-font-display)',
-            fontSize: 9.5,
+            fontSize: 12,
             letterSpacing: '0.4em',
             writingMode: 'vertical-rl',
             textOrientation: 'upright',
@@ -401,7 +401,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, className, style, sh
             background: sealColor,
             color: 'rgba(245, 245, 245, 0.95)',
             fontFamily: 'var(--yz-font-display)',
-            fontSize: 8.5,
+            fontSize: 12,
             letterSpacing: '0.1em',
             borderRadius: 'var(--r-3xs)',
             boxShadow: '0 0 0 1px rgba(28, 28, 28, 0.06)',
@@ -452,7 +452,7 @@ export const BookCover: React.FC<BookCoverProps> = ({ book, className, style, sh
           textAlign: 'center',
           color: inkColor,
           fontFamily: 'var(--yz-font-display)',
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 500,
           letterSpacing: '0.1em',
           padding: '0 var(--space-3)',

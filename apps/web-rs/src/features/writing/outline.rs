@@ -405,23 +405,23 @@ fn render_row(
             }
         >
             <div class="flex items-center gap-1.5">
-                <span class="mc-num shrink-0 rounded px-1 py-0.5 text-[10px] bg-muted text-muted-foreground">
+                <span class="mc-num shrink-0 rounded px-1 py-0.5 text-xs bg-muted text-muted-foreground">
                     {order}
                 </span>
-                <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] bg-primary/10 text-primary">
+                <span class="shrink-0 rounded px-1.5 py-0.5 text-xs bg-primary/10 text-primary">
                     {label}
                 </span>
-                <span class="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground">
+                <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                     {title}
                 </span>
             </div>
             {has_time.then(|| view! {
-                <div class="mt-1 pl-1 text-[10.5px] text-muted-foreground truncate">
+                <div class="mt-1 pl-1 text-xs text-muted-foreground truncate">
                     {format!("⏱ {story_time}")}
                 </div>
             })}
             {(!description.trim().is_empty()).then(|| view! {
-                <div class="mt-0.5 pl-1 text-[10.5px] text-muted-foreground/80 truncate">
+                <div class="mt-0.5 pl-1 text-xs text-muted-foreground/80 truncate">
                     {description}
                 </div>
             })}

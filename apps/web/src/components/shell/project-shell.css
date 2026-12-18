@@ -133,14 +133,14 @@
   align-items: center;
   justify-content: center;
   border-radius: var(--r-sm);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--vscode-activityBarBadge-foreground);
   background-color: var(--vscode-activityBarBadge-background);
 }
 
 .shell-user-name {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--vscode-sideBar-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -187,7 +187,7 @@
   background-color: var(--vscode-statusBar-background);
   color: var(--vscode-statusBar-foreground);
   border-top: 1px solid var(--vscode-statusBar-border);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .shell-statusbar-group {
@@ -208,7 +208,7 @@
   border-radius: var(--r-3xs);
   background: transparent;
   color: inherit;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -236,115 +236,6 @@ button.shell-statusbar-item:active {
 .shell-statusbar-item.is-remote {
   background-color: var(--vscode-statusBarItem-remoteBackground);
   color: var(--vscode-statusBarItem-remoteForeground);
-}
-
-/* ---------- 面板菜单（功能转轮的替代入口，ADR §0.3） ---------- */
-.panel-menu {
-  position: relative;
-  display: inline-flex;
-}
-
-.panel-menu-trigger {
-  position: relative;
-}
-
-.panel-menu-caret {
-  margin-left: -1px;
-  opacity: 0.8;
-}
-
-.panel-menu-popover {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 60;
-  min-width: 200px;
-  max-height: 60vh;
-  overflow-y: auto;
-  /* ★ 2026-10-27：四边都留 4px —— 菜单项改成圆角后需要内缩，
-     否则 hover 高亮会顶到菜单左右边缘（VS Code 直角菜单没这个问题）。 */
-  padding: var(--space-1);
-  border: 1px solid var(--vscode-widget-border);
-  /* ★ 2026-10-27「现代中性」：菜单从 VS Code 的**直角**改成 8px 圆角 + 双层投影。
-     直角菜单是 VS Code 桌面端的语言；网页端现代后台（shadcn 那一档）统一用圆角浮层。
-     圆角取本仓档位令牌（--r-sm = 8px），与按钮/卡片同源。 */
-  border-radius: var(--r-sm);
-  background-color: var(--vscode-menu-background);
-  color: var(--vscode-menu-foreground);
-  box-shadow:
-    0 1px 2px var(--vscode-widget-shadow),
-    0 8px 24px var(--vscode-widget-shadow);
-}
-
-.panel-menu-header {
-  padding: var(--space-1) var(--space-5) var(--space-2);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--vscode-descriptionForeground);
-}
-
-.panel-menu-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* 菜单项：VS Code 列表悬停 / 选中（§5.3.12） */
-.panel-menu-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-1) var(--space-5);
-  border: 0;
-  /* ★ 2026-10-27「现代中性」：菜单项加圆角（高亮块不再是整条直角），
-     与 .panel-menu-popover 的 8px 外圆角配套 —— 内缩由容器的 padding 提供。 */
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.panel-menu-item:hover {
-  background-color: var(--vscode-list-hoverBackground);
-  color: var(--vscode-list-hoverForeground);
-}
-
-.panel-menu-item.is-active {
-  background-color: var(--vscode-list-activeSelectionBackground);
-  color: var(--vscode-list-activeSelectionForeground);
-}
-
-.panel-menu-item:focus-visible {
-  outline: 1px solid var(--vscode-list-focusOutline);
-  outline-offset: -1px;
-}
-
-.panel-menu-item-icon {
-  display: inline-flex;
-  flex: 0 0 auto;
-  /* 注意：VS Code 的 `--vscode-icon-foreground` 尚未进 token 真源
-     （ui-kit/src/styles/vscode-dark-modern.css），按约定 C-2/C-3
-     不得在此补定义、也不得写兜底 —— 暂用已存在的菜单前景色。 */
-  color: var(--vscode-menu-foreground);
-}
-
-.panel-menu-item-label {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.panel-menu-item-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--r-pill);
-  background-color: var(--vscode-activityBarBadge-background);
 }
 
 /* ---------- 应用级 ErrorBoundary 兜底（无水墨字样） ---------- */
@@ -418,7 +309,7 @@ button.shell-statusbar-item:active {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .shell-breadcrumb-root {
@@ -480,7 +371,7 @@ button.shell-statusbar-item:active {
   background: transparent;
   color: var(--vscode-titleBar-activeForeground);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -540,7 +431,7 @@ button.shell-statusbar-item:active {
   border-right: 1px solid var(--vscode-panel-border);
   border-top: 2px solid transparent;
   color: var(--vscode-tab-inactiveForeground);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -625,7 +516,7 @@ button.shell-statusbar-item:active {
   min-width: 14px;
   height: 14px;
   border-radius: var(--r-pill);
-  font-size: 8.5px;
+  font-size: 12px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--vscode-descriptionForeground);
@@ -704,7 +595,7 @@ button.shell-statusbar-item:active {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--vscode-tab-inactiveForeground);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -718,7 +609,7 @@ button.shell-statusbar-item:active {
 .shell-doctab-overflow-title {
   padding: var(--space-1) var(--space-3);
   color: var(--vscode-descriptionForeground);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
 
@@ -738,7 +629,7 @@ button.shell-statusbar-item:active {
   flex: 0 0 auto;
   width: 12px;
   color: var(--vscode-focusBorder);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .shell-doctab-overflow-label {
@@ -757,7 +648,7 @@ button.shell-statusbar-item:active {
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--vscode-tab-inactiveForeground);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -775,7 +666,7 @@ button.shell-statusbar-item:active {
    故这里不写死坐标；z-index 高于停靠内核面板，暗色下用同一套 token 反色。 */
 .shell-doctab-menu {
   position: fixed;
-  z-index: 2000;
+  z-index: var(--z-modal);
   min-width: 132px;
   /* ★ 2026-10-11：菜单口径由「目录三件套」扩为**全部功能面板**（候选池可到十几项）
      ⇒ 超高时菜单自身滚动，不把浮层撑出屏幕。 */
@@ -783,7 +674,7 @@ button.shell-statusbar-item:active {
   overflow-y: auto;
   padding: var(--space-1);
   border: 1px solid var(--vscode-panel-border);
-  /* ★ 2026-10-27「现代中性」：与 .panel-menu 同口径（圆角 + 双层投影） */
+  /* ★ 2026-10-27「现代中性」：圆角 + 双层投影 */
   border-radius: var(--r-sm);
   background-color: var(--vscode-menu-background);
   color: var(--vscode-menu-foreground);
@@ -808,7 +699,7 @@ button.shell-statusbar-item:active {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
@@ -822,7 +713,7 @@ button.shell-statusbar-item:active {
 .shell-doctab-menu-item.is-open::after {
   content: '已打开';
   margin-left: var(--space-3);
-  font-size: 9.5px;
+  font-size: 12px;
   opacity: 0.55;
 }
 
@@ -836,14 +727,14 @@ button.shell-statusbar-item:active {
 /* ★ t4：把「N 条问题」的算法来源摊开（与细条同一份批注块计数） */
 .shell-bottom-blocks {
   padding: var(--space-2) var(--space-5);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
 .shell-bottom-empty {
   padding: var(--space-4) var(--space-5);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
 }
 
@@ -858,7 +749,7 @@ button.shell-statusbar-item:active {
   align-items: baseline;
   gap: var(--space-3);
   padding: var(--space-1) var(--space-5);
-  font-size: 11px;
+  font-size: 12px;
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
@@ -876,7 +767,7 @@ button.shell-statusbar-item:active {
 
 /* ---------- 状态栏新增位：保存点 / 分隔线 / 动作提示 ---------- */
 .shell-save-dot {
-  font-size: 8.5px;
+  font-size: 12px;
   line-height: 1;
   color: var(--vscode-descriptionForeground);
 }

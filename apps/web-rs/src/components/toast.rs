@@ -2,7 +2,16 @@
 //!
 //! 任意模块调用 [`push_toast`] 即可；[`ToastHost`] 挂在 App 根部订阅队列。
 //! 自动 4 秒消失，可手动关闭；错误类不自动消失（与 React 版一致）。
+//!
+//! ★ 队列不能放成 `thread_local!` 里的全局 `RwSignal`：它会在第一次读取
+//!   （ToastHost 渲染时）绑定到当时那个渲染作用域的 owner 上，该作用域释放后
+//!   整个 signal 被销毁，之后任何 `push_toast` 触发 ToastHost 重绘都会读到
+//!   已释放的 reactive value，WASM panic，整页停摆（AI 确认提案后 2ms 必现）。
+//!   因此全局只存**纯数据队列 + 监听器表**；响应式信号归 ToastHost 组件所有，
+//!   挂载时注册监听、卸载时注销（与 chat.rs 的 `REWRITE_LISTENERS` 同一套做法）。
 
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use leptos::prelude::*;
@@ -23,11 +32,26 @@ pub struct ToastItem {
 }
 
 thread_local! {
-    static TOASTS: RwSignal<Vec<ToastItem>> = RwSignal::new(Vec::new());
+    /// 全局 toast 队列（纯数据，不持有任何 reactive 节点）。
+    static TOAST_QUEUE: RefCell<Vec<ToastItem>> = const { RefCell::new(Vec::new()) };
+    /// 已挂载 ToastHost 的监听器（cleanup 时按 id 注销并释放）。
+    static TOAST_LISTENERS: RefCell<HashMap<u64, wasm_bindgen::closure::Closure<dyn FnMut()>>> =
+        RefCell::new(HashMap::new());
+    static NEXT_LISTENER: Cell<u64> = const { Cell::new(1) };
 }
 
-fn toasts() -> RwSignal<Vec<ToastItem>> {
-    TOASTS.with(|s| *s)
+fn snapshot() -> Vec<ToastItem> {
+    TOAST_QUEUE.with(|queue| queue.borrow().clone())
+}
+
+/// 通知所有已挂载的 ToastHost 刷新（没有宿主时只入队，下次挂载时可见）。
+fn notify_hosts() {
+    TOAST_LISTENERS.with(|listeners| {
+        for handler in listeners.borrow().values() {
+            let f: &js_sys::Function = handler.as_ref().unchecked_ref();
+            let _ = f.call0(&wasm_bindgen::JsValue::NULL);
+        }
+    });
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -35,14 +59,16 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub fn push_toast(kind: ToastKind, message: impl Into<String>) {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let item = ToastItem { id, kind, message: message.into() };
-    toasts().update(|list| list.push(item.clone()));
+    TOAST_QUEUE.with(|queue| queue.borrow_mut().push(item.clone()));
+    notify_hosts();
     if kind != ToastKind::Error {
         schedule_dismiss(id, 4000);
     }
 }
 
 pub fn dismiss_toast(id: u64) {
-    toasts().update(|list| list.retain(|t| t.id != id));
+    TOAST_QUEUE.with(|queue| queue.borrow_mut().retain(|t| t.id != id));
+    notify_hosts();
 }
 
 fn schedule_dismiss(id: u64, ms: i32) {
@@ -57,10 +83,31 @@ fn schedule_dismiss(id: u64, ms: i32) {
 
 #[component]
 pub fn ToastHost() -> impl IntoView {
+    // 响应式信号归本组件所有：随 ToastHost 存活与释放。
+    let toasts = RwSignal::new(snapshot());
+    let listener_id = TOAST_LISTENERS.with(|listeners| {
+        let id = NEXT_LISTENER.with(|cell| {
+            let id = cell.get();
+            cell.set(id.wrapping_add(1));
+            id
+        });
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+            // 宿主卸载瞬间仍有事件在途时 try_set 静默返回，不 panic。
+            let _ = toasts.try_set(snapshot());
+        });
+        listeners.borrow_mut().insert(id, handler);
+        id
+    });
+    on_cleanup(move || {
+        TOAST_LISTENERS.with(|listeners| {
+            listeners.borrow_mut().remove(&listener_id);
+        });
+    });
+
     view! {
-        <div class="pointer-events-none fixed bottom-4 right-4 z-[9999] flex w-80 flex-col gap-2">
+        <div class="nm-toast-host pointer-events-none fixed bottom-4 right-4 flex w-80 flex-col gap-2">
             {move || {
-                toasts()
+                toasts
                     .get()
                     .into_iter()
                     .map(|t| {

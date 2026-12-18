@@ -430,7 +430,9 @@ describe('活动栏按钮 = 面板开/关开关（2026-10-07 用户口径）', (
 
     expect(ref.current!.listPanels()).toContain('chapters');
     expect(activityItem(container, '章节').getAttribute('aria-pressed')).toBe('true');
-    expect(activityItem(container, '章节').getAttribute('title')).toBe('章节（点击收起）');
+    expect(activityItem(container, '章节').getAttribute('aria-label')).toBe('章节');
+    // 不再叠加原生 title（提示由飞出标签承担）
+    expect(activityItem(container, '章节').getAttribute('title')).toBeNull();
 
     fireEvent.click(activityItem(container, '章节'));
     await settle();
@@ -445,7 +447,7 @@ describe('活动栏按钮 = 面板开/关开关（2026-10-07 用户口径）', (
     expect(last).not.toContain('chapters');
     // ③ 按钮回到「点击打开」
     expect(activityItem(container, '章节').getAttribute('aria-pressed')).toBe('false');
-    expect(activityItem(container, '章节').getAttribute('title')).toBe('章节（点击打开）');
+    expect(activityItem(container, '章节').getAttribute('title')).toBeNull();
   });
 
   it('再点一次同一个按钮 ⇒ 重新打开（开关可来回拨）', async () => {

@@ -82,8 +82,8 @@ pub fn SkillsPanel() -> impl IntoView {
                         Tab::Writer => view! {
                             <div class="flex flex-col gap-2 p-1">
                                 <div class="flex items-baseline gap-2">
-                                    <span class="text-[12px] font-semibold">"写作 Skills"</span>
-                                    <span class="text-[11px] text-muted-foreground">
+                                    <span class="text-xs font-semibold">"写作 Skills"</span>
+                                    <span class="text-xs text-muted-foreground">
                                         "写作官 · 按本章结论落笔成文"
                                     </span>
                                 </div>
@@ -216,12 +216,12 @@ fn LibraryTab() -> impl IntoView {
                 <button
                     type="button"
                     on:click=move |_| install_open.update(|open| *open = !*open)
-                    class="flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] hover:bg-muted/60"
+                    class="flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs hover:bg-muted/60"
                 >
                     {move || if install_open.get() { "✕ 收起安装表单" } else { "＋ 安装技能" }}
                 </button>
                 <label
-                    class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] cursor-pointer hover:bg-muted/60"
+                    class="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-xl border text-xs cursor-pointer hover:bg-muted/60"
                     title="上传技能包（.json）或 Markdown（# 技能名 开头）"
                 >
                     {move || if uploading.get() { "上传中…" } else { "↑ 上传" }}
@@ -267,7 +267,7 @@ fn LibraryTab() -> impl IntoView {
                                     .join("、");
                                 view! {
                                     <div
-                                        class="flex items-start gap-1.5 rounded-xl px-2 py-1.5 text-[11px] border"
+                                        class="flex items-start gap-1.5 rounded-xl px-2 py-1.5 text-xs border"
                                         style="border-color:hsl(var(--destructive) / 0.4)"
                                         role="alert"
                                     >
@@ -316,13 +316,13 @@ fn LibrarySection(
     view! {
         <div class="flex flex-col gap-1">
             <div class="flex items-baseline gap-2 px-1">
-                <span class="text-[11px] font-semibold">{label}</span>
-                <span class="text-[11px] text-muted-foreground">{count}</span>
-                <span class="text-[11px] text-muted-foreground truncate">{note}</span>
+                <span class="text-xs font-semibold">{label}</span>
+                <span class="text-xs text-muted-foreground">{count}</span>
+                <span class="text-xs text-muted-foreground truncate">{note}</span>
             </div>
             {if items.is_empty() {
                 view! {
-                    <div class="px-2 py-2 text-[11px] text-muted-foreground">"（这一类还没有技能）"</div>
+                    <div class="px-2 py-2 text-xs text-muted-foreground">"（这一类还没有技能）"</div>
                 }
                 .into_any()
             } else {
@@ -349,7 +349,7 @@ fn LibrarySection(
                                 data-skill=id.clone()
                             >
                                 <span
-                                    class="shrink-0 text-[13px]"
+                                    class="shrink-0 text-sm"
                                     style=format!("color:{color}")
                                     aria-hidden="true"
                                 >
@@ -357,11 +357,11 @@ fn LibrarySection(
                                 </span>
                                 <div class="min-w-0 flex-1">
                                     <div class="flex items-center gap-1.5">
-                                        <span class="text-[12px] font-medium truncate">{name.clone()}</span>
+                                        <span class="text-xs font-medium truncate">{name.clone()}</span>
                                         {if is_public {
                                             view! {
                                                 <span
-                                                    class="shrink-0 text-[10px] px-1 rounded bg-muted text-muted-foreground"
+                                                    class="shrink-0 text-xs px-1 rounded bg-muted text-muted-foreground"
                                                     title="内置 / 插件带，所有用户可见"
                                                 >
                                                     "公共"
@@ -371,7 +371,7 @@ fn LibrarySection(
                                         } else {
                                             view! {
                                                 <span
-                                                    class="shrink-0 text-[10px] px-1 rounded"
+                                                    class="shrink-0 text-xs px-1 rounded"
                                                     style="background:hsl(var(--mountain-cyan) / 0.12);color:hsl(var(--mountain-cyan))"
                                                     title="你自己上传的，只有你能看到"
                                                 >
@@ -381,7 +381,7 @@ fn LibrarySection(
                                             .into_any()
                                         }}
                                     </div>
-                                    <div class="text-[11px] text-muted-foreground truncate">
+                                    <div class="text-xs text-muted-foreground truncate">
                                         {if description.is_empty() {
                                             owner.clone()
                                         } else {
@@ -500,13 +500,13 @@ fn InstallForm(
         });
     };
 
-    let input_class = "px-2 py-1 rounded-md border bg-background text-[11px] w-full";
+    let input_class = "px-2 py-1 rounded-md border bg-background text-xs w-full";
     let category_button = move |key: &'static str, label: &'static str| {
         view! {
             <button
                 type="button"
                 on:click=move |_| category.set(key.to_string())
-                class="flex-1 px-2 py-1 rounded-lg text-[11px] border"
+                class="flex-1 px-2 py-1 rounded-lg text-xs border"
                 style=move || {
                     if category.get() == key {
                         "background:hsl(var(--primary) / 0.12);border-color:hsl(var(--primary) / 0.5);font-weight:600"
@@ -528,10 +528,10 @@ fn InstallForm(
             </div>
 
             <Show when=move || category.get() == "agent">
-                <label class="flex items-center gap-1.5 text-[11px]">
+                <label class="flex items-center gap-1.5 text-xs">
                     <span class="text-muted-foreground shrink-0">"归属智能体"</span>
                     <select
-                        class="flex-1 min-w-0 px-1.5 py-1 rounded-md border bg-background text-[11px]"
+                        class="flex-1 min-w-0 px-1.5 py-1 rounded-md border bg-background text-xs"
                         prop:value=move || owner_agent.get()
                         on:change=move |ev| owner_agent.set(event_target_value(&ev))
                     >
@@ -576,7 +576,7 @@ fn InstallForm(
                 on:input=move |ev| description.set(event_target_value(&ev))
             />
             <textarea
-                class="px-2 py-1 rounded-md border bg-background text-[11px] resize-y"
+                class="px-2 py-1 rounded-md border bg-background text-xs resize-y"
                 rows="3"
                 placeholder="技能正文：叠加到 system prompt 的专家指导"
                 prop:value=move || system_prompt.get()
@@ -584,14 +584,14 @@ fn InstallForm(
             ></textarea>
 
             {move || error.get().map(|message| view! {
-                <div class="text-[11px] text-destructive" role="alert">{message}</div>
+                <div class="text-xs text-destructive" role="alert">{message}</div>
             })}
 
             <button
                 type="button"
                 disabled=move || busy.get()
                 on:click=submit
-                class="nm-btn-mist-primary px-2 py-1.5 rounded-lg text-[11px] disabled:opacity-50"
+                class="nm-btn-mist-primary px-2 py-1.5 rounded-lg text-xs disabled:opacity-50"
             >
                 {move || if busy.get() { "安装中…" } else { "安装到技能库" }}
             </button>
@@ -657,14 +657,14 @@ fn MarketTab() -> impl IntoView {
         <div class="flex flex-col gap-2">
             <div class="flex items-center gap-2">
                 <input
-                    class="flex-1 rounded-lg border border-input bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-ring"
+                    class="flex-1 rounded-lg border border-input bg-background px-2 py-1 text-xs outline-none focus:ring-1 focus:ring-ring"
                     placeholder="搜索技能名或描述…"
                     prop:value=move || filter.get()
                     on:input=move |ev| set_filter.set(event_target_value(&ev))
                 />
                 <button
                     type="button"
-                    class="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted/60"
+                    class="rounded-lg border px-2 py-1 text-xs hover:bg-muted/60"
                     on:click=move |_| refresh.update(|count| *count += 1)
                 >
                     "刷新"
@@ -672,7 +672,7 @@ fn MarketTab() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
@@ -726,13 +726,13 @@ fn MarketTab() -> impl IntoView {
                                 view! {
                                     <div class="rounded-xl border px-2 py-1.5">
                                         <div class="flex items-center gap-2">
-                                            <span class="text-[12px] font-medium truncate">{name}</span>
-                                            <span class="text-[10px] text-muted-foreground shrink-0">
+                                            <span class="text-xs font-medium truncate">{name}</span>
+                                            <span class="text-xs text-muted-foreground shrink-0">
                                                 {if version.is_empty() { String::new() } else { format!("v{version}") }}
                                             </span>
                                             <button
                                                 type="button"
-                                                class="ml-auto shrink-0 rounded-lg px-2 py-0.5 text-[10px] disabled:opacity-50"
+                                                class="ml-auto shrink-0 rounded-lg px-2 py-0.5 text-xs disabled:opacity-50"
                                                 style=if installed {
                                                     "border:1px solid hsl(var(--border));color:hsl(var(--muted-foreground))"
                                                 } else {
@@ -747,8 +747,8 @@ fn MarketTab() -> impl IntoView {
                                                 {if installed { "已安装" } else if busy() { "安装中…" } else { "安装" }}
                                             </button>
                                         </div>
-                                        <div class="mt-0.5 text-[11px] text-muted-foreground">{description}</div>
-                                        <div class="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                                        <div class="mt-0.5 text-xs text-muted-foreground">{description}</div>
+                                        <div class="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                                             {(!tags.is_empty()).then(|| tags.iter().map(|tag| view! {
                                                 <span class="rounded bg-muted px-1 py-0.5">{tag.clone()}</span>
                                             }).collect_view())}
@@ -798,21 +798,21 @@ fn AgentsTab() -> impl IntoView {
                             <button
                                 type="button"
                                 on:click=move |_| selected.set(None)
-                                class="shrink-0 flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                                class="shrink-0 flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
                             >
                                 "‹ 全部智能体"
                             </button>
                             <div class="flex-1"></div>
                             {name.as_ref().map(|target| view! {
-                                <span class="text-[11px] text-muted-foreground">{target.group.clone()}</span>
+                                <span class="text-xs text-muted-foreground">{target.group.clone()}</span>
                             })}
                         </div>
                         {name.map(|target| view! {
                             <div class="flex items-center gap-2">
                                 <AgentAvatar short=target.short.clone() color=target.color_or_default().to_string() size=26/>
                                 <div class="min-w-0">
-                                    <div class="text-[12px] font-semibold truncate">{target.name.clone()}</div>
-                                    <div class="text-[11px] text-muted-foreground truncate">
+                                    <div class="text-xs font-semibold truncate">{target.name.clone()}</div>
+                                    <div class="text-xs text-muted-foreground truncate">
                                         {target.description.clone()}
                                     </div>
                                 </div>
@@ -864,7 +864,7 @@ fn AgentsTab() -> impl IntoView {
                                         .collect();
                                     view! {
                                         <div class="flex flex-col gap-1">
-                                            <div class="px-1 text-[11px] text-muted-foreground">{group}</div>
+                                            <div class="px-1 text-xs text-muted-foreground">{group}</div>
                                             {items.into_iter().map(|target| {
                                                 let id = target.id.clone();
                                                 let pick = move |_| {
@@ -888,14 +888,14 @@ fn AgentsTab() -> impl IntoView {
                                                             color=target.color_or_default().to_string()
                                                         />
                                                         <div class="min-w-0 flex-1">
-                                                            <div class="text-[12px] font-medium truncate">
+                                                            <div class="text-xs font-medium truncate">
                                                                 {target.name.clone()}
                                                             </div>
-                                                            <div class="text-[11px] text-muted-foreground truncate">
+                                                            <div class="text-xs text-muted-foreground truncate">
                                                                 {target.description.clone()}
                                                             </div>
                                                         </div>
-                                                        <span class="shrink-0 text-[11px]" style=count_style>
+                                                        <span class="shrink-0 text-xs" style=count_style>
                                                             {format!("{}/{}", target.enabled, target.total)}
                                                         </span>
                                                         <span class="shrink-0 text-muted-foreground" aria-hidden="true">
@@ -1079,7 +1079,7 @@ fn AgentSkillList(
             view! {
                 <div class="flex flex-col gap-2">
                     <div class="flex items-center gap-2 px-1">
-                        <span class="text-[11px] text-muted-foreground">
+                        <span class="text-xs text-muted-foreground">
                             "已开启 "
                             <span class="text-foreground font-semibold">{enabled}</span>
                             " / "
@@ -1090,7 +1090,7 @@ fn AgentSkillList(
                             type="button"
                             disabled=move || bulk_busy.get() || skill_count == 0
                             on:click=move |_| on_all.run(true)
-                            class="text-[11px] px-1.5 py-0.5 rounded-md border hover:bg-muted/60 disabled:opacity-40"
+                            class="text-xs px-1.5 py-0.5 rounded-md border hover:bg-muted/60 disabled:opacity-40"
                         >
                             "全部开启"
                         </button>
@@ -1098,7 +1098,7 @@ fn AgentSkillList(
                             type="button"
                             disabled=move || bulk_busy.get() || skill_count == 0
                             on:click=move |_| on_all.run(false)
-                            class="text-[11px] px-1.5 py-0.5 rounded-md border hover:bg-muted/60 disabled:opacity-40"
+                            class="text-xs px-1.5 py-0.5 rounded-md border hover:bg-muted/60 disabled:opacity-40"
                         >
                             "全部关闭"
                         </button>
@@ -1106,7 +1106,7 @@ fn AgentSkillList(
 
                     {if skills.is_empty() {
                         view! {
-                            <div class="flex flex-col items-center gap-1.5 py-6 text-[11px] text-muted-foreground" role="status">
+                            <div class="flex flex-col items-center gap-1.5 py-6 text-xs text-muted-foreground" role="status">
                                 <span aria-hidden="true">"🗂"</span>
                                 <div>{format!("{target_name}名下还没有技能")}</div>
                                 <div class="opacity-80">
@@ -1155,20 +1155,20 @@ fn render_skill_row(
             data-enabled=if enabled { "true" } else { "false" }
             style=border
         >
-            <span class="shrink-0 text-[13px]" style=format!("color:{color}") aria-hidden="true">
+            <span class="shrink-0 text-sm" style=format!("color:{color}") aria-hidden="true">
                 "✦"
             </span>
             <div class="min-w-0 flex-1">
-                <div class="text-[12px] font-medium truncate flex items-center gap-1.5">
+                <div class="text-xs font-medium truncate flex items-center gap-1.5">
                     <span class="truncate">{name.clone()}</span>
                     {installed.then(|| view! {
-                        <span class="shrink-0 text-[10px] px-1 rounded bg-muted text-muted-foreground">
+                        <span class="shrink-0 text-xs px-1 rounded bg-muted text-muted-foreground">
                             "已装"
                         </span>
                     })}
                 </div>
                 {(!description.is_empty()).then(|| view! {
-                    <div class="text-[11px] text-muted-foreground leading-tight truncate">
+                    <div class="text-xs text-muted-foreground leading-tight truncate">
                         {description.clone()}
                     </div>
                 })}

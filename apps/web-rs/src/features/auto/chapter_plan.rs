@@ -64,7 +64,7 @@ pub fn ChapterPlanPanel(project_id: String) -> impl IntoView {
                             // 解析不出结构：原样展示，绝不丢内容。
                             view! {
                                 <div class="mx-auto max-w-3xl">
-                                    <div class="mb-2 text-[11px] text-muted-foreground">
+                                    <div class="mb-2 text-xs text-muted-foreground">
                                         "未能解析出逐章卡片，以下为契约原文："
                                     </div>
                                     <pre class="whitespace-pre-wrap break-words rounded-lg bg-muted/40 px-4 py-3 text-xs leading-relaxed text-foreground/90">
@@ -104,7 +104,7 @@ fn render_card(card: BeatCardView) -> AnyView {
                     view! {}.into_any()
                 } else {
                     view! {
-                        <span class="min-w-0 truncate text-[11px] text-muted-foreground" title=card.purpose.clone()>
+                        <span class="min-w-0 truncate text-xs text-muted-foreground" title=card.purpose.clone()>
                             {card.purpose.clone()}
                         </span>
                     }.into_any()
@@ -152,7 +152,7 @@ fn render_card(card: BeatCardView) -> AnyView {
                             .into_iter()
                             .map(|line| {
                                 view! {
-                                    <div class="whitespace-pre-wrap break-words text-[11px] text-muted-foreground">
+                                    <div class="whitespace-pre-wrap break-words text-xs text-muted-foreground">
                                         {line}
                                     </div>
                                 }

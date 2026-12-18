@@ -458,7 +458,7 @@ pub fn PageView(enabled: RwSignal<bool>, children: Children) -> impl IntoView {
             </div>
 
             <Show when=move || enabled.get()>
-                <div class="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card/95 px-2 py-1 text-[11px] shadow-lg">
+                <div class="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card/95 px-2 py-1 text-xs shadow-lg">
                     <button
                         type="button"
                         class="flex h-5 w-5 items-center justify-center rounded-full text-xs hover:bg-muted disabled:opacity-30"

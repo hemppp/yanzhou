@@ -282,7 +282,7 @@ fn local_heuristic(text: &str, source_hint: String) -> StyleProfile {
 // ============================================================
 
 const INPUT_CLASS: &str =
-    "w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-[12px] outline-none focus:ring-1 focus:ring-ring";
+    "w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring";
 
 #[component]
 pub fn StyleTab() -> impl IntoView {
@@ -349,7 +349,7 @@ pub fn StyleTab() -> impl IntoView {
             ></textarea>
             <div class="flex items-center gap-2">
                 <button
-                    class="rounded-lg bg-primary px-3 py-1.5 text-[12px] text-primary-foreground disabled:opacity-50"
+                    class="rounded-lg bg-primary px-3 py-1.5 text-xs text-primary-foreground disabled:opacity-50"
                     disabled=move || busy.get()
                     on:click=analyze
                 >
@@ -357,7 +357,7 @@ pub fn StyleTab() -> impl IntoView {
                 </button>
                 <Show when=move || profile.get().is_some()>
                     <button
-                        class="rounded-lg border px-2 py-1 text-[11px] hover:bg-muted/60"
+                        class="rounded-lg border px-2 py-1 text-xs hover:bg-muted/60"
                         on:click=move |_| {
                             if let Some(storage) =
                                 web_sys::window().and_then(|w| w.local_storage().ok().flatten())
@@ -373,7 +373,7 @@ pub fn StyleTab() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
@@ -381,23 +381,23 @@ pub fn StyleTab() -> impl IntoView {
             {move || profile.get().map(|value| view! {
                 <div class="rounded-xl border px-2.5 py-2">
                     <div class="flex items-center gap-2">
-                        <span class="text-[11px] font-semibold">"风格档案"</span>
+                        <span class="text-xs font-semibold">"风格档案"</span>
                         <Show when=move || value.local_fallback>
-                            <span class="rounded px-1 py-0.5 text-[9.5px]" style="background:hsl(var(--muted));color:hsl(var(--muted-foreground))">
+                            <span class="rounded px-1 py-0.5 text-xs" style="background:hsl(var(--muted));color:hsl(var(--muted-foreground))">
                                 "本地估算"
                             </span>
                         </Show>
-                        <span class="ml-auto text-[10px]" style="color:hsl(var(--muted-foreground))">
+                        <span class="ml-auto text-xs" style="color:hsl(var(--muted-foreground))">
                             {if value.source_hint.is_empty() { String::new() } else { format!("来源：{}…", value.source_hint) }}
                         </span>
                     </div>
-                    <div class="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+                    <div class="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                         <span>"句长：" {value.sentence_label()}</span>
                         <span>"人称：" {value.perspective_label()}</span>
                         <span>"对话：" {value.dialogue_label()}</span>
                         <span>"段落：" {value.paragraph_label()}</span>
                     </div>
-                    <div class="mt-1 text-[10px]" style="color:hsl(var(--muted-foreground))">
+                    <div class="mt-1 text-xs" style="color:hsl(var(--muted-foreground))">
                         {format!("平均句长 {:.1} 字", value.avg_sentence_chars)}
                     </div>
                 </div>

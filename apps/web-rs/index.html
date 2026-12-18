@@ -1,9 +1,20 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="vscode-dark-modern" style="color-scheme: light">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      /* 首屏启动占位：在 WASM 就绪前用与默认主题（绢本亮档）一致的字号与底色，
+         避免白屏 + 系统灰字闪一下。 */
+      html, body { margin: 0; }
+      .nm-boot-screen {
+        display: flex; min-height: 100vh; align-items: center; justify-content: center;
+        font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+        font-size: 14px; color: #79867d; background: #f2f4f1;
+      }
+      html.dark .nm-boot-screen { background: #121613; color: #9aa69e; }
+    </style>
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; connect-src 'self' http://localhost:* http://127.0.0.1:* https: ws: wss:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'"
@@ -40,9 +51,7 @@
   </head>
   <body class="text-foreground" style="background: transparent;">
     <div id="root">
-      <div style="display:flex;min-height:100vh;align-items:center;justify-content:center;font-family:system-ui,sans-serif;color:#888">
-        正在加载砚舟…
-      </div>
+      <div class="nm-boot-screen">正在加载砚舟…</div>
     </div>
     <!-- 编辑器/停靠引擎（TipTap vanilla 等），IIFE 同步挂到 window.__nmEngine -->
     <link rel="stylesheet" href="/assets/nm-engine.css" />

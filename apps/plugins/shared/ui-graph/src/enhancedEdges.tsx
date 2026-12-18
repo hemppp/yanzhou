@@ -65,7 +65,7 @@ function EdgeLabelPill({
           background: 'hsl(var(--card))',
           border: `1px solid ${colorWithAlpha(color, 0.38)}`,
           boxShadow: '0 1px 4px rgba(0, 0, 0, 0.12)',
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 600,
           lineHeight: 1.5,
           color: 'hsl(var(--foreground))',

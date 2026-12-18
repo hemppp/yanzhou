@@ -148,7 +148,7 @@ export const ProjectIndexPage: React.FC = () => {
           <h2
             style={{
               fontFamily: 'var(--yz-font-display)',
-              fontSize: 16.5,
+              fontSize: 16,
               fontWeight: 600,
               color: 'hsl(var(--ink))',
               margin: '0 0 var(--space-2)',
@@ -191,7 +191,7 @@ export const ProjectIndexPage: React.FC = () => {
             <div className="w-full" style={{ marginTop: 'var(--space-8)' }}>
               <div className="flex items-center gap-2" style={{ color: 'hsl(var(--ink-pale))', marginBottom: 'var(--space-4)' }}>
                 <span style={{ flex: 1, height: 1, background: 'hsl(var(--border) / 0.6)' }} />
-                <span style={{ fontFamily: 'var(--yz-font-display)', fontSize: 10, letterSpacing: '0.1em' }}>
+                <span style={{ fontFamily: 'var(--yz-font-display)', fontSize: 12, letterSpacing: '0.1em' }}>
                   书架里的书
                 </span>
                 <span style={{ flex: 1, height: 1, background: 'hsl(var(--border) / 0.6)' }} />

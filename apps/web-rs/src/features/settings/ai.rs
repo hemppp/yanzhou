@@ -64,6 +64,62 @@ pub async fn fetch_config() -> Result<AiConfigDto, ApiError> {
     get_ai_config().await
 }
 
+/// 模型列表项（`GET /api/ai/models` → `{ ok, models: [{ id, name }] }`）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct AiModelItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+impl AiModelItem {
+    /// 下拉里展示的文字：展示名与 id 不同时并排显示，便于对照。
+    fn label(&self) -> String {
+        let name = self.name.trim();
+        if name.is_empty() || name == self.id {
+            self.id.clone()
+        } else {
+            format!("{name}（{}）", self.id)
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelsResponse {
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    models: Vec<AiModelItem>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// 拉取可用模型列表（基于**已保存**配置；响应体没有 `{data}` 包装，故不走 api_get）。
+async fn fetch_models() -> Result<Vec<AiModelItem>, String> {
+    let response = gloo_net::http::Request::get("/api/ai/models")
+        .header("Accept", "application/json")
+        .send()
+        .await
+        .map_err(|error| format!("拉取失败：{error}"))?;
+    if !response.ok() {
+        return Err(format!("拉取失败（HTTP {}）", response.status()));
+    }
+    let body: ModelsResponse = response
+        .json()
+        .await
+        .map_err(|error| format!("拉取失败：响应解析失败（{error}）"))?;
+    if body.ok {
+        Ok(body.models)
+    } else {
+        Err(body.error.unwrap_or_else(|| "拉取失败".to_string()))
+    }
+}
+
+fn provider_needs_key(provider: &str) -> bool {
+    !matches!(provider, "ollama" | "magpie")
+}
+
 async fn get_ai_config() -> Result<AiConfigDto, ApiError> {
     api_get("/ai/config").await
 }
@@ -100,6 +156,12 @@ const PROVIDERS: &[ProviderPreset] = &[
         label: "Ollama（本地）",
         placeholder: "http://localhost:11434/v1",
         hint: "本地模型，通常不需要 API Key",
+    },
+    ProviderPreset {
+        key: "magpie",
+        label: "Magpie（本地网关）",
+        placeholder: "http://127.0.0.1:3425/v1",
+        hint: "本机 Magpie 模型网关（默认 127.0.0.1:3425/v1），无需 API Key；保存后点「拉取列表」从 Magpie 已接入的模型里挑一个",
     },
     ProviderPreset {
         key: "custom",
@@ -444,7 +506,10 @@ fn AiFormPanel(
     testing: RwSignal<bool>,
     notice: RwSignal<Option<Notice>>,
 ) -> impl IntoView {
-    let busy = move || saving.get() || testing.get();
+    let models = RwSignal::new(Vec::<AiModelItem>::new());
+    let model_list_error = RwSignal::new(None::<String>);
+    let fetching_models = RwSignal::new(false);
+    let busy = move || saving.get() || testing.get() || fetching_models.get();
 
     let handle_save = move |_| {
         notice.set(None);
@@ -530,10 +595,72 @@ fn AiFormPanel(
         });
     };
 
+    let handle_fetch_models = move |_| {
+        notice.set(None);
+        model_list_error.set(None);
+        let dirty = is_dirty(&form, baseline.get().as_ref());
+        let patch = if dirty {
+            match collect_patch(&form, baseline.get().as_ref()) {
+                Ok(patch) => Some(patch),
+                Err(errors) => {
+                    notice.set(Some(Notice::err(errors.join("；"))));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        fetching_models.set(true);
+        spawn_local(async move {
+            if let Some(patch) = patch {
+                match save_ai_config(&patch).await {
+                    Ok(cfg) => {
+                        baseline.set(Some(cfg.clone()));
+                        form.apply(&cfg);
+                    }
+                    Err(err) => {
+                        notice.set(Some(Notice::err(format!(
+                            "保存失败：{}",
+                            describe_ai_error(&err)
+                        ))));
+                        fetching_models.set(false);
+                        return;
+                    }
+                }
+            }
+            match fetch_models().await {
+                Ok(list) => {
+                    if list.is_empty() {
+                        models.set(Vec::new());
+                        model_list_error
+                            .set(Some("服务端返回了空模型列表，请手动填写模型名".to_string()));
+                    } else {
+                        // 当前模型为空、或不在拉到的列表里（如刚切到 Magpie 还留着
+                        // 上一个服务商的默认模型名）时，自动选第一个。
+                        let first_id = list[0].id.clone();
+                        let current = form.model.get_untracked();
+                        let current = current.trim();
+                        let should_auto_pick = current.is_empty()
+                            || !list.iter().any(|item| item.id == current);
+                        models.set(list);
+                        if should_auto_pick && !first_id.is_empty() {
+                            form.model.set(first_id);
+                        }
+                    }
+                }
+                Err(error) => {
+                    models.set(Vec::new());
+                    model_list_error.set(Some(error));
+                }
+            }
+            fetching_models.set(false);
+        });
+    };
+
     view! {
         <section class="nm-card p-6">
             <h2 class="nm-section-title flex items-center gap-2">"🤖 模型提供商"</h2>
-            <p class="text-[11px] leading-relaxed" style=format!("color: {MUTED}")>
+            <p class="text-xs leading-relaxed" style=format!("color: {MUTED}")>
                 "配置保存在本机数据库。API Key 只存服务端、从不回传明文 —— 界面上的 ***xxxx 是后 4 位脱敏提示。"
             </p>
 
@@ -545,12 +672,12 @@ fn AiFormPanel(
                     .map(|cfg| !cfg.api_key_configured)
                     .unwrap_or(false)
                     && !form.clear_api_key.get()
-                    && form.provider.get() != "ollama";
+                    && provider_needs_key(&form.provider.get());
                 (source_note.is_some() || key_missing)
                     .then(|| {
                         view! {
                             <div
-                                class="mt-4 rounded-lg px-3 py-2 text-[11px] leading-relaxed"
+                                class="mt-4 rounded-lg px-3 py-2 text-xs leading-relaxed"
                                 style="background: rgb(var(--glass-tint) / 0.35); border: 0.5px solid hsl(var(--border) / 0.7); color: hsl(var(--muted-foreground))"
                             >
                                 {source_note.map(|note| {
@@ -561,7 +688,7 @@ fn AiFormPanel(
                                         view! {
                                             <div class="mt-1 flex items-start gap-1.5">
                                                 <span>"⚠"</span>
-                                                <span>"未配置 API Key —— 除本地 Ollama 外，AI 调用会以 401 失败。"</span>
+                                                <span>"未配置 API Key —— 除本地 Ollama / Magpie 外，AI 调用会以 401 失败。"</span>
                                             </div>
                                         }
                                     })}
@@ -580,7 +707,7 @@ fn AiFormPanel(
                             view! {
                                 <button
                                     type="button"
-                                    class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[12px] transition-colors"
+                                    class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs transition-colors"
                                     style=move || {
                                         if form.provider.get() == preset.key {
                                             "background: rgb(var(--glass-tint) / 0.6); border: 1px solid hsl(var(--ring) / 0.7); color: hsl(var(--ink)); cursor: pointer;"
@@ -588,7 +715,21 @@ fn AiFormPanel(
                                             "background: transparent; border: 0.5px solid hsl(var(--border) / 0.7); color: hsl(var(--ink)); cursor: pointer;"
                                         }
                                     }
-                                    on:click=move |_| form.provider.set(preset.key.to_string())
+                                    on:click=move |_| {
+                                        form.provider.set(preset.key.to_string());
+                                        // 切到 Magpie 且地址为空（或还是别的预设的默认地址）时，
+                                        // 自动填入本机网关地址，省得手敲 127.0.0.1:3425/v1。
+                                        if preset.key == "magpie" {
+                                            let current = form.base_url.get_untracked();
+                                            let trimmed = current.trim();
+                                            let is_other_default = PROVIDERS
+                                                .iter()
+                                                .any(|other| other.key != "magpie" && other.placeholder == trimmed);
+                                            if trimmed.is_empty() || is_other_default {
+                                                form.base_url.set(preset.placeholder.to_string());
+                                            }
+                                        }
+                                    }
                                 >
                                     {move || (form.provider.get() == preset.key).then_some("✓ ")}
                                     {preset.label}
@@ -597,7 +738,7 @@ fn AiFormPanel(
                         })
                         .collect_view()}
                 </div>
-                <span class="mt-1.5 block text-[10px]" style=format!("color: {MUTED}")>
+                <span class="mt-1.5 block text-xs" style=format!("color: {MUTED}")>
                     {move || preset_for(&form.provider.get()).hint}
                 </span>
             </div>
@@ -613,7 +754,7 @@ fn AiFormPanel(
                     spellcheck="false"
                     autocomplete="off"
                 />
-                <span class="mt-1 block text-[10px]" style=format!("color: {MUTED}")>
+                <span class="mt-1 block text-xs" style=format!("color: {MUTED}")>
                     "留空则回落到服务端默认地址；被服务端 SSRF 校验拦截的地址会直接拒绝保存"
                 </span>
             </div>
@@ -678,7 +819,7 @@ fn AiFormPanel(
                             })
                     }}
                 </div>
-                <span class="mt-1 block text-[10px]" style=format!("color: {MUTED}")>
+                <span class="mt-1 block text-xs" style=format!("color: {MUTED}")>
                     {move || {
                         let configured = baseline
                             .get()
@@ -690,8 +831,10 @@ fn AiFormPanel(
                             "已勾选清除：保存后会删除服务端已存密钥".to_string()
                         } else if configured.0 {
                             format!("已配置 {}；留空表示不改动", configured.1)
+                        } else if !provider_needs_key(&form.provider.get()) {
+                            "本地 Ollama / Magpie 通常不需要 API Key".to_string()
                         } else {
-                            "Ollama 通常不需要；其它提供商必填".to_string()
+                            "Ollama / Magpie 通常不需要；其它提供商必填".to_string()
                         }
                     }}
                 </span>
@@ -699,17 +842,87 @@ fn AiFormPanel(
 
             <div class="mt-4">
                 <span class="nm-label">"模型"</span>
-                <input
-                    type="text"
-                    class=INPUT_CLASS
-                    prop:value=move || form.model.get()
-                    on:input=move |ev| form.model.set(event_target_value(&ev))
-                    placeholder="gpt-4o-mini"
-                    spellcheck="false"
-                    autocomplete="off"
-                />
-                <span class="mt-1 block text-[10px]" style=format!("color: {MUTED}")>
-                    "拉取列表失败时可直接手填（列表接口将在后续批次接入）"
+                <div class="flex items-center gap-2">
+                    <input
+                        type="text"
+                        class=INPUT_CLASS
+                        prop:value=move || form.model.get()
+                        on:input=move |ev| form.model.set(event_target_value(&ev))
+                        placeholder=move || {
+                            if form.provider.get() == "magpie" {
+                                "点右侧「拉取列表」挑一个 Magpie 模型"
+                            } else {
+                                "gpt-4o-mini"
+                            }
+                        }
+                        spellcheck="false"
+                        autocomplete="off"
+                    />
+                    <button
+                        type="button"
+                        class=format!("{BTN_TINY} shrink-0")
+                        on:click=handle_fetch_models
+                        disabled=move || busy()
+                    >
+                        {move || {
+                            let count = models.get().len();
+                            let suffix = if count > 0 { format!("（{count}）") } else { String::new() };
+                            if fetching_models.get() {
+                                format!("拉取中…{suffix}")
+                            } else {
+                                format!("拉取列表{suffix}")
+                            }
+                        }}
+                    </button>
+                </div>
+                {move || {
+                    let list = models.get();
+                    (!list.is_empty()).then(|| {
+                        view! {
+                            <select
+                                aria-label="选择模型"
+                                class=format!("{INPUT_CLASS} mt-2")
+                                prop:value=move || form.model.get()
+                                on:change=move |ev| form.model.set(event_target_value(&ev))
+                            >
+                                <option value="">"从列表选择模型…"</option>
+                                {list
+                                    .iter()
+                                    .map(|item| {
+                                        view! {
+                                            <option value=item.id.clone()>{item.label()}</option>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </select>
+                        }
+                    })
+                }}
+                {move || {
+                    model_list_error
+                        .get()
+                        .map(|error| {
+                            view! {
+                                <span
+                                    class="mt-1 block text-xs"
+                                    style="color: hsl(var(--destructive) / 0.9)"
+                                >
+                                    {error}
+                                </span>
+                            }
+                        })
+                }}
+                <span class="mt-1 block text-xs" style=format!("color: {MUTED}")>
+                    {move || {
+                        let count = models.get().len();
+                        if count > 0 && model_list_error.get().is_none() {
+                            format!("已拉取 {count} 个模型 —— 从下拉里挑一个，或直接手填")
+                        } else if form.provider.get() == "magpie" {
+                            "Magpie 需要明确指定模型：点「拉取列表」从网关已接入的模型里挑".to_string()
+                        } else {
+                            "拉取列表失败时可直接手填（部分中转站不开放 /models）".to_string()
+                        }
+                    }}
                 </span>
             </div>
 
@@ -742,7 +955,7 @@ fn AiFormPanel(
                     is_dirty(&form, baseline.get().as_ref())
                         .then(|| {
                             view! {
-                                <span class="text-[10px]" style=format!("color: {MUTED}")>
+                                <span class="text-xs" style=format!("color: {MUTED}")>
                                     "有未保存的改动"
                                 </span>
                             }
@@ -756,7 +969,7 @@ fn AiFormPanel(
                     .map(|notice| {
                         view! {
                             <p
-                                class="mt-3 text-[11px] leading-relaxed"
+                                class="mt-3 text-xs leading-relaxed"
                                 style=notice_style(notice.kind)
                             >
                                 {notice.text}
@@ -768,7 +981,7 @@ fn AiFormPanel(
 
         <section class="nm-card mt-6 p-6">
             <h2 class="nm-section-title">"生成参数"</h2>
-            <p class="text-[11px] leading-relaxed" style=format!("color: {MUTED}")>
+            <p class="text-xs leading-relaxed" style=format!("color: {MUTED}")>
                 "留空 = 不干预，由服务商默认值决定（不是 0）。已填的数值保存后对所有 AI 请求生效。"
             </p>
 
@@ -784,7 +997,7 @@ fn AiFormPanel(
                             <div>
                                 <span class="nm-label">
                                     {spec.label}
-                                    <span class="ml-1.5 text-[10px] font-normal" style=format!("color: {MUTED}")>
+                                    <span class="ml-1.5 text-xs font-normal" style=format!("color: {MUTED}")>
                                         {spec.hint}
                                     </span>
                                 </span>
@@ -809,7 +1022,7 @@ fn AiFormPanel(
                                         "清空"
                                     </button>
                                 </div>
-                                <span class="mt-1 block text-[10px]" style=format!("color: {MUTED}")>
+                                <span class="mt-1 block text-xs" style=format!("color: {MUTED}")>
                                     {format!("范围 {} ~ {}", spec.min, spec.max)}
                                 </span>
                             </div>
@@ -831,7 +1044,7 @@ fn AiFormPanel(
                     is_dirty(&form, baseline.get().as_ref())
                         .then(|| {
                             view! {
-                                <span class="text-[10px]" style=format!("color: {MUTED}")>
+                                <span class="text-xs" style=format!("color: {MUTED}")>
                                     "有未保存的改动"
                                 </span>
                             }

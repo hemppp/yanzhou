@@ -242,7 +242,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
             </div>
           </div>
           <div className="px-3 pt-2 pb-1">
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {isSystemBound ? '绑定系统的角色优先' : '人物'}
             </p>
           </div>
@@ -271,7 +271,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <div
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] font-bold shrink-0"
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
                         style={{ backgroundColor: c.color || 'hsl(0 0% 50%)' }}
                       >
                         {c.name[0]}
@@ -280,7 +280,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                         <span className="text-sm text-foreground truncate block">{c.name}</span>
                         {/* 绑定系统的角色在名字下显示系统名 —— 系统文里这是角色最重要的属性 */}
                         {isSystemBound?.(c) && (
-                          <span className="text-[9.5px] text-muted-foreground truncate block">
+                          <span className="text-xs text-muted-foreground truncate block">
                             {systemNameOf?.(c) ?? '已绑定系统'}
                           </span>
                         )}
@@ -288,7 +288,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                     </div>
                     {hasLedger && (
                       <span
-                        className={`text-[10px] font-semibold shrink-0 ml-2 flex items-center gap-0.5 ${
+                        className={`text-xs font-semibold shrink-0 ml-2 flex items-center gap-0.5 ${
                           info!.balance < 0 ? 'text-red-500' : 'text-amber-600'
                         }`}
                       >
@@ -312,7 +312,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                   <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
                     <Coins size={14} className="text-amber-500" />
                     {selectedChar.name} 的系统账本
-                    <span className="text-[10px] font-normal text-muted-foreground">积分 / 赠予</span>
+                    <span className="text-xs font-normal text-muted-foreground">积分 / 赠予</span>
                   </h3>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -334,12 +334,12 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                 </div>
                 <div className="mt-2.5 flex items-end gap-3">
                   <div>
-                    <p className="text-[10px] text-muted-foreground">当前结余</p>
+                    <p className="text-xs text-muted-foreground">当前结余</p>
                     <p className={`text-2xl font-bold tabular-nums ${charBalance < 0 ? 'text-red-500' : 'text-foreground'}`}>
                       {charBalance}
                     </p>
                   </div>
-                  <div className="text-[10px] text-muted-foreground pb-1 leading-relaxed">
+                  <div className="text-xs text-muted-foreground pb-1 leading-relaxed">
                     <p>累计获得 <span className="text-green-600 font-medium">+{charSummary?.gained ?? 0}</span></p>
                     <p>累计消耗 <span className="text-red-500 font-medium">-{charSummary?.spent ?? 0}</span></p>
                     {(charSummary?.gifts ?? 0) > 0 && (
@@ -359,7 +359,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                   <button
                     key={key}
                     onClick={() => setLedgerFilter(key)}
-                    className={`px-2 py-0.5 text-[10px] rounded-full transition-colors ${
+                    className={`px-2 py-0.5 text-xs rounded-full transition-colors ${
                       ledgerFilter === key
                         ? 'bg-foreground text-background'
                         : 'bg-foreground/5 text-muted-foreground hover:bg-foreground/10'
@@ -381,7 +381,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                           ? '暂无积分流水'
                           : '暂无系统流水'}
                     </p>
-                    <p className="text-[10px] text-muted-foreground/60 mt-1">
+                    <p className="text-xs text-muted-foreground/60 mt-1">
                       「记一笔」记录积分收支，「记赠予」记录系统给的东西
                     </p>
                   </div>
@@ -422,17 +422,17 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                           <span className="text-sm text-foreground/85 truncate flex-1">
                             {t.reason || (isGift ? (relatedItem?.name ?? '系统赠予') : isGain ? '获得积分' : '消耗积分')}
                           </span>
-                          <span className="text-[10px] text-muted-foreground shrink-0">余 {t.balanceAfter}</span>
+                          <span className="text-xs text-muted-foreground shrink-0">余 {t.balanceAfter}</span>
                         </div>
                         <div className="flex items-center gap-1.5 mt-1 ml-8">
-                          <span className="text-[10px] text-muted-foreground">第 {t.chapter} 章</span>
+                          <span className="text-xs text-muted-foreground">第 {t.chapter} 章</span>
                           {relatedItem && (
-                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                            <span className="text-xs text-muted-foreground flex items-center gap-0.5">
                               · <ShoppingCart size={9} /> {relatedItem.name}
                             </span>
                           )}
                           {!isGift && t.balanceAfter < 0 && (
-                            <span className="text-[10px] text-red-500 flex items-center gap-0.5 font-medium">
+                            <span className="text-xs text-red-500 flex items-center gap-0.5 font-medium">
                               <AlertTriangle size={9} /> 结余为负
                             </span>
                           )}
@@ -524,7 +524,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                 )}
               </div>
               {form.type === 'gift' && (
-                <p className="text-[10px] text-amber-600 mt-1">
+                <p className="text-xs text-amber-600 mt-1">
                   赠予只记录系统给出的东西，不扣积分
                 </p>
               )}
@@ -580,12 +580,12 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                     ))}
                   </select>
                   {form.type === 'spend' && formItem?.creditPrice && (
-                    <p className="text-[10px] text-muted-foreground mt-1">
+                    <p className="text-xs text-muted-foreground mt-1">
                       该物品积分定价 {formItem.creditPrice}
                     </p>
                   )}
                   {form.type === 'gift' && form.relatedItemId && (
-                    <p className="text-[10px] text-muted-foreground mt-1">
+                    <p className="text-xs text-muted-foreground mt-1">
                       记账后会同步写入该角色的物品持有
                     </p>
                   )}
@@ -670,7 +670,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
                     )}
                     <span className="text-sm text-foreground/85">{selectedTxItem.name}</span>
                     {selectedTxItem.creditPrice != null && (
-                      <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                      <span className="text-xs text-muted-foreground flex items-center gap-0.5">
                         <Coins size={9} /> {selectedTxItem.creditPrice}
                       </span>
                     )}
@@ -703,7 +703,7 @@ export function CreditLedger({ isSystemBound, systemNameOf }: CreditLedgerProps 
               <div className="text-center">
                 <Coins size={36} className="mx-auto mb-3 opacity-30" />
                 <p className="text-sm">选择流水查看详情</p>
-                <p className="text-[10px] text-muted-foreground/60 mt-1.5 max-w-52">
+                <p className="text-xs text-muted-foreground/60 mt-1.5 max-w-52">
                   追踪系统文角色的积分收支、变动后结余与系统赠予；负结余即提示账目不一致
                 </p>
               </div>

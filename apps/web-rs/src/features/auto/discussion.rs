@@ -109,9 +109,9 @@ pub fn DiscussionPanel(project_id: String) -> impl IntoView {
                                         type="button"
                                         class=move || {
                                             if on() {
-                                                "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-[11px] text-foreground"
+                                                "rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-xs text-foreground"
                                             } else {
-                                                "rounded-full border border-border/70 px-2.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                                                "rounded-full border border-border/70 px-2.5 py-0.5 text-xs text-muted-foreground hover:bg-muted"
                                             }
                                         }
                                         on:click=move |_| {
@@ -125,11 +125,11 @@ pub fn DiscussionPanel(project_id: String) -> impl IntoView {
                             })
                             .collect_view()
                     }}
-                    <span class="ml-1 text-[11px] text-muted-foreground">"或章号"</span>
+                    <span class="ml-1 text-xs text-muted-foreground">"或章号"</span>
                     <input
                         type="number"
                         min="1"
-                        class="w-16 rounded border border-border/70 bg-background px-1.5 py-0.5 text-[11px] outline-none"
+                        class="w-16 rounded border border-border/70 bg-background px-1.5 py-0.5 text-xs outline-none"
                         placeholder="章"
                         prop:value=move || {
                             chapter.get().map(|n| n.to_string()).unwrap_or_default()
@@ -184,7 +184,7 @@ pub fn DiscussionPanel(project_id: String) -> impl IntoView {
                                     view! {
                                         <li class="flex gap-2.5">
                                             <span
-                                                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-medium"
+                                                class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium"
                                                 style=avatar_style
                                                 aria-hidden="true"
                                             >
@@ -193,7 +193,7 @@ pub fn DiscussionPanel(project_id: String) -> impl IntoView {
                                             <div class="min-w-0 flex-1">
                                                 <div class="flex items-center gap-1.5">
                                                     <span class="text-xs font-medium text-foreground">{name}</span>
-                                                    <span class="text-[10px] text-muted-foreground">{meta}</span>
+                                                    <span class="text-xs text-muted-foreground">{meta}</span>
                                                 </div>
                                                 <div class="mt-0.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">
                                                     {turn.text}

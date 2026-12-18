@@ -338,7 +338,7 @@ export function UiPreviewPage() {
                     <Plus className="size-3" />
                   </button>
                   <div className="ml-auto flex items-center gap-1 pr-2">
-                    <Button variant="ghost" size="sm" className="h-6 gap-1 text-[10px]">
+                    <Button variant="ghost" size="sm" className="h-6 gap-1 text-xs">
                       <Columns2 className="size-3" /> 分屏
                     </Button>
                   </div>
@@ -349,7 +349,7 @@ export function UiPreviewPage() {
                   <div className="w-56 shrink-0 overflow-y-auto border-r border-border p-2">
                     <div className="mb-2 flex items-center gap-2 px-1">
                       <Search className="size-3 text-muted-foreground" />
-                      <span className="text-[10px] text-muted-foreground">搜索…</span>
+                      <span className="text-xs text-muted-foreground">搜索…</span>
                     </div>
                     {CHAPTERS.map((c) => (
                       <div
@@ -360,7 +360,7 @@ export function UiPreviewPage() {
                         )}
                       >
                         <span className="truncate">{c.title}</span>
-                        <span className="ml-2 shrink-0 text-[9.5px] tabular-nums opacity-60">{c.words}</span>
+                        <span className="ml-2 shrink-0 text-xs tabular-nums opacity-60">{c.words}</span>
                       </div>
                     ))}
                   </div>
@@ -380,7 +380,7 @@ export function UiPreviewPage() {
                     <div className="flex h-8 items-center gap-2 border-b border-border px-3">
                       <Sparkles className="size-3 text-muted-foreground" />
                       <span className="text-xs font-medium">AI 对话</span>
-                      <span className="ml-auto text-[9.5px] text-muted-foreground">对话智能体</span>
+                      <span className="ml-auto text-xs text-muted-foreground">对话智能体</span>
                     </div>
                     <div className="flex-1 space-y-3 overflow-y-auto p-3">
                       <div className="ml-auto max-w-[85%] rounded-lg bg-primary px-3 py-2 text-xs text-primary-foreground">
@@ -402,7 +402,7 @@ export function UiPreviewPage() {
             </div>
 
             {/* 状态栏 */}
-            <div className="flex h-6 items-center gap-3 border-t border-border bg-card px-3 text-[10px] text-muted-foreground">
+            <div className="flex h-6 items-center gap-3 border-t border-border bg-card px-3 text-xs text-muted-foreground">
               <span>已保存</span>
               <span>3,272 字</span>
               <span>手写模式</span>
@@ -424,7 +424,7 @@ export function UiPreviewPage() {
                   <div key={c.title} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-xs', c.active && 'bg-accent text-accent-foreground')}>
                     <span className="size-1.5 rounded-full bg-muted-foreground/50" />
                     <span className="truncate">{c.title}</span>
-                    <span className="ml-auto text-[9.5px] tabular-nums text-muted-foreground">{c.words}</span>
+                    <span className="ml-auto text-xs tabular-nums text-muted-foreground">{c.words}</span>
                   </div>
                 ))}
               </div>
@@ -437,15 +437,15 @@ export function UiPreviewPage() {
               <div className="space-y-2 p-3">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">角色</span>
-                  <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-[9.5px] tabular-nums">12</span>
+                  <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums">12</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">地点</span>
-                  <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-[9.5px] tabular-nums">5</span>
+                  <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums">5</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">伏笔</span>
-                  <span className="ml-auto rounded bg-destructive/10 px-1.5 py-0.5 text-[9.5px] tabular-nums text-destructive">2</span>
+                  <span className="ml-auto rounded bg-destructive/10 px-1.5 py-0.5 text-xs tabular-nums text-destructive">2</span>
                 </div>
               </div>
             </div>

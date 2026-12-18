@@ -45,19 +45,19 @@ pub fn WallpaperSection() -> impl IntoView {
     view! {
         <section class="nm-card mt-6 p-6">
             <h2 class="nm-section-title">"背景图"</h2>
-            <p class="mb-4 text-[11px] leading-relaxed" style="color: hsl(var(--muted-foreground))">
+            <p class="mb-4 text-xs leading-relaxed" style="color: hsl(var(--muted-foreground))">
                 "上传一张图片铺在整个应用背后，可调模糊与遮罩。图片存在本机，不上传服务器。"
             </p>
 
             <div class="flex flex-wrap items-center gap-2">
-                <label class="nm-btn-mist-soft inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px]">
+                <label class="nm-btn-mist-soft inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs">
                     "选择图片"
                     <input type="file" accept="image/*" class="hidden" on:change=on_file/>
                 </label>
                 <Show when=move || !wallpaper.get().image.is_empty()>
                     <button
                         type="button"
-                        class="rounded-lg border px-3 py-1.5 text-[12px]"
+                        class="rounded-lg border px-3 py-1.5 text-xs"
                         on:click=move |_| {
                             let mut next = read_wallpaper();
                             next.image = String::new();
@@ -68,7 +68,7 @@ pub fn WallpaperSection() -> impl IntoView {
                         "移除背景"
                     </button>
                 </Show>
-                <label class="ml-auto flex items-center gap-1.5 text-[12px]">
+                <label class="ml-auto flex items-center gap-1.5 text-xs">
                     <input
                         type="checkbox"
                         prop:checked=move || wallpaper.get().enabled
@@ -83,7 +83,7 @@ pub fn WallpaperSection() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                <div class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
@@ -154,12 +154,12 @@ pub fn SoundSection() -> impl IntoView {
     view! {
         <section class="nm-card mt-6 p-6">
             <h2 class="nm-section-title">"完成提示音"</h2>
-            <p class="mb-4 text-[11px] leading-relaxed" style="color: hsl(var(--muted-foreground))">
+            <p class="mb-4 text-xs leading-relaxed" style="color: hsl(var(--muted-foreground))">
                 "AI 对话生成结束时播放。默认是内置合成音，也可以换成自己的音频文件（本机保存）。"
             </p>
 
             <div class="flex flex-wrap items-center gap-2">
-                <label class="flex items-center gap-1.5 text-[12px]">
+                <label class="flex items-center gap-1.5 text-xs">
                     <input
                         type="checkbox"
                         prop:checked=move || prefs.get().enabled
@@ -174,19 +174,19 @@ pub fn SoundSection() -> impl IntoView {
                 </label>
                 <button
                     type="button"
-                    class="rounded-lg border px-3 py-1.5 text-[12px]"
+                    class="rounded-lg border px-3 py-1.5 text-xs"
                     on:click=move |_| play_done_sound()
                 >
                     "试听"
                 </button>
-                <label class="nm-btn-mist-soft inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px]">
+                <label class="nm-btn-mist-soft inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs">
                     "上传音频"
                     <input type="file" accept="audio/*" class="hidden" on:change=on_file/>
                 </label>
                 <Show when=move || !prefs.get().src.is_empty()>
                     <button
                         type="button"
-                        class="rounded-lg border px-3 py-1.5 text-[12px]"
+                        class="rounded-lg border px-3 py-1.5 text-xs"
                         on:click=move |_| {
                             let mut next = read_sound();
                             next.src = String::new();
@@ -200,12 +200,12 @@ pub fn SoundSection() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+                <div class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                     {move || error.get().unwrap_or_default()}
                 </div>
             </Show>
 
-            <p class="mt-3 text-[10px]" style="color: hsl(var(--muted-foreground))">
+            <p class="mt-3 text-xs" style="color: hsl(var(--muted-foreground))">
                 {move || if prefs.get().src.is_empty() { "当前：内置合成音（C5 → E♭5）" } else { "当前：自定义音频" }}
             </p>
         </section>

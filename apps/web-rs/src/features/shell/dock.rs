@@ -56,6 +56,7 @@ struct Closures {
     init: Option<Closure<dyn FnMut(JsValue, JsValue)>>,
     dispose: Option<Closure<dyn FnMut(JsValue)>>,
     layout: Option<Closure<dyn FnMut(JsValue)>>,
+    panels: Option<Closure<dyn FnMut(JsValue, JsValue)>>,
 }
 
 fn unmount_panel(key: &str) {
@@ -166,6 +167,8 @@ pub fn DockHost(
     panels: Vec<PanelSpec>,
     /// 首次挂载就打开的面板 key（其余通过侧栏按钮按需打开）。
     #[prop(optional)] initial: Option<Vec<String>>,
+    /// 已打开面板集合 / 活动面板变化时回调（活动栏据此同步开关态与高亮）。
+    #[prop(optional)] on_panels_change: Option<Callback<(Vec<String>, Option<String>)>>,
     /// 面板渲染器。用 Rc 而非 Callback：回调在 JS→Rust 边界内同步执行，
     /// 且需要捕获 LocalResource 等非 Send 状态。
     render: Rc<dyn Fn(String, web_sys::HtmlElement) -> AnyView>,
@@ -264,6 +267,19 @@ pub fn DockHost(
         });
         set("onLayoutChange", layout.as_ref().unchecked_ref());
 
+        // 面板开合 / 活动面板同步：open_keys 与 active_key 以 dockview 的真实布局为准。
+        let panels = Closure::<dyn FnMut(JsValue, JsValue)>::new(move |open_js: JsValue, active_js: JsValue| {
+            let open: Vec<String> = js_sys::Array::from(&open_js)
+                .iter()
+                .filter_map(|value| value.as_string())
+                .collect();
+            let active = active_js.as_string();
+            if let Some(callback) = on_panels_change {
+                callback.run((open, active));
+            }
+        });
+        set("onPanelsChange", panels.as_ref().unchecked_ref());
+
         if let Some(saved) = load_layout(&storage.get_value()) {
             set("layout", &saved);
         }
@@ -277,6 +293,7 @@ pub fn DockHost(
                     slot.init = Some(init);
                     slot.dispose = Some(dispose);
                     slot.layout = Some(layout);
+                    slot.panels = Some(panels);
                 });
                 error.set(None);
             }
@@ -301,6 +318,7 @@ pub fn DockHost(
             slot.init = None;
             slot.dispose = None;
             slot.layout = None;
+            slot.panels = None;
         });
     });
 

@@ -1,9 +1,12 @@
 //! 活动栏（左侧竖栏），对应 React 版 `DockShell` 的 `ActivityBar`。
 //!
-//! 结构逐项对齐：按 `section` 分组（写作/资料/工具…），每项 = 图标按钮 +
-//! `title`/`aria-label`/`aria-pressed`，悬停飞出文字标签。
+//! 信息架构：全部面板入口都直接显示在竖栏里，按 `section`（写作 / 资料 / 工具）
+//! 分组并带分组小标题，便于一眼扫到；竖栏可滚动，不把功能藏进二级菜单。
 //!
-//! 样式复用 `dock-activity-*` 类（`dist/assets/project.css` 已包含）。
+//! 交互约定：
+//! - 按钮 36×36 的点击热区，图标 18px；
+//! - 悬停 / 键盘聚焦都显示飞出标签（不再叠加原生 `title` 提示框）；
+//! - `aria-pressed` 与 `.is-active` 由 dockview 的真实布局同步（见 `DockHost::on_panels_change`）。
 
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -20,7 +23,7 @@ pub struct ActivityItem {
 
 /// 活动栏。
 ///
-/// - `items`：注册表里当前模式的面板；
+/// - `items`：注册表里当前模式的面板（含分组）；
 /// - `active`：当前活动面板 key；
 /// - `open`：已打开的面板 key 集合；
 /// - `on_select`：点击回调（由页面决定「打开/收起」）。
@@ -41,11 +44,30 @@ pub fn ActivityBar(
     }
     let sections = StoredValue::new(sections);
 
-    // 悬停飞出标签：fixed 定位（祖先 overflow:hidden 会裁掉 absolute）。
-    let flyout = RwSignal::new(None::<(String, bool, f64)>);
-    let show = move |ev: web_sys::MouseEvent, label: String, is_open: bool| {
-        let top = ev
-            .current_target()
+    // 抽屉式：收起只显示图标（48px），展开显示名称（112px）；偏好持久化。
+    let read_expanded = || -> bool {
+        web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .and_then(|s| s.get_item("novelmuse:activity-expanded").ok().flatten())
+            .as_deref()
+            == Some("1")
+    };
+    let expanded = RwSignal::new(read_expanded());
+    let toggle_expanded = move |_| {
+        let next = !expanded.get_untracked();
+        expanded.set(next);
+        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = storage.set_item("novelmuse:activity-expanded", if next { "1" } else { "0" });
+        }
+    };
+
+    // 悬停 / 聚焦飞出标签：fixed 定位（祖先 overflow:hidden 会裁掉 absolute）。
+    let flyout = RwSignal::new(None::<(String, String, f64)>);
+    let show_flyout = move |top: f64, label: String, hint: &str| {
+        flyout.set(Some((label, hint.to_string(), top)));
+    };
+    let center_top = |target: Option<web_sys::EventTarget>| -> f64 {
+        target
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .map(|el| {
                 let rect_fn = js_sys::Reflect::get(&el, &wasm_bindgen::JsValue::from_str("getBoundingClientRect")).ok();
@@ -63,21 +85,59 @@ pub fn ActivityBar(
                     })
                     .unwrap_or(0.0)
             })
-            .unwrap_or(0.0);
-        flyout.set(Some((label, is_open, top)));
+            .unwrap_or(0.0)
     };
 
     view! {
-        <nav class="dock-activity-bar" aria-label="活动栏">
+        <nav
+            class=move || {
+                if expanded.get() {
+                    "dock-activity-bar is-expanded"
+                } else {
+                    "dock-activity-bar"
+                }
+            }
+            aria-label="活动栏"
+        >
+            <button
+                type="button"
+                class="dock-activity-toggle"
+                aria-label=move || if expanded.get() { "收起名称" } else { "展开名称" }
+                aria-expanded=move || if expanded.get() { "true" } else { "false" }
+                on:click=toggle_expanded
+                on:mouseenter=move |ev| {
+                    let label = if expanded.get_untracked() { "收起名称" } else { "展开名称" };
+                    let hint = if expanded.get_untracked() { "收起" } else { "展开" };
+                    show_flyout(center_top(ev.current_target()), label.to_string(), hint);
+                }
+                on:mouseleave=move |_| flyout.set(None)
+                on:focus=move |ev| {
+                    let label = if expanded.get_untracked() { "收起名称" } else { "展开名称" };
+                    let hint = if expanded.get_untracked() { "收起" } else { "展开" };
+                    show_flyout(center_top(ev.current_target()), label.to_string(), hint);
+                }
+                on:blur=move |_| flyout.set(None)
+            >
+                <Show when=move || expanded.get()>
+                    <Icon name="chevron-left" size=16/>
+                </Show>
+                <Show when=move || !expanded.get()>
+                    <Icon name="chevron-right" size=16/>
+                </Show>
+                <span class="dock-activity-label">
+                    {move || if expanded.get() { "收起" } else { "展开" }}
+                </span>
+            </button>
             <div class="dock-activity-scroll">
                 {sections
                     .get_value()
                     .into_iter()
                     .map(|(section, group)| {
+                        let section_label = section.clone();
                         view! {
                             <div class="dock-activity-group">
                                 <div class="dock-activity-group-label" aria-hidden="true">
-                                    {section}
+                                    {section_label}
                                 </div>
                                 {group
                                     .into_iter()
@@ -86,11 +146,10 @@ pub fn ActivityBar(
                                         let key_for_open = item.key.clone();
                                         let key_for_click = item.key.clone();
                                         let label = item.label.clone();
-                                        let label_for_title = label.clone();
                                         let label_for_show = label.clone();
-                                        // Icon 的 name 是 &'static str：注册表图标名有限，用静态表映射。
+                                        let label_for_show_focus = label.clone();
+                                        let label_for_text = label.clone();
                                         let icon_name = crate::components::icon_static(&item.icon);
-                                        // 多处闭包都要用：存成 StoredValue（Copy）。
                                         let key_store = StoredValue::new(key_for_open);
                                         let key_active_store = StoredValue::new(key_for_active);
                                         view! {
@@ -104,14 +163,6 @@ pub fn ActivityBar(
                                                         "dock-activity-item"
                                                     }
                                                 }
-                                                title=move || {
-                                                    let key = key_store.get_value();
-                                                    if open.get().iter().any(|k| k == &key) {
-                                                        format!("{label_for_title}（点击收起）")
-                                                    } else {
-                                                        format!("{label_for_title}（点击打开）")
-                                                    }
-                                                }
                                                 aria-label=label.clone()
                                                 aria-pressed=move || {
                                                     let key = key_store.get_value();
@@ -119,11 +170,15 @@ pub fn ActivityBar(
                                                 }
                                                 on:mouseenter=move |ev| {
                                                     let key = key_store.get_value();
-                                                    let opened = open.get().iter().any(|k| k == &key);
-                                                    show(ev, label_for_show.clone(), opened);
+                                                    let hint = if open.get().iter().any(|k| k == &key) { "收起" } else { "打开" };
+                                                    show_flyout(center_top(ev.current_target()), label_for_show.clone(), hint);
                                                 }
                                                 on:mouseleave=move |_| flyout.set(None)
-                                                on:focus=move |_| flyout.set(None)
+                                                on:focus=move |ev| {
+                                                    let key = key_store.get_value();
+                                                    let hint = if open.get().iter().any(|k| k == &key) { "收起" } else { "打开" };
+                                                    show_flyout(center_top(ev.current_target()), label_for_show_focus.clone(), hint);
+                                                }
                                                 on:blur=move |_| flyout.set(None)
                                                 on:click={
                                                     let key = key_for_click;
@@ -134,6 +189,7 @@ pub fn ActivityBar(
                                                 }
                                             >
                                                 <Icon name=icon_name size=16/>
+                                                <span class="dock-activity-label">{label_for_text}</span>
                                             </button>
                                         }
                                     })
@@ -148,7 +204,7 @@ pub fn ActivityBar(
                 {move || {
                     flyout
                         .get()
-                        .map(|(label, is_open, top)| {
+                        .map(|(label, hint, top)| {
                             view! {
                                 <div
                                     class="dock-activity-flyout"
@@ -156,9 +212,7 @@ pub fn ActivityBar(
                                     style=format!("top: {top}px")
                                 >
                                     {label}
-                                    <span class="dock-activity-flyout-hint">
-                                        {if is_open { "收起" } else { "打开" }}
-                                    </span>
+                                    <span class="dock-activity-flyout-hint">{hint}</span>
                                 </div>
                             }
                         })

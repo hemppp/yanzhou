@@ -16,7 +16,20 @@ pub use bottom_panel::BottomPanel;
 pub use dock::{open_panel, set_panel_title, DockHost, PanelSpec};
 pub use status_bar::StatusBar;
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use leptos::prelude::*;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsCast;
+
+thread_local! {
+    /// 拖拽监听闭包表（id → (mousemove, mouseup)）。闭包不能跨线程，不能塞进
+    /// `on_cleanup`（Leptos 要求 Send + Sync），故放 thread_local，清理时按 id 摘。
+    static DRAG_LISTENERS: RefCell<Vec<(u64, Closure<dyn FnMut(web_sys::MouseEvent)>, Closure<dyn FnMut(web_sys::MouseEvent)>)>> =
+        const { RefCell::new(Vec::new()) };
+}
+static NEXT_DRAG_ID: AtomicU64 = AtomicU64::new(1);
 
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
@@ -36,6 +49,57 @@ fn save_width(key: &str, value: f64) {
     }
 }
 
+
+/// 拖拽热区：在 window 上监听 mousemove / mouseup（离开侧栏、滑出窗口都不掉线），
+/// 组件卸载时摘掉监听。`from_right` 为真表示分隔条在右栏左缘（宽度 = 视口宽 - 指针）。
+fn install_window_drag(
+    dragging: StoredValue<bool>,
+    width: RwSignal<f64>,
+    key: StoredValue<String>,
+    min_width: f64,
+    max_width: f64,
+    from_right: bool,
+) {
+    let Some(window) = web_sys::window() else { return };
+    let on_move = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |ev: web_sys::MouseEvent| {
+        if !dragging.get_value() {
+            return;
+        }
+        let next = if from_right {
+            let viewport = web_sys::window()
+                .and_then(|w| w.inner_width().ok())
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1200.0);
+            viewport - ev.client_x() as f64
+        } else {
+            ev.client_x() as f64
+        };
+        width.set(next.clamp(min_width, max_width));
+    });
+    let on_up = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |_| {
+        if dragging.get_value() {
+            dragging.set_value(false);
+            save_width(&key.get_value(), width.get_untracked());
+        }
+    });
+    let id = NEXT_DRAG_ID.fetch_add(1, Ordering::Relaxed);
+    let _ = window.add_event_listener_with_callback("mousemove", on_move.as_ref().unchecked_ref());
+    let _ = window.add_event_listener_with_callback("mouseup", on_up.as_ref().unchecked_ref());
+    DRAG_LISTENERS.with(|list| list.borrow_mut().push((id, on_move, on_up)));
+    on_cleanup(move || {
+        DRAG_LISTENERS.with(|list| {
+            let pos = list.borrow().iter().position(|(item_id, _, _)| *item_id == id);
+            if let Some(pos) = pos {
+                let (_, on_move, on_up) = list.borrow_mut().remove(pos);
+                if let Some(window) = web_sys::window() {
+                    let _ = window.remove_event_listener_with_callback("mousemove", on_move.as_ref().unchecked_ref());
+                    let _ = window.remove_event_listener_with_callback("mouseup", on_up.as_ref().unchecked_ref());
+                }
+            }
+        });
+    });
+}
+
 /// 左侧栏：可拖拽宽度，`side="left"` 时分隔条在右边缘。
 #[component]
 pub fn ResizableSidebar(
@@ -50,37 +114,37 @@ pub fn ResizableSidebar(
     let dragging = StoredValue::new(false);
     let key = StoredValue::new(storage_key);
 
+    install_window_drag(dragging, width, key, min_width, max_width, false);
     let on_down = move |ev: web_sys::MouseEvent| {
         ev.prevent_default();
         dragging.set_value(true);
     };
-    let on_move = move |ev: web_sys::MouseEvent| {
-        if !dragging.get_value() {
-            return;
-        }
-        // 侧栏从视口左边开始，clientX 即目标宽度。
-        let next = (ev.client_x() as f64).clamp(min_width, max_width);
+    let nudge = move |delta: f64| {
+        let next = (width.get_untracked() + delta).clamp(min_width, max_width);
         width.set(next);
-    };
-    let on_up = move |_| {
-        if dragging.get_value() {
-            dragging.set_value(false);
-            save_width(&key.get_value(), width.get_untracked());
-        }
+        save_width(&key.get_value(), next);
     };
 
     view! {
         <div
             class="relative flex shrink-0 flex-col overflow-hidden border-r border-border"
             style=move || format!("width: {}px", width.get())
-            on:mousemove=on_move
-            on:mouseup=on_up
-            on:mouseleave=on_up
         >
             <div class="min-h-0 flex-1 overflow-y-auto">{children()}</div>
             <div
-                class="absolute right-0 top-0 z-10 h-full w-1 cursor-col-resize hover:bg-primary/40"
+                class="shell-resize-handle shell-resize-handle--right"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整侧栏宽度"
+                tabindex="0"
                 on:mousedown=on_down
+                on:keydown=move |ev| {
+                    match ev.key().as_str() {
+                        "ArrowLeft" => { ev.prevent_default(); nudge(-16.0); }
+                        "ArrowRight" => { ev.prevent_default(); nudge(16.0); }
+                        _ => {}
+                    }
+                }
             ></div>
         </div>
     }
@@ -100,25 +164,16 @@ pub fn ResizableDock(
     let dragging = StoredValue::new(false);
     let key = StoredValue::new(storage_key);
 
+    install_window_drag(dragging, width, key, min_width, max_width, true);
     let on_down = move |ev: web_sys::MouseEvent| {
         ev.prevent_default();
         dragging.set_value(true);
     };
-    let on_move = move |ev: web_sys::MouseEvent| {
-        if !dragging.get_value() {
-            return;
-        }
-        let Some(window) = web_sys::window() else { return };
-        let viewport = window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1200.0);
-        // 右栏宽度 = 视口宽 - 指针位置。
-        let next = (viewport - ev.client_x() as f64).clamp(min_width, max_width);
+    // 右栏的分隔条在左缘：向左拖 = 变宽。
+    let nudge = move |delta: f64| {
+        let next = (width.get_untracked() + delta).clamp(min_width, max_width);
         width.set(next);
-    };
-    let on_up = move |_| {
-        if dragging.get_value() {
-            dragging.set_value(false);
-            save_width(&key.get_value(), width.get_untracked());
-        }
+        save_width(&key.get_value(), next);
     };
 
     // 不用 <Show>：children 是一次性 FnOnce，且关闭时保持挂载能保留面板内部状态
@@ -134,13 +189,21 @@ pub fn ResizableDock(
                     "display: none".to_string()
                 }
             }
-            on:mousemove=on_move
-            on:mouseup=on_up
-            on:mouseleave=on_up
         >
             <div
-                class="absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize hover:bg-primary/40"
+                class="shell-resize-handle shell-resize-handle--left"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="调整右侧面板宽度"
+                tabindex="0"
                 on:mousedown=on_down
+                on:keydown=move |ev| {
+                    match ev.key().as_str() {
+                        "ArrowLeft" => { ev.prevent_default(); nudge(16.0); }
+                        "ArrowRight" => { ev.prevent_default(); nudge(-16.0); }
+                        _ => {}
+                    }
+                }
             ></div>
             <div class="min-h-0 flex-1 overflow-hidden">{content}</div>
         </div>

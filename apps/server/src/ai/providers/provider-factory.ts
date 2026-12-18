@@ -1,5 +1,5 @@
 // ============================================================
-// AI Provider 工厂 - 统一管理 OpenAI / Ollama / Custom 提供商
+// AI Provider 工厂 - 统一管理 OpenAI / Ollama / Magpie / Custom 提供商
 // ============================================================
 
 import { CircuitBreaker } from '../../lib/circuit-breaker.js';
@@ -8,7 +8,7 @@ import { assertSafeOutboundUrl } from '../../lib/ssrf-guard.js';
 // ---- 类型定义 ----
 
 /** AI 提供商类型 */
-export type AIProviderType = 'openai' | 'ollama' | 'custom';
+export type AIProviderType = 'openai' | 'ollama' | 'magpie' | 'custom';
 
 /** 统一 AI 配置 */
 export interface AIConfig {
@@ -160,6 +160,12 @@ function loadConfigFromEnv(): AIConfig {
       apiKey = 'ollama'; // Ollama 不需要 API key
       model = process.env.OLLAMA_MODEL || 'qwen2.5:7b';
       break;
+    case 'magpie':
+      // 本机 Magpie 模型网关：默认 127.0.0.1:3425/v1，无需 API Key
+      baseUrl = process.env.MAGPIE_BASE_URL || 'http://127.0.0.1:3425/v1';
+      apiKey = process.env.MAGPIE_API_KEY || '';
+      model = process.env.MAGPIE_MODEL || '';
+      break;
     case 'custom':
       baseUrl = process.env.CUSTOM_AI_BASE_URL || 'https://api.openai.com/v1';
       apiKey = process.env.CUSTOM_AI_API_KEY || '';
@@ -307,11 +313,13 @@ function parseSSEAsJson<T>(text: string): T {
  */
 function createOpenAICompatibleProvider(config: AIConfig): AIProvider {
   const { baseUrl, apiKey, model, provider } = config;
+  // Ollama 不鉴权；Magpie 默认不鉴权，只有用户显式填了 Key 才附带。
+  const usesBearerAuth = provider !== 'ollama' && (provider !== 'magpie' || apiKey.trim() !== '');
 
   /** 发送非流式请求（带重试+超时）。signal 可接收外部取消信号。 */
   async function chat(messages: ChatMessage[], options?: ChatOptions, signal?: AbortSignal): Promise<string> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (provider !== 'ollama') {
+    if (usesBearerAuth) {
       headers['Authorization'] = `Bearer ${apiKey}`;
     }
 
@@ -515,7 +523,7 @@ function createOpenAICompatibleProvider(config: AIConfig): AIProvider {
     signal?: AbortSignal,
   ): AsyncGenerator<StreamChunk> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (provider !== 'ollama') {
+    if (usesBearerAuth) {
       headers['Authorization'] = `Bearer ${apiKey}`;
     }
 

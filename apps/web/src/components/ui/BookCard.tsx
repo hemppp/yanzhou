@@ -211,7 +211,7 @@ const BookCard = memo(function BookCard({ book, onClick, onEdit, onDelete, chapt
             backdropFilter: 'blur(12px) saturate(180%)',
             WebkitBackdropFilter: 'blur(12px) saturate(180%)',
             border: '0.5px solid ' + coverFg('--cover-chip-border-alpha'),
-            fontSize: 10,
+            fontSize: 12,
             fontWeight: 500,
             color: coverFg('--cover-chip-fg-alpha'),
             fontFamily: 'var(--yz-font-display)',
@@ -268,7 +268,7 @@ const BookCard = memo(function BookCard({ book, onClick, onEdit, onDelete, chapt
         {/* 书名 */}
         <h3
           style={{
-            fontSize: 15,
+            fontSize: 14,
             fontWeight: 600,
             // ★ 走变量（默认值 = 原硬编码白）—— 主题才能接管。
             //   起因：封面改成暖调淡纸后，白字实测只有 4.42:1，
@@ -293,7 +293,7 @@ const BookCard = memo(function BookCard({ book, onClick, onEdit, onDelete, chapt
         {bookAuthor && (
           <p
             style={{
-              fontSize: 11,
+              fontSize: 12,
               color: coverFg('--cover-meta-alpha'),
               margin: 'var(--space-1) 0 0 0',
               fontFamily: 'var(--yz-font-display)',
@@ -320,7 +320,7 @@ const BookCard = memo(function BookCard({ book, onClick, onEdit, onDelete, chapt
             backdropFilter: 'blur(14px) saturate(180%)',
             WebkitBackdropFilter: 'blur(14px) saturate(180%)',
             border: '0.5px solid ' + coverFg('--cover-stats-border-alpha'),
-            fontSize: 10,
+            fontSize: 12,
             color: coverFg('--cover-stats-fg-alpha'),
             fontFamily: 'var(--yz-font-display)',
             /* ★ 2026-11-05：统计项必须**整项**换行、不能把「12 字」拆成两行。

@@ -74,7 +74,7 @@ fn render_report(report: HealthReport) -> AnyView {
         <div class="mx-auto max-w-4xl space-y-5">
             <header class="flex flex-wrap items-start gap-3">
                 <div class="min-w-0 flex-1">
-                    <div class="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                    <div class="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                         "章节体检"
                     </div>
                     <h1 class="mt-1 text-2xl font-semibold tracking-tight">{headline}</h1>
@@ -109,7 +109,7 @@ fn render_report(report: HealthReport) -> AnyView {
             </div>
 
             <section class="overflow-hidden rounded-xl border border-border/50">
-                <div class="grid grid-cols-[56px_1fr_88px_84px_84px_88px] gap-2 border-b border-border/60 bg-muted/40 px-3 py-2 text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
+                <div class="grid grid-cols-[56px_1fr_88px_84px_84px_88px] gap-2 border-b border-border/60 bg-muted/40 px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     <span>"章"</span>
                     <span>"标题"</span>
                     <span class="text-right">"字数"</span>
@@ -120,7 +120,7 @@ fn render_report(report: HealthReport) -> AnyView {
                 {rows.into_iter().map(render_row).collect_view()}
             </section>
 
-            <p class="text-[11px] leading-relaxed text-muted-foreground/85">
+            <p class="text-xs leading-relaxed text-muted-foreground/85">
                 "判据与流水线同源：篇幅带、对话阈值、重复阈值全部取自服务端现役常量，前端不另写。"
                 "所以「这里说合格」与「流水线放行」不会打架 —— 它们读的是同一个数。"
             </p>
@@ -133,10 +133,10 @@ fn render_report(report: HealthReport) -> AnyView {
 fn Stat(#[prop(into)] label: String, #[prop(into)] value: String, #[prop(into)] suffix: String) -> impl IntoView {
     view! {
         <div class="flex min-w-0 flex-col gap-1 rounded-xl border border-border/50 bg-card px-3.5 py-3">
-            <span class="text-[10.5px] uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
+            <span class="text-xs uppercase tracking-[0.1em] text-muted-foreground">{label}</span>
             <span class="flex items-baseline gap-1.5">
                 <b class="text-2xl font-semibold tabular-nums text-foreground">{value}</b>
-                <span class="whitespace-nowrap text-[11px] text-muted-foreground">{suffix}</span>
+                <span class="whitespace-nowrap text-xs text-muted-foreground">{suffix}</span>
             </span>
         </div>
     }
@@ -153,11 +153,11 @@ fn render_row(row: HealthRow) -> AnyView {
     let dup = row.intra_dup + row.cross_dup;
     // 严重度走结构而非颜色（水墨灰阶里色相不可辨）：硬门实心、软门描边、合格纯文字。
     let conclusion_class = if hard {
-        "justify-self-end rounded bg-foreground px-1.5 py-0.5 text-[10px] text-background"
+        "justify-self-end rounded bg-foreground px-1.5 py-0.5 text-xs text-background"
     } else if row.flagged {
-        "justify-self-end rounded border border-foreground/40 px-1.5 py-0.5 text-[10px] text-foreground"
+        "justify-self-end rounded border border-foreground/40 px-1.5 py-0.5 text-xs text-foreground"
     } else {
-        "justify-self-end text-[10px] text-muted-foreground"
+        "justify-self-end text-xs text-muted-foreground"
     };
     let row_class = if row.flagged {
         "grid grid-cols-[56px_1fr_88px_84px_84px_88px] items-center gap-2 border-b border-border/40 px-3 py-1.5 text-xs bg-destructive/[0.03]"

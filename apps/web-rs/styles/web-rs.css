@@ -7,8 +7,9 @@
 .landing-preview,
 .landing-scroll-indicator,
 .landing-feature-row {
-  opacity: 1 !important;
-  transform: none !important;
+  /* web-rs.css 在 index.html 里晚于 landing.css 加载，同权重直接覆盖初态即可 */
+  opacity: 1;
+  transform: none;
 }
 
 /* ---- 停靠壳层适配（web-rs）----
@@ -111,7 +112,7 @@
 .bs-empty-title {
   margin: 0;
   font-family: var(--yz-font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: hsl(var(--foreground));
@@ -119,7 +120,7 @@
 .bs-empty-desc {
   margin: 0 0 var(--space-3);
   max-width: 34em;
-  font-size: 12.5px;
+  font-size: 13px;
   color: hsl(var(--muted-foreground));
 }
 
@@ -222,19 +223,6 @@
   animation: nm-slide-in-right var(--nm-dur-fast) var(--nm-ease-out-strong) both;
 }
 
-/* 活动栏紧凑尺寸（作者口径「侧边的功能按钮缩小一些，间距也缩小」）。
-   app.css 里的原值：竖栏 52px / 条目 44×32 / 组内间距 2px、滚动间距 6px、
-   分组上内边距 8px、组间 8px、小标题下内边距 6px。这里整体收一档：
-   竖栏 44px、条目 36×28（图标 16px，见 activity_bar.rs），间距减半。
-   web-rs.css 排在 app.css 之后，同优先级后声明生效。 */
-.dock-shell { --dock-rail-w: 44px; }
-.dock-activity-bar { padding: 4px 0 6px; }
-.dock-activity-scroll { gap: 2px; }
-.dock-activity-group { gap: 0; padding-top: 4px; }
-.dock-activity-group + .dock-activity-group { margin-top: 4px; }
-.dock-activity-group-label { padding: 0 0 4px; }
-.dock-activity-item { width: 36px; height: 28px; }
-
 /* ---- 4. 弹窗 / 对话框 / 命令面板 ----
    入场只做淡入 + 轻微上浮，不做 scale：连续开关对话框时，缩放起始帧
    会让人感觉整个卡片先“缩一下”，很别扭。 */
@@ -255,11 +243,12 @@
   animation: nm-fade-in 120ms var(--nm-ease-out) both;
 }
 
-/* 命令面板：遮罩淡入 + 卡片下浮 */
-.fixed.inset-0.z-\[9998\] {
+/* 命令面板：遮罩淡入 + 卡片下浮（语义类名，不再锚定 Tailwind 工具类字符串） */
+.nm-command-palette {
+  z-index: var(--z-modal);
   animation: nm-fade-in var(--nm-dur-fast) var(--nm-ease-out) both;
 }
-.fixed.inset-0.z-\[9998\] > div {
+.nm-command-palette-card {
   animation: nm-pop-in var(--nm-dur-base) var(--nm-ease-out-strong) both;
 }
 
@@ -271,7 +260,10 @@
 }
 
 /* ---- 5. Toast（从右滑入）---- */
-.pointer-events-none.fixed.bottom-4.right-4 > div {
+.nm-toast-host {
+  z-index: var(--z-toast);
+}
+.nm-toast-host > div {
   animation: nm-slide-in-right var(--nm-dur-base) var(--nm-ease-out-strong) both;
 }
 
@@ -366,7 +358,9 @@ button,
   .dock-bottom-section,
   .bs-toolbar,
   .dock-activity-bar,
-  .pointer-events-none.fixed.bottom-4.right-4 > div {
+  .nm-command-palette,
+  .nm-command-palette-card,
+  .nm-toast-host > div {
     animation: nm-fade-in var(--nm-dur-fast) linear both !important;
     transition-duration: 1ms !important;
   }
@@ -393,13 +387,13 @@ button,
 /* ---- 新手引导（features/tour）----
    遮罩靠镂空块上超大 spread 的 box-shadow 实现：一个 0 圆角 block 周围的
    9999px 阴影正好压暗其余部分，不需要四块拼接。
-   层级：hole 10000（纯视觉、不拦点击）→ card 10001。
-   ★ 早期版本有一层 `.nm-tour-blocker` 铺满视口挡点击，导致引导期间顶栏的
-   「设置」等按钮全都点不动（用户报「点设置没响应」）。已移除：遮罩只负责变暗，
-   点击照常落到真实界面；点卡片以外的位置会关闭引导（见 sync_outside_close）。 */
+   层级：hole --z-tour（纯视觉、不拦点击）→ card 再上一层。
+   ★ 早期版本有一层 `.nm-tour-blocker` 铺满视口挡点击导致顶栏按钮点不动；已移除。
+   遮罩只负责变暗，点击照常落到真实界面；导览只由「跳过 / 完成 / Esc」结束
+   （不再"点卡片外即关闭"，避免手滑把整段引导永久标记为已看）。 */
 .nm-tour-hole {
   position: fixed;
-  z-index: 10000;
+  z-index: var(--z-tour);
   pointer-events: none;
   border-radius: 12px;
   box-shadow: 0 0 0 9999px rgba(18, 22, 20, 0.55);
@@ -408,7 +402,7 @@ button,
 }
 .nm-tour-card {
   position: fixed;
-  z-index: 10001;
+  z-index: calc(var(--z-tour) + 1);
   padding: 14px 16px 12px;
   border: 1px solid hsl(var(--border));
   border-radius: var(--r-lg, 14px);
@@ -430,11 +424,11 @@ button,
   border-radius: var(--r-xs, 4px);
   background: hsl(var(--primary) / 0.1);
   color: hsl(var(--primary));
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.05em;
 }
 .nm-tour-count {
-  font-size: 10.5px;
+  font-size: 12px;
   color: hsl(var(--muted-foreground));
   font-variant-numeric: tabular-nums;
 }
@@ -644,7 +638,7 @@ button,
 .landing-more-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -701,7 +695,7 @@ button,
 .landing-more-sub {
   margin: var(--space-3) 0 0;
   max-width: 40em;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.8;
   color: hsl(var(--muted-foreground));
 }
@@ -714,7 +708,7 @@ button,
   border-radius: 50%;
   background: transparent;
   color: hsl(var(--muted-foreground));
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   transition: color 0.15s ease, background-color 0.15s ease;
@@ -765,7 +759,7 @@ button,
 }
 .landing-more-desc {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.85;
   color: hsl(var(--muted-foreground));
 }
@@ -784,7 +778,7 @@ button,
   font-size: 13px;
 }
 .landing-more-note {
-  font-size: 11.5px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   color: hsl(var(--ink-pale) / 0.85);
 }
@@ -849,14 +843,14 @@ button,
 .nm-panel-hint {
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   color: hsl(var(--muted-foreground));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .nm-panel-count {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: hsl(var(--muted-foreground));
   font-variant-numeric: tabular-nums;
 }
@@ -883,7 +877,7 @@ button,
   color: hsl(var(--foreground));
 }
 .nm-display-sub {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.7;
   color: hsl(var(--muted-foreground));
 }
@@ -936,7 +930,7 @@ button,
   color: hsl(var(--foreground));
 }
 .nm-empty-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.7;
   color: hsl(var(--muted-foreground));
 }
@@ -957,7 +951,7 @@ button,
   background: transparent;
   color: hsl(var(--muted-foreground));
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -991,7 +985,7 @@ button,
 .nm-dock-panel .nm-btn-apple-primary {
   min-height: 30px;
   padding: 0 var(--space-4);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .nm-dock-panel .nm-btn-apple-destructive {
   min-height: 28px;
@@ -1066,4 +1060,40 @@ button.mc-hotbar-btn:focus-visible {
   font-weight: 600;
   letter-spacing: 0.01em;
   color: hsl(var(--foreground));
+}
+
+/* ---- 可拖拽分栏热区（shell/mod.rs）----
+   6px 宽的透明热区 + 一条 1px 发丝线；鼠标悬停 / 键盘聚焦时亮起。
+   键盘：聚焦后 ←/→ 每次调 16px（role="separator"，tabindex=0）。 */
+.shell-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: var(--z-sticky);
+  cursor: col-resize;
+  background: transparent;
+  outline: none;
+}
+.shell-resize-handle--right { right: 0; }
+.shell-resize-handle--left { left: 0; }
+.shell-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+.shell-resize-handle:hover::after,
+.shell-resize-handle:focus-visible::after {
+  background: hsl(var(--primary) / 0.55);
+}
+.shell-resize-handle:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+  border-radius: 2px;
 }

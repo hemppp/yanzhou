@@ -100,7 +100,7 @@ export const EntityNode = memo(function EntityNode({ data }: NodeProps) {
             {d.label}
           </span>
           {d.sub && (
-            <span style={{ fontSize: 8, color: 'hsl(var(--muted-foreground))', lineHeight: 1.2 }}>
+            <span style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', lineHeight: 1.2 }}>
               {d.sub}
             </span>
           )}
@@ -135,7 +135,7 @@ export const EntityNode = memo(function EntityNode({ data }: NodeProps) {
               className="truncate"
               style={{
                 fontFamily: 'var(--yz-font-display)',
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 color: 'hsl(var(--ink))',
               }}
@@ -146,7 +146,7 @@ export const EntityNode = memo(function EntityNode({ data }: NodeProps) {
             {d.sub && (
               <div
                 className="truncate"
-                style={{ fontSize: 9.5, color: 'hsl(var(--muted-foreground))', marginTop: 'var(--space-0)' }}
+                style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', marginTop: 'var(--space-0)' }}
                 title={d.sub}
               >
                 {d.sub}
@@ -157,7 +157,7 @@ export const EntityNode = memo(function EntityNode({ data }: NodeProps) {
             <span
               className="shrink-0 tabular-nums"
               style={{
-                fontSize: 9,
+                fontSize: 12,
                 padding: 'var(--space-0) var(--space-1)',
                 borderRadius: 'var(--r-pill)',
                 color: ink,

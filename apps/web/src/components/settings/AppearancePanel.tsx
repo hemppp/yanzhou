@@ -48,7 +48,7 @@ export function AppearancePanel() {
       <section className="nm-card p-6">
         <h2 className="nm-section-title">主题</h2>
         <p
-          className="text-[11px] leading-relaxed mb-4"
+          className="text-xs leading-relaxed mb-4"
           style={{ color: 'hsl(var(--muted-foreground))' }}
         >
           换肤只改颜色与形态的变量层，组件代码不动 —— 所以所有页面与插件面板会一起换。
@@ -91,10 +91,10 @@ export function AppearancePanel() {
                     <Check size={14} className="ml-auto" style={{ color: 'hsl(var(--primary))' }} />
                   )}
                 </div>
-                <div className="text-[12px] font-medium mb-0.5" style={{ color: 'hsl(var(--ink))' }}>
+                <div className="text-xs font-medium mb-0.5" style={{ color: 'hsl(var(--ink))' }}>
                   {t.name}
                 </div>
-                <div className="text-[10px] leading-snug" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                <div className="text-xs leading-snug" style={{ color: 'hsl(var(--muted-foreground))' }}>
                   {t.desc}
                 </div>
               </button>
@@ -117,7 +117,7 @@ export function AppearancePanel() {
                 onClick={() => setMode(m.key)}
                 aria-pressed={active}
                 disabled={disabled}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] transition-colors disabled:opacity-35"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs transition-colors disabled:opacity-35"
                 style={{
                   background: active ? 'rgb(var(--glass-tint) / 0.6)' : 'transparent',
                   border: active
@@ -134,7 +134,7 @@ export function AppearancePanel() {
           })}
         </div>
         {modeLocked && (
-          <p className="text-[10px] mt-3" style={{ color: 'hsl(var(--muted-foreground))' }}>
+          <p className="text-xs mt-3" style={{ color: 'hsl(var(--muted-foreground))' }}>
             「{current?.name}」自带固定明暗，切换明暗对它无效。
           </p>
         )}
@@ -143,7 +143,7 @@ export function AppearancePanel() {
       <section className="nm-card p-6 mt-6">
         <h2 className="nm-section-title">字体</h2>
         <p
-          className="text-[11px] leading-relaxed mb-4"
+          className="text-xs leading-relaxed mb-4"
           style={{ color: 'hsl(var(--muted-foreground))' }}
         >
           每套主题自带一组字体搭配（如「宣纸」用楷体、「素笺」正文用黑体）。
@@ -157,10 +157,10 @@ export function AppearancePanel() {
             return (
               <div key={row.kind}>
                 <div className="flex items-baseline gap-2 mb-1.5">
-                  <span className="text-[12px] font-medium" style={{ color: 'hsl(var(--ink))' }}>
+                  <span className="text-xs font-medium" style={{ color: 'hsl(var(--ink))' }}>
                     {row.label}
                   </span>
-                  <span className="text-[10px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                  <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
                     {row.hint}
                   </span>
                 </div>
@@ -169,7 +169,7 @@ export function AppearancePanel() {
                     type="button"
                     onClick={() => setFont(row.kind, undefined)}
                     aria-pressed={active === undefined}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors"
                     style={{
                       background: active === undefined ? 'rgb(var(--glass-tint) / 0.6)' : 'transparent',
                       border:
@@ -214,7 +214,7 @@ export function AppearancePanel() {
           })}
         </div>
 
-        <p className="text-[10px] leading-snug mt-4" style={{ color: 'hsl(var(--muted-foreground))' }}>
+        <p className="text-xs leading-snug mt-4" style={{ color: 'hsl(var(--muted-foreground))' }}>
           字体取自**系统已装字体**，不加载任何网络字体（离线可用，也避免首屏等待）。
           若所选字体的字形在本机缺失，会沿字体栈自动回退到宋体/系统默认。
         </p>

@@ -74,7 +74,7 @@ function PluginActionButton({
       }}
       title={def.label}
     >
-      {Icon ? <Icon size={14} aria-hidden="true" /> : <span style={{ fontSize: '13px' }}>{typeof def.icon === 'string' ? def.icon : '🧩'}</span>}
+      {Icon ? <Icon size={13} aria-hidden="true" /> : <span style={{ fontSize: '13px' }}>{typeof def.icon === 'string' ? def.icon : '🧩'}</span>}
       <span>{def.label}</span>
     </button>
   );
@@ -489,7 +489,7 @@ export function SelectionMenu({ editor }: SelectionMenuProps) {
                 style={{ '--menu-hover': config.color } as React.CSSProperties}
                 title={`标注为${config.label}`}
               >
-                <Icon size={14} aria-hidden="true" />
+                <Icon size={13} aria-hidden="true" />
                 <span>{config.label}</span>
               </button>
             );
@@ -504,7 +504,7 @@ export function SelectionMenu({ editor }: SelectionMenuProps) {
             style={{ '--menu-hover': '#fff7ed' } as React.CSSProperties}
             title="添加书角标记"
           >
-            <Pin size={14} aria-hidden="true" />
+            <Pin size={13} aria-hidden="true" />
             <span>标记</span>
           </button>
           <button
@@ -512,7 +512,7 @@ export function SelectionMenu({ editor }: SelectionMenuProps) {
             className="selection-menu-icon-btn"
             title={copied ? '已复制' : '复制选中文本'}
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? <Check size={13} /> : <Copy size={13} />}
           </button>
           {pluginActions.length > 0 && <div className="selection-menu-divider" />}
           {pluginActions.map((def) => (

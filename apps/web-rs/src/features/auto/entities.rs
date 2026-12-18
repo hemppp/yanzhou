@@ -99,9 +99,9 @@ pub fn EntityOverviewPanel(project_id: String) -> impl IntoView {
                                         type="button"
                                         class=move || {
                                             if tab.get() == item {
-                                                "rounded-full bg-secondary px-2.5 py-1 text-[12px] font-medium"
+                                                "rounded-full bg-secondary px-2.5 py-1 text-xs font-medium"
                                             } else {
-                                                "rounded-full px-2.5 py-1 text-[12px] text-muted-foreground hover:bg-muted"
+                                                "rounded-full px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted"
                                             }
                                         }
                                         on:click=move |_| tab.set(item)

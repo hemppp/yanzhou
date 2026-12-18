@@ -46,6 +46,7 @@ export {
   useSkillBarProps,
 } from './skills/skillRegistry';
 export type { SkillMeta, SkillContextKey } from './skills/skillRegistry';
+export { buildSkillContext } from './skills/skillContextBuilder';
 
 // ---- 编辑器辅助服务 ----
 export { htmlToText, isPlainText, plainTextToHtml, ensureHtmlContent } from './editor/entityDetector';

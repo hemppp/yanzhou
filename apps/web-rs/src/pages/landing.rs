@@ -5,6 +5,7 @@
 //! 书架预取与首页导览接续逻辑保持不变。
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 /// 「了解更多」面板里的功能清单：(序号, 标题, 说明)。
 const MORE_FEATURES: &[(&str, &str, &str)] = &[
@@ -101,13 +102,21 @@ pub fn Landing() -> impl IntoView {
     // 「了解更多」：原地展开功能介绍面板，不跳转。
     let show_features = RwSignal::new(false);
     let panel_ref = NodeRef::<leptos::html::Div>::new();
-    // 打开后把焦点放到面板上，Esc 才能关闭（也方便读屏）。
+    let more_btn_ref = NodeRef::<leptos::html::Button>::new();
+    let was_open = StoredValue::new(false);
+    // 打开后把焦点放到面板上；关闭后把焦点还给「了解更多」按钮。
     Effect::new(move |_| {
-        if show_features.get() {
+        let open_now = show_features.get();
+        if open_now {
             if let Some(panel) = panel_ref.get() {
                 let _ = panel.focus();
             }
+        } else if was_open.get_value() {
+            if let Some(btn) = more_btn_ref.get() {
+                let _ = btn.focus();
+            }
         }
+        was_open.set_value(open_now);
     });
 
     view! {
@@ -122,6 +131,7 @@ pub fn Landing() -> impl IntoView {
                 class="splash-more"
                 aria-haspopup="dialog"
                 aria-expanded=move || if show_features.get() { "true" } else { "false" }
+                node_ref=more_btn_ref
                 on:click=move |_| show_features.set(true)
             >
                 "了解更多"
@@ -141,7 +151,47 @@ pub fn Landing() -> impl IntoView {
                         node_ref=panel_ref
                         on:click=|ev| ev.stop_propagation()
                         on:keydown=move |ev| {
-                            if ev.key() == "Escape" { show_features.set(false); }
+                            let key = ev.key();
+                            if key == "Escape" {
+                                show_features.set(false);
+                                return;
+                            }
+                            // 焦点陷阱：Tab / Shift+Tab 只在弹窗内的可聚焦元素之间循环。
+                            if key == "Tab" {
+                                let Some(panel) = panel_ref.get_untracked() else { return };
+                                let Ok(list) = panel.query_selector_all("a[href], button:not([disabled])") else { return };
+                                let count = list.length();
+                                if count == 0 {
+                                    ev.prevent_default();
+                                    return;
+                                }
+                                let item = |index: u32| list.get(index).and_then(|n| n.dyn_into::<web_sys::Element>().ok());
+                                let (Some(first), Some(last)) = (item(0), item(count - 1)) else { return };
+                                let same = |a: &web_sys::Element, b: &web_sys::Element| -> bool {
+                                    js_sys::Object::is(
+                                        a.unchecked_ref::<wasm_bindgen::JsValue>(),
+                                        b.unchecked_ref::<wasm_bindgen::JsValue>(),
+                                    )
+                                };
+                                let focus = |el: &web_sys::Element| {
+                                    if let Some(html) = el.dyn_ref::<web_sys::HtmlElement>() {
+                                        let _ = html.focus();
+                                    }
+                                };
+                                let active = web_sys::window()
+                                    .and_then(|w| w.document())
+                                    .and_then(|d| d.active_element());
+                                let Some(active) = active else { return };
+                                if ev.shift_key() {
+                                    if same(&active, &first) {
+                                        ev.prevent_default();
+                                        focus(&last);
+                                    }
+                                } else if same(&active, &last) {
+                                    ev.prevent_default();
+                                    focus(&first);
+                                }
+                            }
                         }
                     >
                         <header class="landing-more-head">

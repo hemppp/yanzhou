@@ -565,7 +565,7 @@ export function StoryMap() {
                 {projectLocations.length}
               </span>
             </div>
-            <p className="text-[10px] text-muted-foreground mt-1">拖拽平移 · 滚轮缩放 · 右键添加</p>
+            <p className="text-xs text-muted-foreground mt-1">拖拽平移 · 滚轮缩放 · 右键添加</p>
           </div>
           <nav className="flex-1 overflow-y-auto" role="list" aria-label="地点导航列表">
             {projectLocations.length === 0 ? (
@@ -595,7 +595,7 @@ export function StoryMap() {
                       <div className="text-foreground/80 truncate" title={loc.name}>
                         {loc.name}
                       </div>
-                      <div className="text-[10px] text-muted-foreground truncate">
+                      <div className="text-xs text-muted-foreground truncate">
                         {pos.x.toFixed(1)}, {pos.y.toFixed(1)}
                       </div>
                     </div>
@@ -738,7 +738,7 @@ export function StoryMap() {
                     <circle cx="12" cy="12" r="4.5" style={{ fill: 'hsl(var(--primary-foreground))' }} />
                   </svg>
                   <span
-                    className={`mt-0.5 max-w-[88px] truncate text-[10px] leading-3 px-1 py-px rounded-md bg-background/85 text-foreground/80 pointer-events-none select-none transition-opacity ${
+                    className={`mt-0.5 max-w-[88px] truncate text-xs leading-3 px-1 py-px rounded-md bg-background/85 text-foreground/80 pointer-events-none select-none transition-opacity ${
                       showLabel ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                     }`}
                   >
@@ -776,7 +776,7 @@ export function StoryMap() {
             >
               <Minus size={12} aria-hidden="true" />
             </button>
-            <span className="px-1 text-[10px] tabular-nums text-muted-foreground select-none">
+            <span className="px-1 text-xs tabular-nums text-muted-foreground select-none">
               {Math.round(view.zoom * 100)}%
             </span>
             <button
@@ -798,7 +798,7 @@ export function StoryMap() {
                 <p className="text-sm text-foreground/60">
                   在地图上 <strong className="text-foreground/80">右键点击</strong> 添加故事地点
                 </p>
-                <p className="text-[10px] text-foreground/25 mt-0.5">
+                <p className="text-xs text-foreground/25 mt-0.5">
                   标注小说中的城市、要塞、秘密基地…地点会落在地图上
                 </p>
               </div>
@@ -836,7 +836,7 @@ export function StoryMap() {
                   取消
                 </button>
               </div>
-              <p className="text-[10px] text-muted-foreground mt-1.5">Enter 确认 · Esc 取消</p>
+              <p className="text-xs text-muted-foreground mt-1.5">Enter 确认 · Esc 取消</p>
             </div>
           )}
 
@@ -846,7 +846,7 @@ export function StoryMap() {
             aria-label="地图图例"
           >
             {legend.map((item) => (
-              <span key={item.label} className="flex items-center gap-1 text-[10px] text-foreground/50">
+              <span key={item.label} className="flex items-center gap-1 text-xs text-foreground/50">
                 <span
                   className="w-2 h-2 rounded-[3px] border border-foreground/10"
                   style={{ backgroundColor: item.color }}
@@ -871,7 +871,7 @@ export function StoryMap() {
                   : `用 AI 扫描章节补齐地点（最多 ${MAX_LOCATION_SCAN_CHAPTERS} 章）`
               }
               aria-label={aiScanning ? '停止 AI 识别地点' : 'AI 识别地点'}
-              className={`inline-flex items-center gap-1 text-[10px] px-2.5 py-1.5 rounded-xl backdrop-blur-sm border transition-colors shadow-sm ${
+              className={`inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl backdrop-blur-sm border transition-colors shadow-sm ${
                 aiScanning
                   ? 'bg-primary/10 border-primary/40 text-primary'
                   : 'bg-card/85 border-border text-foreground/70 hover:text-foreground hover:bg-card'
@@ -891,7 +891,7 @@ export function StoryMap() {
             <button
               type="button"
               onClick={() => setSeedBump((b) => b + 1)}
-              className="inline-flex items-center gap-1 text-[10px] px-2.5 py-1.5 rounded-xl bg-card/85 backdrop-blur-sm border border-border text-foreground/70 hover:text-foreground hover:bg-card transition-colors shadow-sm"
+              className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-xl bg-card/85 backdrop-blur-sm border border-border text-foreground/70 hover:text-foreground hover:bg-card transition-colors shadow-sm"
               title="重新掷出一套世界版图"
             >
               <RefreshCw size={12} aria-hidden="true" />
@@ -902,7 +902,7 @@ export function StoryMap() {
           {/* AI 识别结果（就地提示：Web 壳没有监听 dispatchToastEvent） */}
           {aiNote && (
             <div
-              className={`absolute top-12 right-3 z-40 max-w-[280px] rounded-xl border px-3 py-1.5 text-[10px] leading-relaxed shadow-sm backdrop-blur-sm ${
+              className={`absolute top-12 right-3 z-40 max-w-[280px] rounded-xl border px-3 py-1.5 text-xs leading-relaxed shadow-sm backdrop-blur-sm ${
                 aiNote.kind === 'error'
                   ? 'bg-destructive/10 border-destructive/40 text-destructive'
                   : 'bg-card/90 border-border text-foreground/75'
@@ -915,7 +915,7 @@ export function StoryMap() {
 
           {/* 底部提示 */}
           <div
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 text-[10px] text-muted-foreground bg-background/80 px-3 py-1 rounded-full pointer-events-none select-none"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 text-xs text-muted-foreground bg-background/80 px-3 py-1 rounded-full pointer-events-none select-none"
             aria-hidden="true"
           >
             拖拽平移 · 滚轮缩放 · 右键添加地点 · 拖拽标记移动
@@ -961,7 +961,7 @@ export function StoryMap() {
               <div>
                 <label
                   htmlFor="location-description"
-                  className="text-[10px] text-muted-foreground uppercase tracking-wider"
+                  className="text-xs text-muted-foreground uppercase tracking-wider"
                 >
                   描述
                 </label>
@@ -982,7 +982,7 @@ export function StoryMap() {
 
               {selectedLocation.chapters.length > 0 && (
                 <div>
-                  <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                  <label className="text-xs text-muted-foreground uppercase tracking-wider">
                     出现章节
                   </label>
                   <div className="mt-1 flex flex-wrap gap-1" role="list" aria-label="出现章节列表">
@@ -990,7 +990,7 @@ export function StoryMap() {
                       <span
                         key={ch}
                         role="listitem"
-                        className="px-1.5 py-0.5 text-[10px] rounded-xl bg-muted text-foreground/60"
+                        className="px-1.5 py-0.5 text-xs rounded-xl bg-muted text-foreground/60"
                       >
                         {getChapterInfo(ch)}
                       </span>
@@ -1001,14 +1001,14 @@ export function StoryMap() {
 
               {selectedLocation.tags.length > 0 && (
                 <div>
-                  <label className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                  <label className="text-xs text-muted-foreground uppercase tracking-wider">
                     标签
                   </label>
                   <div className="mt-1 flex flex-wrap gap-1" role="list" aria-label="标签列表">
                     {selectedLocation.tags.map((tag) => (
                       <span
                         key={tag}
-                        className="px-1.5 py-0.5 text-[10px] rounded-xl bg-primary/10 text-primary"
+                        className="px-1.5 py-0.5 text-xs rounded-xl bg-primary/10 text-primary"
                       >
                         {tag}
                       </span>

@@ -129,7 +129,7 @@ function CharacterCard({
         {isSystemBound(character) && (
           <span
             style={{
-              fontSize: 9.5,
+              fontSize: 12,
               padding: 'var(--space-0) var(--space-2)',
               borderRadius: 'var(--r-md)',
               fontWeight: 600,
@@ -151,7 +151,7 @@ function CharacterCard({
               <span
                 key={tag}
                 style={{
-                  fontSize: 9.5,
+                  fontSize: 12,
                   padding: 'var(--space-0) var(--space-2)',
                   borderRadius: 'var(--r-md)',
                   fontWeight: 500,
@@ -169,14 +169,14 @@ function CharacterCard({
               </span>
             ))}
             {character.tags.filter((t) => t !== SYSTEM_BIND_TAG && !t.startsWith('系统:')).length > 2 && (
-              <span style={{ fontSize: 9.5, color: 'rgba(255,255,255,0.8)' }}>+{character.tags.filter((t) => t !== SYSTEM_BIND_TAG && !t.startsWith('系统:')).length - 2}</span>
+              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)' }}>+{character.tags.filter((t) => t !== SYSTEM_BIND_TAG && !t.startsWith('系统:')).length - 2}</span>
             )}
           </div>
         )}
         {roleBadge && (
           <span
             style={{
-              fontSize: 9.5,
+              fontSize: 12,
               padding: 'var(--space-0) var(--space-2)',
               borderRadius: 'var(--r-md)',
               fontWeight: 600,
@@ -219,7 +219,7 @@ function CharacterCard({
         {character.aliases && character.aliases.length > 0 && (
           <div
             style={{
-              fontSize: 10,
+              fontSize: 12,
               color: 'rgba(255,255,255,0.75)',
               whiteSpace: 'nowrap',
               overflow: 'hidden',

@@ -77,6 +77,18 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     let active = StoredValue::new(None::<u64>);
     // 扫榜拆书：选一本参考书 → 以官方文案发起拆书（与 React 版同口径）。
     let picker_open = RwSignal::new(false);
+    // 技能（润色 / 改文 / 审阅等）：挂载时拉取一次列表；激活后随请求带
+    // skillId + extraContext（与 React 版手写台 AI 对话同口径）。
+    let skills = RwSignal::new(Vec::<super::skills::SkillMeta>::new());
+    let active_skill = RwSignal::new(None::<super::skills::SkillMeta>);
+    let skill_picker_open = RwSignal::new(false);
+    spawn_local(async move {
+        let list = super::skills::fetch_skills().await;
+        if !list.is_empty() {
+            skills.set(list);
+        }
+    });
+    let project_id_for_dialog = StoredValue::new(project_id.clone().unwrap_or_default());
     let references = LocalResource::new(move || async move {
         let pid = crate::services::current_project_id_snapshot();
         match pid {
@@ -88,7 +100,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     });
 
     // 真正发起流式请求（已通过预检）。
-    let start_stream = move |text: String| {
+    let start_stream = move |text: String, extra_context: String| {
         let payload_history: Vec<serde_json::Value> = messages
             .get_untracked()
             .iter()
@@ -101,12 +113,20 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
         messages.update(|list| list.push(assistant));
         streaming.set(true);
 
-        let body = json!({
+        let mut body = json!({
             "conversationHistory": payload_history,
             "userMessage": text,
             "projectId": project_id.clone(),
             "enableTools": true,
         });
+        if let Some(skill) = active_skill.get_untracked() {
+            if let Some(map) = body.as_object_mut() {
+                map.insert("skillId".into(), json!(skill.id));
+                if !extra_context.is_empty() {
+                    map.insert("extraContext".into(), json!(extra_context));
+                }
+            }
+        }
 
         let frame_id = assistant_id.clone();
         let end_id = assistant_id.clone();
@@ -205,15 +225,24 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
 
         spawn_local(async move {
             // 未配置 Key 时后端只会在 SSE 里回一句笼统的「流式对话失败」，
-            // 用户无从下手。这里先查一次配置给出可操作提示（Ollama 不需要 Key）。
-            let needs_key = match crate::features::settings::ai::fetch_config().await {
-                Ok(cfg) => cfg.provider != "ollama" && !cfg.api_key_configured,
-                // 配置接口失败不阻断（可能只是暂时不可达），按原流程继续。
-                Err(_) => false,
-            };
-            if needs_key {
-                let message =
-                    "还没有配置 AI API Key。请到「设置 → AI 设置」填写服务商密钥后再试。";
+            // 用户无从下手。这里先查一次配置给出可操作提示（Ollama / Magpie 不需要 Key）。
+            // Magpie 必须指定模型：模型为空时也先提示去拉取列表挑一个。
+            let precheck_error: Option<&'static str> =
+                match crate::features::settings::ai::fetch_config().await {
+                    Ok(cfg) => {
+                        let local_provider = matches!(cfg.provider.as_str(), "ollama" | "magpie");
+                        if !local_provider && !cfg.api_key_configured {
+                            Some("还没有配置 AI API Key。请到「设置 → AI 设置」填写服务商密钥后再试。")
+                        } else if cfg.provider == "magpie" && cfg.model.trim().is_empty() {
+                            Some("还没有选择 Magpie 模型。请到「设置 → AI 设置」点「拉取列表」挑一个模型后再试。")
+                        } else {
+                            None
+                        }
+                    }
+                    // 配置接口失败不阻断（可能只是暂时不可达），按原流程继续。
+                    Err(_) => None,
+                };
+            if let Some(message) = precheck_error {
                 streaming.set(false);
                 // 只挂在用户消息下，不再额外弹顶部错误条（同一句话出现两次很吵）。
                 messages.update(|list| {
@@ -224,7 +253,15 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 });
                 return;
             }
-            start_stream.with_value(|f| f(text));
+            // 技能上下文：按激活技能的 contextKeys 收集实体资料（无技能 / 无需上下文时为空）。
+            let extra_context = match active_skill.get_untracked() {
+                Some(skill) if !skill.context_keys.is_empty() => {
+                    let pid = crate::services::current_project_id_snapshot().unwrap_or_default();
+                    super::skills::build_skill_context(&pid, &skill.context_keys).await
+                }
+                _ => String::new(),
+            };
+            start_stream.with_value(|f| f(text, extra_context));
         });
     };
 
@@ -294,7 +331,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
         <div class="flex h-full min-h-0 flex-col">
             // 标题条：33px，与 React 版 `AiChatPanel` 同规格
             <div class="flex h-[33px] shrink-0 items-center justify-between px-3">
-                <span class="flex items-center gap-1.5 text-[11px] font-semibold text-tone">
+                <span class="flex items-center gap-1.5 text-xs font-semibold text-tone">
                     <Icon name="sparkles" size=12 class="text-tone-3"/>
                     "AI 对话"
                 </span>
@@ -303,9 +340,9 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                         type="button"
                         class=move || {
                             if enable_tools.get() {
-                                "flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] text-primary bg-primary/10"
+                                "flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs text-primary bg-primary/10"
                             } else {
-                                "flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] text-muted-foreground"
+                                "flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs text-muted-foreground"
                             }
                         }
                         title=move || {
@@ -321,7 +358,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                         <Icon name="wrench" size=11/>
                         {move || if enable_tools.get() { "工具" } else { "工具关" }}
                     </button>
-                    <span class="text-[10px] text-tone-3" title="当前智能体：对话智能体（chat）">
+                    <span class="text-xs text-tone-3" title="当前智能体：对话智能体（chat）">
                         {move || messages.get().last().map(|m| m.agent.name.clone()).unwrap_or_else(|| "对话智能体".into())}
                     </span>
                     <Show when=move || !messages.get().is_empty()>
@@ -343,7 +380,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                     let list = messages.get();
                     if list.is_empty() {
                         return view! {
-                            <p class="pt-6 text-center text-[10.5px] leading-[1.7] text-tone-3">
+                            <p class="pt-6 text-center text-xs leading-[1.7] text-tone-3">
                                 "问点什么，开始与 AI 讨论这一章。"
                             </p>
                         }
@@ -365,7 +402,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 <div class="w-full rounded-window border border-paper-line bg-paper shadow-card">
                     <div class="px-2.5 pt-2.5">
                         <textarea
-                            class="mc-scroll block w-full resize-none bg-transparent text-[11.5px] leading-[1.55] text-tone outline-none"
+                            class="mc-scroll block w-full resize-none bg-transparent text-xs leading-[1.55] text-tone outline-none"
                             rows="1"
                             style="max-height:120px"
                             placeholder="问点什么..."
@@ -383,7 +420,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                             <button
                                 type="button"
-                                class="flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] text-muted-foreground transition-colors disabled:pointer-events-none disabled:opacity-40"
+                                class="flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs text-muted-foreground transition-colors disabled:pointer-events-none disabled:opacity-40"
                                 title="扫榜拆书：从扫榜收藏的书里选一本，AI 就地拆书，报告自动存入参考书"
                                 aria-label="扫榜拆书：选择收藏的书"
                                 on:click=move |_| picker_open.set(true)
@@ -391,11 +428,46 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                 <Icon name="book-marked" size=11/>
                                 "拆书"
                             </button>
+                            <button
+                                type="button"
+                                class="flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-tone"
+                                title="选择技能：润色 / 改文 / 审阅等（激活后本轮对话叠加专家提示词与相关资料）"
+                                aria-label="选择技能"
+                                on:click=move |_| skill_picker_open.set(true)
+                            >
+                                <Icon name="wand-2" size=11/>
+                                "技能"
+                            </button>
+                            {move || active_skill.get().map(|skill| {
+                                let color = skill.color_or_default().to_string();
+                                let name = skill.name.clone();
+                                let desc = skill.description.clone();
+                                view! {
+                                    <span
+                                        class="flex max-w-full items-center gap-1 rounded-chip px-1.5 py-0.5 text-xs"
+                                        style=format!("color:{color};background:hsl(var(--muted) / 0.6);border:1px solid {color}55")
+                                        title=desc
+                                        data-skill=skill.id.clone()
+                                    >
+                                        <Icon name="sparkles" size=10/>
+                                        <span class="truncate">{name}</span>
+                                        <button
+                                            type="button"
+                                            class="ml-0.5 shrink-0 opacity-70 hover:opacity-100"
+                                            aria-label="取消技能"
+                                            title="取消技能"
+                                            on:click=move |_| active_skill.set(None)
+                                        >
+                                            <Icon name="x" size=10/>
+                                        </button>
+                                    </span>
+                                }
+                            })}
                         </div>
                         <Show when=move || streaming.get()>
                             <button
                                 type="button"
-                                class="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-[10px]"
+                                class="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-xs"
                                 title="停止生成"
                                 aria-label="停止生成"
                                 on:click=move |_| stop()
@@ -417,7 +489,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                             </svg>
                         </button>
                     </div>
-                    <div class="border-t border-paper-line px-3 py-1.5 text-[10px] text-tone-3">
+                    <div class="border-t border-paper-line px-3 py-1.5 text-xs text-tone-3">
                         <span class="flex items-center justify-between">
                             <span>"Enter 发送 · Shift+Enter 换行"</span>
                             <span class="mc-num"></span>
@@ -425,6 +497,94 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                     </div>
                 </div>
             </div>
+            <Show when=move || skill_picker_open.get()>
+                <div
+                    class="fixed inset-0 z-[9997] flex items-start justify-center bg-black/30 px-4 pt-[14vh]"
+                    on:click=move |_| skill_picker_open.set(false)
+                >
+                    <div
+                        class="flex max-h-[70vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
+                        role="dialog"
+                        aria-label="选择技能"
+                        on:click=move |ev| ev.stop_propagation()
+                    >
+                        <div class="flex shrink-0 items-center justify-between border-b border-border px-3 py-2 text-xs font-medium">
+                            <span>"选择技能（润色 / 改文 / 审阅）"</span>
+                            <button
+                                type="button"
+                                class="rounded-chip p-0.5 text-tone-3 hover:text-tone"
+                                aria-label="关闭技能选择"
+                                on:click=move |_| skill_picker_open.set(false)
+                            >
+                                <Icon name="x" size=12/>
+                            </button>
+                        </div>
+                        <div class="min-h-0 flex-1 overflow-y-auto p-2">
+                            {move || {
+                                let list = skills.get();
+                                if list.is_empty() {
+                                    view! {
+                                        <div class="p-3 text-xs text-muted-foreground">
+                                            "暂无可用技能。请确认插件已启动，或在「设置 → 技能库」中启用技能。"
+                                        </div>
+                                    }
+                                    .into_any()
+                                } else {
+                                    view! {
+                                        <div class="flex flex-col gap-1">
+                                            {list
+                                                .into_iter()
+                                                .map(|skill| {
+                                                    let color = skill.color_or_default().to_string();
+                                                    let is_active = active_skill
+                                                        .get()
+                                                        .map(|current| current.id == skill.id)
+                                                        .unwrap_or(false);
+                                                    let name = skill.name.clone();
+                                                    let desc = skill.description.clone();
+                                                    let skill_for_click = skill.clone();
+                                                    view! {
+                                                        <button
+                                                            type="button"
+                                                            class=if is_active {
+                                                                "rounded-lg border border-primary/40 bg-primary/10 px-2 py-1.5 text-left text-xs"
+                                                            } else {
+                                                                "rounded-lg border border-transparent px-2 py-1.5 text-left text-xs hover:bg-muted/60"
+                                                            }
+                                                            aria-pressed=is_active
+                                                            on:click=move |_| {
+                                                                if is_active {
+                                                                    active_skill.set(None);
+                                                                } else {
+                                                                    active_skill.set(Some(skill_for_click.clone()));
+                                                                }
+                                                                skill_picker_open.set(false);
+                                                            }
+                                                        >
+                                                            <div class="flex items-center gap-1.5 font-medium" style=format!("color:{color}")>
+                                                                <Icon name="sparkles" size=11/>
+                                                                <span>{name}</span>
+                                                                {is_active.then(|| view! {
+                                                                    <span class="ml-auto text-xs text-muted-foreground">"已激活"</span>
+                                                                })}
+                                                            </div>
+                                                            <div class="mt-0.5 text-xs text-muted-foreground">{desc}</div>
+                                                        </button>
+                                                    }
+                                                })
+                                                .collect_view()}
+                                        </div>
+                                    }
+                                    .into_any()
+                                }
+                            }}
+                        </div>
+                        <div class="shrink-0 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+                            "激活后叠加该技能的专家提示词，并按技能需要注入角色 / 伏笔 / 大纲等资料；AI 只能提交修改提案，写入正文仍需你确认。"
+                        </div>
+                    </div>
+                </div>
+            </Show>
             <Show when=move || picker_open.get()>
                 <div
                     class="fixed inset-0 z-[9997] flex items-start justify-center bg-black/30 px-4 pt-[14vh]"
@@ -434,17 +594,17 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                         class="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
                         on:click=move |ev| ev.stop_propagation()
                     >
-                        <div class="border-b border-border px-3 py-2 text-[12px] font-medium">
+                        <div class="border-b border-border px-3 py-2 text-xs font-medium">
                             "扫榜拆书：选一本参考书"
                         </div>
                         <div class="max-h-80 overflow-y-auto p-2">
                             {move || match references.get() {
                                 None => view! { <div class="p-3"><crate::components::Spinner/></div> }.into_any(),
                                 Some(Err(err)) => view! {
-                                    <div class="p-2 text-[11px] text-destructive">{err.message}</div>
+                                    <div class="p-2 text-xs text-destructive">{err.message}</div>
                                 }.into_any(),
                                 Some(Ok(books)) if books.is_empty() => view! {
-                                    <div class="p-3 text-[11px] text-muted-foreground">
+                                    <div class="p-3 text-xs text-muted-foreground">
                                         "参考书是空的。先去「扫榜」面板收藏几本，或上传 .txt。"
                                     </div>
                                 }.into_any(),
@@ -465,7 +625,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                             view! {
                                                 <button
                                                     type="button"
-                                                    class="rounded-lg border px-2 py-1.5 text-left text-[11.5px] hover:bg-muted/60"
+                                                    class="rounded-lg border px-2 py-1.5 text-left text-xs hover:bg-muted/60"
                                                     on:click=move |_| {
                                                         picker_open.set(false);
                                                         let mut prompt = format!(
@@ -490,7 +650,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                                 >
                                                     <div class="font-medium">{title}</div>
                                                     {(!author.is_empty()).then(|| view! {
-                                                        <div class="text-[10px] text-muted-foreground">{author}</div>
+                                                        <div class="text-xs text-muted-foreground">{author}</div>
                                                     })}
                                                 </button>
                                             }
@@ -506,9 +666,13 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 {move || proposal.get().map(|item| view! {
                     <super::proposal::ChapterProposalDialog
                         proposal=item
+                        project_id=project_id_for_dialog.with_value(|pid| pid.clone())
                         on_accept=Callback::new(move |accepted: super::proposal::ChapterProposal| {
                             proposal.set(None);
-                            accept_proposal(accepted);
+                            accept_proposal(
+                                accepted,
+                                project_id_for_dialog.with_value(|pid| pid.clone()),
+                            );
                         })
                         on_close=Callback::new(move |_| proposal.set(None))
                     />
@@ -523,8 +687,13 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
 /// - `append`：把提案正文追加到章节 content 末尾；
 /// - `replace`：整体替换。
 ///
+/// 提案正文是纯文本，写库前按 React 版 `plainTextToHtml` 同口径转成段落 HTML
+/// （否则编辑器 / 服务端拿到的是没有 `<p>` 的裸文本）。
+/// 写成功后派发 `nm:chapter-written`，项目页据此把新正文同步进编辑器与章节缓存，
+/// 作者不用刷新就能看到改后的正文和「修改对比」。
+///
 /// 与 React 版一致：字数由服务端按 HTML 重算，这里只传 content + wordCount 提示。
-fn accept_proposal(proposal: super::proposal::ChapterProposal) {
+fn accept_proposal(proposal: super::proposal::ChapterProposal, project_id: String) {
     use crate::services::api_put;
     use wasm_bindgen_futures::spawn_local;
 
@@ -538,17 +707,52 @@ fn accept_proposal(proposal: super::proposal::ChapterProposal) {
     }
 
     spawn_local(async move {
+        let mut html = super::plain_text_to_html(proposal.content.trim());
+        if proposal.mode == super::proposal::ProposalMode::Append {
+            if let Ok(chapters) =
+                crate::features::writing::api::list_chapters(&project_id).await
+            {
+                if let Some(existing) = chapters.into_iter().find(|c| c.id == chapter_id) {
+                    let base = existing.content.trim();
+                    if !base.is_empty() {
+                        let base_html = if base.contains('<') {
+                            base.to_string()
+                        } else {
+                            super::plain_text_to_html(base)
+                        };
+                        html = format!("{base_html}{html}");
+                    }
+                }
+            }
+        }
         // 直接 PUT：不走 writing::update_chapter —— 后者要求传 project_id 并会
         // 覆盖 X-Project-Id，而聊天面板没有持有项目 id（已在挂载时设置过全局值）。
         let body = serde_json::json!({
-            "content": proposal.content,
+            "content": html,
             "wordCount": proposal.next_chars.max(0),
         });
         match api_put::<serde_json::Value, _>(&format!("/chapters/{chapter_id}"), &body).await {
-            Ok(_) => crate::components::push_toast(
-                crate::components::ToastKind::Success,
-                "提案已写入章节",
-            ),
+            Ok(_) => {
+                crate::components::push_toast(
+                    crate::components::ToastKind::Success,
+                    "提案已写入章节",
+                );
+                let detail = js_sys::Object::new();
+                let _ = js_sys::Reflect::set(
+                    &detail,
+                    &JsValue::from_str("chapterId"),
+                    &JsValue::from_str(&chapter_id),
+                );
+                let _ = js_sys::Reflect::set(
+                    &detail,
+                    &JsValue::from_str("content"),
+                    &JsValue::from_str(&html),
+                );
+                crate::features::editor::dispatch_custom_event(
+                    "nm:chapter-written",
+                    detail.as_ref(),
+                );
+            }
             Err(err) => crate::components::push_toast(
                 crate::components::ToastKind::Error,
                 format!("写入失败：{}", err.message),
@@ -593,7 +797,7 @@ fn render_message(message: ChatMessage) -> AnyView {
             } else {
                 "max-w-[85%] rounded-lg border border-border bg-card px-3 py-2 text-sm"
             }>
-                <div class="mb-1 text-[11px] opacity-70">{role_label} " " {status_hint}</div>
+                <div class="mb-1 text-xs opacity-70">{role_label} " " {status_hint}</div>
                 <Show when=move || !thinking_view.is_empty()>
                     <details class="mb-1 text-xs opacity-70">
                         <summary>"思考过程"</summary>
@@ -607,7 +811,7 @@ fn render_message(message: ChatMessage) -> AnyView {
                             .into_iter()
                             .map(|(label, status)| {
                                 view! {
-                                    <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                                         {label} " · " {status}
                                     </span>
                                 }

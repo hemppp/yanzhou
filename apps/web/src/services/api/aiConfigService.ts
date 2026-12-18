@@ -21,7 +21,7 @@ import { apiClient, ApiError } from '@/services/api/apiClient';
 
 // ---------- 类型 ----------
 
-export type AIProvider = 'openai' | 'ollama' | 'custom';
+export type AIProvider = 'openai' | 'ollama' | 'magpie' | 'custom';
 
 /** 配置来源：user_db=用户已保存 · server_env=服务端环境变量兜底 */
 export type AIConfigSource = 'user_db' | 'server_env';
@@ -102,7 +102,7 @@ export interface AIConfigForm {
   sampling: SamplingForm;
 }
 
-export const PROVIDER_KEYS: readonly AIProvider[] = ['openai', 'ollama', 'custom'];
+export const PROVIDER_KEYS: readonly AIProvider[] = ['openai', 'ollama', 'magpie', 'custom'];
 
 export const PROVIDER_PRESETS: Record<AIProvider, {
   label: string; baseUrlPlaceholder: string; hint: string;
@@ -116,6 +116,11 @@ export const PROVIDER_PRESETS: Record<AIProvider, {
     label: 'Ollama（本地）',
     baseUrlPlaceholder: 'http://localhost:11434/v1',
     hint: '本地模型，通常不需要 API Key',
+  },
+  magpie: {
+    label: 'Magpie（本地网关）',
+    baseUrlPlaceholder: 'http://127.0.0.1:3425/v1',
+    hint: '本机 Magpie 模型网关（默认 127.0.0.1:3425/v1），无需 API Key；保存后点「拉取列表」从 Magpie 已接入的模型里挑一个',
   },
   custom: {
     label: '自定义',

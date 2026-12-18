@@ -475,11 +475,11 @@ fn status_label(status: &str) -> &'static str {
 
 fn status_badge_class(status: &str) -> &'static str {
     match status {
-        "final" => "rounded border border-emerald-500/40 px-1.5 py-0.5 text-[10px] text-emerald-500",
+        "final" => "rounded border border-emerald-500/40 px-1.5 py-0.5 text-xs text-emerald-500",
         "archived" => {
-            "rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+            "rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground"
         }
-        _ => "rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-500",
+        _ => "rounded border border-amber-500/40 px-1.5 py-0.5 text-xs text-amber-500",
     }
 }
 
@@ -683,19 +683,19 @@ fn stats_section(preview: RwSignal<Option<PreviewData>>) -> AnyView {
     view! {
         <div class="grid grid-cols-4 gap-2 text-center">
             <div class="rounded border border-border/60 px-2 py-1.5">
-                <div class="text-[10px] text-muted-foreground">"章节"</div>
+                <div class="text-xs text-muted-foreground">"章节"</div>
                 <div class="text-sm font-medium">{move || stats.get().chapter_count.to_string()}</div>
             </div>
             <div class="rounded border border-border/60 px-2 py-1.5">
-                <div class="text-[10px] text-muted-foreground">"总字数"</div>
+                <div class="text-xs text-muted-foreground">"总字数"</div>
                 <div class="text-sm font-medium">{move || stats.get().total_chars.to_string()}</div>
             </div>
             <div class="rounded border border-border/60 px-2 py-1.5">
-                <div class="text-[10px] text-muted-foreground">"错误"</div>
+                <div class="text-xs text-muted-foreground">"错误"</div>
                 <div class="text-sm font-medium">{move || stats.get().error_count.to_string()}</div>
             </div>
             <div class="rounded border border-border/60 px-2 py-1.5">
-                <div class="text-[10px] text-muted-foreground">"提醒"</div>
+                <div class="text-xs text-muted-foreground">"提醒"</div>
                 <div class="text-sm font-medium">{move || stats.get().warn_count.to_string()}</div>
             </div>
         </div>
@@ -785,7 +785,7 @@ fn platforms_section(
                                 </button>
                                 {if requires_volume {
                                     view! {
-                                        <span class="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-500">
+                                        <span class="rounded border border-amber-500/40 px-1.5 py-0.5 text-xs text-amber-500">
                                             "需分卷"
                                         </span>
                                     }.into_any()
@@ -928,7 +928,7 @@ fn chapter_row(
                     view! {}.into_any()
                 } else {
                     view! {
-                        <span class="mr-1 text-[10px] text-muted-foreground">
+                        <span class="mr-1 text-xs text-muted-foreground">
                             {format!("[{label}]")}
                         </span>
                     }.into_any()
@@ -1034,7 +1034,7 @@ fn package_card(package: PackageData) -> AnyView {
                     }
                 }).collect_view()}
             </div>
-            <p class="mt-2 text-[11px] text-muted-foreground">{platform.notes}</p>
+            <p class="mt-2 text-xs text-muted-foreground">{platform.notes}</p>
         </div>
     }
     .into_any()

@@ -152,7 +152,7 @@ pub fn QuickPhraseSection(project_id: String) -> impl IntoView {
                         >
                             "添加"
                         </button>
-                        <span class="text-[11px] text-muted-foreground">"点击短语插入到光标处"</span>
+                        <span class="text-xs text-muted-foreground">"点击短语插入到光标处"</span>
                     </div>
 
                     {move || match phrases.get() {
@@ -169,7 +169,7 @@ pub fn QuickPhraseSection(project_id: String) -> impl IntoView {
                                     let text_for_insert = text.clone();
                                     let text_for_remove = text.clone();
                                     view! {
-                                        <span class="inline-flex items-center gap-1 rounded-chip border border-border px-2 py-0.5 text-[11px]">
+                                        <span class="inline-flex items-center gap-1 rounded-chip border border-border px-2 py-0.5 text-xs">
                                             <button
                                                 type="button"
                                                 class="hover:text-primary"
@@ -178,7 +178,7 @@ pub fn QuickPhraseSection(project_id: String) -> impl IntoView {
                                             >
                                                 {text.clone()}
                                             </button>
-                                            <span class="text-[9px] text-muted-foreground">
+                                            <span class="text-xs text-muted-foreground">
                                                 {match kind {
                                                     "character" => "角色",
                                                     "location" => "地点",

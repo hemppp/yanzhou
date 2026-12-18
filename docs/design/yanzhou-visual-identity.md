@@ -1,15 +1,15 @@
 # 砚舟 · 视觉身份规范（Visual Identity）
 
-> **状态**：提案（Proposal，待评审）。
-> **这份文档是什么**：砚舟「界面长什么样」的**单一真相**，替代 `design-system.md`（那份写的是已废弃的
-> 「空山雨后」彩色值，与代码不符，见 §0.2）。
+> **状态**：现行（唯一生效的视觉规范）。
+> **这份文档是什么**：砚舟「界面长什么样」的**单一真相**。旧版「空山雨后 / 青霭玻璃 / 水墨迁移」
+> 文档已删除，不再保留并行规范（见 §0.2）。
 > **这份文档不是什么**：不是组件 API 文档（那是 ui-kit）；不是 ADR（那是
 > `docs/architecture/dock-protocol-adr.md`）。
 >
 > **怎么用**：§3 色板与 §7 反模式是硬约束；§5 迁移表是施工图；§8 是施工顺序。
 >
 > 关联：[桌面对接协议 ADR](../architecture/dock-protocol-adr.md) ·
-> [标签工作区设计](ui-tab-workspace-design.md) · [墨韵工艺层迁移](ink-wash-migration.md)
+> [标签工作区设计](ui-tab-workspace-design.md)
 
 ---
 
@@ -23,18 +23,18 @@
 2. **视觉语言照搬 VS Code**，写作产品套了代码编辑器的皮。
 3. **设计系统是四代叠加的考古层**，同一概念有多个名字与值，导致全站质感不一致。
 
-### 0.2 与旧文档的替代关系
+### 0.2 与旧文档的替代关系（2026-12-17 清理后）
 
 | 文档 | 处置 | 理由 |
 |---|---|---|
-| `design-system.md` | **作废**，本文件替代 | 内容为「空山雨后」彩色值（`#EFE9DD` / `#4F918C` / `#C25B3A`），代码早已灰阶化——文档与代码互相矛盾 |
-| `ink-wash-migration.md` | 保留为历史 | 记录「水墨→灰阶」的迁移过程，有考古价值，但**不是现行规范** |
-| `ui-remodel-t6-adversarial-review.md` | 保留 | 尺寸对齐参考图的实测记录，仍有效 |
-| `dock-protocol-adr.md` §5 | **降级** | `--vscode-*` 从「主题真源」降为「别名层 + dockview 映射」，见 §5.3 |
+| `design-system.md`（空山雨后） | **已删除** | 写的是废弃彩色值，代码早已不用 |
+| `ink-wash-migration.md`（水墨→灰阶） | **已删除** | 历史迁移记录，不再作为规范 |
+| `ui-remodel-t6-adversarial-review.md` | 保留 | 尺寸实测记录，仍有效 |
+| `dock-protocol-adr.md` §5 | **降级** | `--vscode-*` 从「主题真源」降为「别名层 + dockview 映射」 |
 
-> ⚠️ `design-system.md` 里描述的 `card-mist` / `input-mist` / `BambooMistBackground` /
-> `animate-mist-drift` / `animate-tree-sway` / `themes.css` / `html[data-theme="soot"]`
-> **在仓库里已全部不存在**（实测）。照那份文档写代码会得到不存在的类名。
+> 现行口径：色值真源只有 `ui-kit/src/styles/identity.css` 的 `--yz-*`；
+> 主题档见 `themes.css`；`vscode-dark-modern.css` 与 `globals.css` 只是别名/消费层。
+> 字号只有五档（12 / 13 / 14 / 16 / 20px，中文下限 12px），层级用 `--z-*` 令牌，不再写魔法 z-index。
 
 ---
 

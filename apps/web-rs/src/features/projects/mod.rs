@@ -256,26 +256,26 @@ pub fn ProjectsPage() -> impl IntoView {
                             </div>
 
                             <a
-                                class="bs-icon-btn bs-icon-btn--gh"
+                                class="bs-icon-btn"
                                 href="https://github.com/hemppp/yanzhou"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label="GitHub 仓库"
                                 title="GitHub 仓库"
-                                style="text-decoration:none;font-size:10px;"
+                                style="text-decoration:none;"
                             >
-                                "GH"
+                                <Icon name="github" size=16/>
                             </a>
                             <a
                                 class="bs-icon-btn"
                                 href="/settings"
                                 aria-label="设置"
                                 title="设置"
-                                style="text-decoration:none;font-size:11px;"
+                                style="text-decoration:none;"
                                 on:mouseenter=move |_| crate::services::cache::prefetch_settings()
                                 on:pointerdown=move |_| crate::services::cache::prefetch_settings()
                             >
-                                "设"
+                                <Icon name="settings" size=16/>
                             </a>
                             <button
                                 type="button"
@@ -868,7 +868,7 @@ fn book_modal(
                 style="width:100%;max-width:440px;max-height:min(88vh,780px);display:flex;flex-direction:column;border-radius:var(--r-lg);font-family:var(--yz-font-ui);overflow:hidden;background:rgb(var(--glass-tint) / var(--glass-modal-bg, 0.92));border:0.5px solid rgb(var(--glass-highlight) / 0.3);box-shadow:0 24px 64px hsl(var(--glass-shadow) / 0.18),0 8px 24px hsl(var(--glass-shadow) / 0.08),inset 0 1px 0 rgb(var(--glass-highlight) / 0.8);"
             >
                 <div style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:var(--space-7) var(--space-8) 0 var(--space-8);">
-                    <h2 style="font-size:15px;font-weight:600;color:hsl(var(--foreground));margin:0;">
+                    <h2 style="font-size:14px;font-weight:600;color:hsl(var(--foreground));margin:0;">
                         {move || {
                             if editing_id.get().is_some() { "编辑书籍" } else { "新建书籍" }
                         }}
@@ -878,7 +878,7 @@ fn book_modal(
                         aria-label="关闭"
                         disabled=move || saving.get()
                         on:click=move |_| close()
-                        style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-pill);border:none;background:transparent;color:hsl(var(--muted-foreground));cursor:pointer;font-size:18px;line-height:1;"
+                        style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:var(--r-pill);border:none;background:transparent;color:hsl(var(--muted-foreground));cursor:pointer;font-size:16px;line-height:1;"
                     >
                         "×"
                     </button>
@@ -949,7 +949,7 @@ fn book_modal(
                 </div>
 
                 <Show when=move || form_error.get().is_some()>
-                    <div style="padding:0 var(--space-8) var(--space-3);font-size:11px;color:hsl(var(--destructive));">
+                    <div style="padding:0 var(--space-8) var(--space-3);font-size:12px;color:hsl(var(--destructive));">
                         {move || form_error.get().unwrap_or_default()}
                     </div>
                 </Show>
@@ -1082,7 +1082,7 @@ where
         "font-family:var(--yz-font-display);font-size:min(38%,92px);font-weight:500;color:{ink};opacity:0.42;writing-mode:vertical-rl;text-orientation:upright;line-height:1;letter-spacing:0.05em;user-select:none;"
     );
     let cover_name_style = format!(
-        "position:absolute;left:0;right:0;bottom:6px;text-align:center;color:{ink};font-family:var(--yz-font-display);font-size:10px;font-weight:500;letter-spacing:0.1em;padding:0 var(--space-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0.92;"
+        "position:absolute;left:0;right:0;bottom:6px;text-align:center;color:{ink};font-family:var(--yz-font-display);font-size:12px;font-weight:500;letter-spacing:0.1em;padding:0 var(--space-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0.92;"
     );
 
     // 预取用的项目 id（悬停 / 按下时提前拉数据）。
@@ -1115,10 +1115,10 @@ where
             >
                 <div style="position:absolute;inset:0;" inner_html=art></div>
                 <div style=top_meta_style>
-                    <span style="font-family:var(--yz-font-display);font-size:9.5px;letter-spacing:0.4em;writing-mode:vertical-rl;text-orientation:upright;">
+                    <span style="font-family:var(--yz-font-display);font-size:12px;letter-spacing:0.4em;writing-mode:vertical-rl;text-orientation:upright;">
                         {template.label}
                     </span>
-                    <span style="display:inline-block;padding:var(--space-0) var(--space-2);background:var(--cover-seal);color:rgba(245,245,245,0.95);font-family:var(--yz-font-display);font-size:8.5px;letter-spacing:0.1em;border-radius:var(--r-3xs);box-shadow:0 0 0 1px rgba(28,28,28,0.06);">
+                    <span style="display:inline-block;padding:var(--space-0) var(--space-2);background:var(--cover-seal);color:rgba(245,245,245,0.95);font-family:var(--yz-font-display);font-size:12px;letter-spacing:0.1em;border-radius:var(--r-3xs);box-shadow:0 0 0 1px rgba(28,28,28,0.06);">
                         "卷"
                     </span>
                 </div>
@@ -1223,11 +1223,11 @@ const BOTTOM_SCRIM_STYLE: &str =
 
 const INPUT_STYLE: &str = "width:100%;padding:var(--space-4) var(--space-5);border:0.5px solid hsl(var(--border) / 0.6);border-radius:var(--r-xs);font-size:13px;color:hsl(var(--foreground));background:rgb(var(--glass-tint) / 0.4);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);outline:none;box-sizing:border-box;font-family:inherit;";
 
-const LABEL_STYLE: &str = "display:flex;flex-direction:column;gap:var(--space-2);font-size:11px;font-weight:500;color:hsl(var(--secondary-foreground));";
+const LABEL_STYLE: &str = "display:flex;flex-direction:column;gap:var(--space-2);font-size:12px;font-weight:500;color:hsl(var(--secondary-foreground));";
 
 fn chip_style() -> String {
     format!(
-        "display:inline-block;padding:var(--space-1) var(--space-4);border-radius:var(--r-pill);background:{};backdrop-filter:blur(12px) saturate(180%);-webkit-backdrop-filter:blur(12px) saturate(180%);border:0.5px solid {};font-size:10px;font-weight:500;color:{};font-family:var(--yz-font-display);max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.04em;",
+        "display:inline-block;padding:var(--space-1) var(--space-4);border-radius:var(--r-pill);background:{};backdrop-filter:blur(12px) saturate(180%);-webkit-backdrop-filter:blur(12px) saturate(180%);border:0.5px solid {};font-size:12px;font-weight:500;color:{};font-family:var(--yz-font-display);max-width:70%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.04em;",
         cover_fg("--cover-chip-bg-alpha"),
         cover_fg("--cover-chip-border-alpha"),
         cover_fg("--cover-chip-fg-alpha"),
@@ -1236,7 +1236,7 @@ fn chip_style() -> String {
 
 fn action_button_style(color: &str) -> String {
     format!(
-        "display:inline-flex;align-items:center;justify-content:center;padding:var(--space-1) var(--space-3);border-radius:var(--r-pill);border:0.5px solid {};background:rgba(0,0,0,0.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:{};font-size:10px;font-family:var(--yz-font-display);cursor:pointer;white-space:nowrap;",
+        "display:inline-flex;align-items:center;justify-content:center;padding:var(--space-1) var(--space-3);border-radius:var(--r-pill);border:0.5px solid {};background:rgba(0,0,0,0.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:{};font-size:12px;font-family:var(--yz-font-display);cursor:pointer;white-space:nowrap;",
         cover_fg("--cover-chip-border-alpha"),
         if color.is_empty() {
             cover_fg("--cover-chip-fg-alpha")
@@ -1248,21 +1248,21 @@ fn action_button_style(color: &str) -> String {
 
 fn title_style() -> String {
     format!(
-        "font-size:15px;font-weight:600;color:{};margin:0;line-height:1.3;font-family:var(--yz-font-display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:var(--cover-title-shadow,0 1px 2px rgba(0,0,0,0.3));letter-spacing:0.02em;",
+        "font-size:14px;font-weight:600;color:{};margin:0;line-height:1.3;font-family:var(--yz-font-display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:var(--cover-title-shadow,0 1px 2px rgba(0,0,0,0.3));letter-spacing:0.02em;",
         cover_fg("--cover-title-alpha")
     )
 }
 
 fn author_style() -> String {
     format!(
-        "font-size:11px;color:{};margin:var(--space-1) 0 0 0;font-family:var(--yz-font-display);letter-spacing:0.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+        "font-size:12px;color:{};margin:var(--space-1) 0 0 0;font-family:var(--yz-font-display);letter-spacing:0.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
         cover_fg("--cover-meta-alpha")
     )
 }
 
 fn stats_style() -> String {
     format!(
-        "display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-4);padding:var(--space-2) var(--space-4);border-radius:var(--r-pill);background:{};backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);border:0.5px solid {};font-size:10px;color:{};font-family:var(--yz-font-display);white-space:nowrap;overflow:hidden;",
+        "display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-4);padding:var(--space-2) var(--space-4);border-radius:var(--r-pill);background:{};backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);border:0.5px solid {};font-size:12px;color:{};font-family:var(--yz-font-display);white-space:nowrap;overflow:hidden;",
         cover_fg("--cover-stats-bg-alpha"),
         cover_fg("--cover-stats-border-alpha"),
         cover_fg("--cover-stats-fg-alpha"),
@@ -1517,7 +1517,7 @@ const BOOKSHELF_CSS: &str = r#"
         .bs-brand { display: flex; align-items: baseline; gap: var(--space-5); min-width: 0; }
         .bs-brand-tag {
           font-family: var(--yz-font-display);
-          font-size: 11px; letter-spacing: 0.16em;
+          font-size:12px; letter-spacing: 0.16em;
           color: hsl(var(--muted-foreground));
           white-space: nowrap;
         }
@@ -1553,7 +1553,7 @@ const BOOKSHELF_CSS: &str = r#"
         .bs-search-input {
           min-width: 0; width: 100%;
           border: 0; outline: 0; background: transparent;
-          font-family: inherit; font-size: 12.5px;
+          font-family: inherit; font-size:13px;
           color: hsl(var(--foreground));
         }
         .bs-search-input::placeholder { color: hsl(var(--muted-foreground)); }
@@ -1612,7 +1612,7 @@ const BOOKSHELF_CSS: &str = r#"
           font-variant-numeric: tabular-nums;
         }
         .bs-ov-label {
-          font-size: 10.5px; letter-spacing: 0.08em;
+          font-size:12px; letter-spacing: 0.08em;
           color: hsl(var(--muted-foreground));
         }
         .bs-ov-goal {
@@ -1650,7 +1650,7 @@ const BOOKSHELF_CSS: &str = r#"
         }
         .bs-ov-bar-wrap:last-child .bs-ov-bar { background: hsl(var(--primary)); }
         .bs-ov-bar-label {
-          font-size: 9px; color: hsl(var(--muted-foreground));
+          font-size:12px; color: hsl(var(--muted-foreground));
           font-variant-numeric: tabular-nums;
         }
         @media (max-width: 900px) {
@@ -1660,7 +1660,7 @@ const BOOKSHELF_CSS: &str = r#"
         @media (max-width: 640px) {
           .bs-ov-week { display: none; }
           .bs-overview { gap: var(--space-4); }
-          .bs-ov-value { font-size: 17px; }
+          .bs-ov-value { font-size:16px; }
         }
 
         /* ---- 书卡目标进度（有目标字数时显示） ---- */
@@ -1774,7 +1774,7 @@ const BOOKSHELF_CSS: &str = r#"
           width: 18px; height: 18px; border-radius: 50%;
           background: hsl(var(--primary) / 0.12);
           color: hsl(var(--primary));
-          font-size: 10px; font-weight: 600;
+          font-size:12px; font-weight: 600;
         }
         @media (prefers-reduced-motion: reduce) {
           .bs-empty-ink-ring { animation: none; }
@@ -1791,14 +1791,14 @@ const BOOKSHELF_CSS: &str = r#"
         .bs-empty-title {
           margin: 0;
           font-family: var(--yz-font-display);
-          font-size: 17px; font-weight: 600;
+          font-size:16px; font-weight: 600;
           letter-spacing: 0.04em;
           color: hsl(var(--foreground));
         }
         .bs-empty-desc {
           margin: 0 0 var(--space-3);
           max-width: 34em;
-          font-size: 12.5px;
+          font-size:13px;
           color: hsl(var(--muted-foreground));
         }
 
@@ -1809,7 +1809,7 @@ const BOOKSHELF_CSS: &str = r#"
           margin: 0 auto;
           padding: var(--space-5) var(--space-8) var(--space-7);
           border-top: 1px solid hsl(var(--border) / 0.55);
-          font-size: 11px;
+          font-size:12px;
           color: hsl(var(--muted-foreground));
         }
 

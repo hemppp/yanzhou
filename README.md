@@ -193,7 +193,7 @@ docs/                架构与设计文档
 | [`docs/features-detailed.md`](docs/features-detailed.md) | 功能详解：每个模块与每个功能的用法、细节与限制 |
 | [`docs/media/`](docs/media/) | 宣传片（27 秒预告 + 109 秒全功能版，SVG 动画） |
 | [`docs/architecture/`](docs/architecture/) | 插件标准、Bun 运行时、Rust 重写批次、前端 Rust 重写、桌面打包体积 |
-| [`docs/design/`](docs/design/) | [设计系统](docs/design/design-system.md) · 墨韵工艺层 · 工作台设计 |
+| [`docs/design/`](docs/design/) | [视觉身份](docs/design/yanzhou-visual-identity.md) · 工作台设计 |
 | [`docs/skills/`](docs/skills/) | 可复用的写作技能定义 |
 
 ---

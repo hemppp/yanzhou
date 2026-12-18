@@ -92,7 +92,7 @@ pub fn AutoWorkbench(project_id: String, project_name: String) -> impl IntoView 
                         {project_name.clone()}
                     </span>
                     <span
-                        class="flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary"
+                        class="flex shrink-0 items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary"
                         title="当前项目模式：AI 写作"
                     >
                         <span
@@ -194,9 +194,9 @@ pub fn AutoWorkbench(project_id: String, project_name: String) -> impl IntoView 
                                             role="tab"
                                             class=move || {
                                                 if active.get() == key_for_class {
-                                                    "shrink-0 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-[11px] text-primary-foreground"
+                                                    "shrink-0 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground"
                                                 } else {
-                                                    "shrink-0 whitespace-nowrap rounded-full border border-border/60 px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                                    "shrink-0 whitespace-nowrap rounded-full border border-border/60 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                                 }
                                             }
                                             aria-selected=move || active.get() == key_for_aria
@@ -375,9 +375,9 @@ fn ChapterEditorPane(project_id: String) -> impl IntoView {
         <div class="flex h-full min-h-0 flex-col bg-background text-foreground">
             // 章节选择条
             <div class="flex h-[34px] shrink-0 items-center gap-2 border-b border-border/60 px-3">
-                <span class="shrink-0 text-[11px] font-semibold text-tone">"正文"</span>
+                <span class="shrink-0 text-xs font-semibold text-tone">"正文"</span>
                 <select
-                    class="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent text-[11px] text-muted-foreground outline-none"
+                    class="min-w-0 flex-1 cursor-pointer truncate border-0 bg-transparent text-xs text-muted-foreground outline-none"
                     title="切换查看 / 编辑已交付的章节"
                     prop:value=move || selected.get().unwrap_or_default()
                     on:change=move |ev| selected.set(Some(event_target_value(&ev)))
@@ -411,7 +411,7 @@ fn ChapterEditorPane(project_id: String) -> impl IntoView {
                 </select>
                 <button
                     type="button"
-                    class="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted"
+                    class="shrink-0 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted"
                     title="刷新章节列表"
                     aria-label="刷新章节列表"
                     on:click=move |_| tick.update(|n| *n += 1)
@@ -421,11 +421,11 @@ fn ChapterEditorPane(project_id: String) -> impl IntoView {
                 <span
                     class=move || {
                         if save_error.get().is_some() {
-                            "shrink-0 text-[10px] text-destructive"
+                            "shrink-0 text-xs text-destructive"
                         } else if saving.get() {
-                            "shrink-0 text-[10px] text-muted-foreground"
+                            "shrink-0 text-xs text-muted-foreground"
                         } else {
-                            "shrink-0 text-[10px] text-muted-foreground/70"
+                            "shrink-0 text-xs text-muted-foreground/70"
                         }
                     }
                     title=move || save_error.get().unwrap_or_else(|| {
@@ -450,7 +450,7 @@ fn ChapterEditorPane(project_id: String) -> impl IntoView {
                         <div class="flex h-full items-center justify-center px-4 text-center">
                             <div>
                                 <div class="text-sm font-medium text-foreground">"还没有章节"</div>
-                                <p class="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                                <p class="mt-2 text-xs leading-relaxed text-muted-foreground">
                                     "在左侧对智能体说明要写什么；流水线交付的章节会出现在这里，可直接阅读或编辑。"
                                 </p>
                             </div>
@@ -546,7 +546,7 @@ fn WorkbenchFooter(project_id: String, active: RwSignal<String>) -> impl IntoVie
                 }}</span>
                 <button
                     type="button"
-                    class="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                    class="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                     title="刷新阶段与章节统计"
                     aria-label="刷新阶段与章节统计"
                     on:click=move |_| tick.update(|n| *n += 1)

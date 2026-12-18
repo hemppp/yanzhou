@@ -319,7 +319,7 @@ pub fn PipelinePanel(project_id: String) -> impl IntoView {
                             <Show when=move || running.get().is_some()>
                                 <button
                                     type="button"
-                                    class="ml-auto rounded border border-border px-2 py-0.5 text-[11px] text-foreground hover:bg-muted"
+                                    class="ml-auto rounded border border-border px-2 py-0.5 text-xs text-foreground hover:bg-muted"
                                     on:click=move |_| actions.stop.run(())
                                 >
                                     "停止"
@@ -328,14 +328,14 @@ pub fn PipelinePanel(project_id: String) -> impl IntoView {
                             <Show when=move || running.get().is_none()>
                                 <button
                                     type="button"
-                                    class="ml-auto rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                                    class="ml-auto rounded px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted"
                                     on:click=move |_| actions.log.set(Vec::new())
                                 >
                                     "清空"
                                 </button>
                             </Show>
                         </div>
-                        <div class="max-h-56 space-y-1 overflow-y-auto px-3 py-2 font-mono text-[11px] leading-relaxed">
+                        <div class="max-h-56 space-y-1 overflow-y-auto px-3 py-2 font-mono text-xs leading-relaxed">
                             {move || log.get().into_iter().map(render_event_line).collect_view()}
                         </div>
                     </div>
@@ -405,7 +405,7 @@ fn render_event_line(line: PipelineEventLine) -> AnyView {
     view! {
         <div class="flex items-start gap-2">
             <span
-                class=format!("w-32 shrink-0 truncate rounded px-1 py-0.5 text-[10px] {badge}")
+                class=format!("w-32 shrink-0 truncate rounded px-1 py-0.5 text-xs {badge}")
                 title=kind_attr
             >
                 {kind}
@@ -515,22 +515,22 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                             }>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="text-sm font-medium text-foreground">{label}</span>
-                                    <span class=format!("rounded px-1.5 py-0.5 text-[10px] {badge_class}")>
+                                    <span class=format!("rounded px-1.5 py-0.5 text-xs {badge_class}")>
                                         {status_text}
                                     </span>
                                     {if gated {
-                                        view! { <span class="text-[10px] text-muted-foreground">"◈ 闸门"</span> }.into_any()
+                                        view! { <span class="text-xs text-muted-foreground">"◈ 闸门"</span> }.into_any()
                                     } else {
                                         view! {}.into_any()
                                     }}
                                     {if !implemented {
-                                        view! { <span class="text-[10px] text-muted-foreground">"未实现"</span> }.into_any()
+                                        view! { <span class="text-xs text-muted-foreground">"未实现"</span> }.into_any()
                                     } else {
                                         view! {}.into_any()
                                     }}
                                     {if revision > 0 {
                                         view! {
-                                            <span class="text-[10px] text-muted-foreground">
+                                            <span class="text-xs text-muted-foreground">
                                                 {format!("已打回 {revision} 次")}
                                             </span>
                                         }.into_any()
@@ -538,7 +538,7 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                                         view! {}.into_any()
                                     }}
                                     {if is_stale {
-                                        view! { <span class="ml-auto text-[10px] text-amber-700">"过期"</span> }.into_any()
+                                        view! { <span class="ml-auto text-xs text-amber-700">"过期"</span> }.into_any()
                                     } else {
                                         view! {}.into_any()
                                     }}
@@ -552,7 +552,7 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                                 {match artifact {
                                     Some(text) if !text.trim().is_empty() => view! {
                                         <details class="mt-2">
-                                            <summary class="cursor-pointer text-[11px] text-muted-foreground">
+                                            <summary class="cursor-pointer text-xs text-muted-foreground">
                                                 {format!("本段产出（{} 字）", text.chars().count())}
                                             </summary>
                                             <pre class="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground/90">
@@ -567,7 +567,7 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                                     // 闸门三态：批准 / 打回（必填批注）/ 放弃。
                                     view! {
                                         <div class="mt-3 space-y-2 rounded-lg border border-primary/25 bg-background/60 px-3 py-2">
-                                            <div class="text-[11px] text-muted-foreground">
+                                            <div class="text-xs text-muted-foreground">
                                                 "这一段写完了，等你确认。批注可填可不填；打回必须写清楚哪里不对。"
                                             </div>
                                             <textarea
@@ -606,7 +606,7 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                                                 </button>
                                                 {if revision > 0 {
                                                     view! {
-                                                        <span class="text-[11px] text-muted-foreground">
+                                                        <span class="text-xs text-muted-foreground">
                                                             {format!("已打回 {revision} 次")}
                                                         </span>
                                                     }.into_any()
@@ -631,7 +631,7 @@ fn render_view(view: PipelineView, actions: PipelineActions) -> AnyView {
                                                     "运行本段"
                                                 }}
                                             </button>
-                                            <span class="text-[11px] text-muted-foreground">
+                                            <span class="text-xs text-muted-foreground">
                                                 {format!("跑「{run_hint}」")}
                                             </span>
                                         </div>

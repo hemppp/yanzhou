@@ -234,10 +234,10 @@ pub fn ChaptersPanel(
     view! {
         <div class="sidebar-chapter-panel h-full flex flex-col font-[Inter,sans-serif]" aria-label="章节侧边栏">
             <div class="flex h-[33px] shrink-0 items-center justify-between px-3">
-                <span class="flex items-center gap-1.5 text-[11px] font-semibold text-tone">
+                <span class="flex items-center gap-1.5 text-xs font-semibold text-tone">
                     "章节"
                 </span>
-                <span class="mc-num rounded-chip px-1.5 py-0.5 text-[10px] text-tone-2">
+                <span class="mc-num rounded-chip px-1.5 py-0.5 text-xs text-tone-2">
                     {move || match chapters.get() {
                         Some(Ok(list)) => list.len().to_string(),
                         _ => "—".to_string(),
@@ -281,7 +281,7 @@ pub fn ChaptersPanel(
                 <Show when=move || creating.get()>
                     <div class="mb-2 space-y-2 animate-slide-up">
                         <input
-                            class="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-[11px] outline-none focus:ring-2 focus:ring-ring"
+                            class="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-ring"
                             placeholder="章节名"
                             prop:value=move || new_title.get()
                             on:input=move |ev| set_new_title.set(event_target_value(&ev))
@@ -293,7 +293,7 @@ pub fn ChaptersPanel(
                         />
                         <div class="flex items-center gap-1.5">
                             <button
-                                class="nm-btn-apple nm-btn-apple-primary flex-1 justify-center text-[11px] py-1.5"
+                                class="nm-btn-apple nm-btn-apple-primary flex-1 justify-center text-xs py-1.5"
                                 disabled=move || busy.get()
                                 on:click=move |_| submit_create(())
                             >
@@ -315,7 +315,7 @@ pub fn ChaptersPanel(
                 </Show>
                 <div class="flex items-center gap-1.5">
                     <button
-                        class="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-[11px] py-2"
+                        class="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-xs py-2"
                         title="新建章节"
                         aria-label="新建章节"
                         on:click=move |_| set_creating.update(|v| *v = !*v)
@@ -344,7 +344,7 @@ pub fn ChaptersPanel(
                         <div class="nm-modal-header flex items-center gap-2">
                             <h2 class="nm-modal-title flex-1">"回收站"</h2>
                             <button
-                                class="text-[10px] px-2 py-1 rounded-xl transition-colors hover:bg-[hsl(var(--cinnabar-pale)/0.6)] disabled:opacity-40"
+                                class="text-xs px-2 py-1 rounded-xl transition-colors hover:bg-[hsl(var(--cinnabar-pale)/0.6)] disabled:opacity-40"
                                 title="清空回收站"
                                 aria-label="清空回收站"
                                 disabled=move || busy.get() || trash.get().map(|r| r.map(|l| l.is_empty()).unwrap_or(true)).unwrap_or(true)
@@ -363,7 +363,7 @@ pub fn ChaptersPanel(
                                 Some(Ok(list)) if list.is_empty() => view! {
                                     <div class="py-8 text-center">
                                         <div class="text-3xl mb-2 opacity-50">"🗑️"</div>
-                                        <p class="text-[11px] text-muted-foreground">"回收站为空"</p>
+                                        <p class="text-xs text-muted-foreground">"回收站为空"</p>
                                     </div>
                                 }.into_any(),
                                 Some(Ok(list)) => view! {
@@ -374,16 +374,16 @@ pub fn ChaptersPanel(
                                             view! {
                                                 <div class="nm-modal-item flex items-center gap-2 rounded-lg px-2 py-1.5">
                                                     <div class="flex-1 min-w-0">
-                                                        <div class="text-[11px] font-medium truncate">
+                                                        <div class="text-xs font-medium truncate">
                                                             {if chapter.title.is_empty() { "未命名章节".to_string() } else { chapter.title.clone() }}
                                                         </div>
-                                                        <div class="text-[10px] mt-0.5 flex items-center gap-2 text-muted-foreground">
+                                                        <div class="text-xs mt-0.5 flex items-center gap-2 text-muted-foreground">
                                                             <span>{format!("{} 字", chapter.word_count)}</span>
                                                             <span>{chapter.deleted_at.map(format_timestamp).unwrap_or_else(|| "—".into())}</span>
                                                         </div>
                                                     </div>
                                                     <button
-                                                        class="shrink-0 flex items-center gap-1 px-2 py-1 text-[10px] rounded-xl transition-colors hover:bg-[hsl(var(--willow-pale)/0.7)] disabled:opacity-40"
+                                                        class="shrink-0 flex items-center gap-1 px-2 py-1 text-xs rounded-xl transition-colors hover:bg-[hsl(var(--willow-pale)/0.7)] disabled:opacity-40"
                                                         title="还原章节"
                                                         aria-label="还原章节"
                                                         disabled=move || busy.get()
@@ -408,7 +408,7 @@ pub fn ChaptersPanel(
                             }}
                         </div>
                         <div class="nm-modal-footer" style="justify-content: flex-start">
-                            <span class="text-[10px] text-muted-foreground">
+                            <span class="text-xs text-muted-foreground">
                                 "软删除的章节可随时还原；「删除」将永久移除。"
                             </span>
                         </div>
@@ -467,14 +467,14 @@ fn ChapterRow(
             }
             on:click=move |_| on_open.run(id.get_value())
         >
-            <span class="mc-num shrink-0 text-[10px] text-tone-3">{order}</span>
+            <span class="mc-num shrink-0 text-xs text-tone-3">{order}</span>
 
             <Show
                 when=move || editing.get().as_deref() == Some(id.get_value().as_str())
                 fallback=move || view! {
                     <div class="flex-1 min-w-0">
-                        <div class="truncate text-[12px] font-medium">{title_view.clone()}</div>
-                        <div class="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                        <div class="truncate text-xs font-medium">{title_view.clone()}</div>
+                        <div class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                             <span>{format!("{} 字", words)}</span>
                             <span class="rounded px-1 bg-muted/70">{status.clone()}</span>
                             {label.clone().map(|value| view! {
@@ -486,7 +486,7 @@ fn ChapterRow(
             >
                 <div class="flex-1 min-w-0">
                     <input
-                        class="w-full rounded-md border border-input bg-background px-1.5 py-0.5 text-[11px] outline-none focus:ring-2 focus:ring-ring"
+                        class="w-full rounded-md border border-input bg-background px-1.5 py-0.5 text-xs outline-none focus:ring-2 focus:ring-ring"
                         prop:value=move || edit_title.get()
                         on:input=move |ev| edit_title.set(event_target_value(&ev))
                         on:click=move |ev| ev.stop_propagation()
@@ -500,14 +500,14 @@ fn ChapterRow(
                     />
                     <div class="mt-1 flex items-center gap-1">
                         <button
-                            class="rounded px-1.5 py-0.5 text-[10px] bg-primary text-primary-foreground disabled:opacity-40"
+                            class="rounded px-1.5 py-0.5 text-xs bg-primary text-primary-foreground disabled:opacity-40"
                             disabled=move || busy.get()
                             on:click=move |ev| { ev.stop_propagation(); save_edit(()); }
                         >
                             "保存"
                         </button>
                         <button
-                            class="rounded px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                            class="rounded px-1.5 py-0.5 text-xs hover:bg-muted"
                             on:click=move |ev| { ev.stop_propagation(); editing.set(None); }
                         >
                             "取消"
@@ -518,7 +518,7 @@ fn ChapterRow(
 
             <div class="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100">
                 <button
-                    class="rounded p-0.5 text-[10px] hover:bg-muted"
+                    class="rounded p-0.5 text-xs hover:bg-muted"
                     title="上移"
                     aria-label="上移"
                     on:click=move |ev| { ev.stop_propagation(); on_move.run((id.get_value(), -1)); }
@@ -526,7 +526,7 @@ fn ChapterRow(
                     "↑"
                 </button>
                 <button
-                    class="rounded p-0.5 text-[10px] hover:bg-muted"
+                    class="rounded p-0.5 text-xs hover:bg-muted"
                     title="下移"
                     aria-label="下移"
                     on:click=move |ev| { ev.stop_propagation(); on_move.run((id.get_value(), 1)); }
@@ -534,7 +534,7 @@ fn ChapterRow(
                     "↓"
                 </button>
                 <button
-                    class="rounded p-0.5 text-[10px] hover:bg-muted"
+                    class="rounded p-0.5 text-xs hover:bg-muted"
                     title="重命名"
                     aria-label="重命名"
                     on:click=move |ev| { ev.stop_propagation(); start_edit(()); }
@@ -542,7 +542,7 @@ fn ChapterRow(
                     "✎"
                 </button>
                 <button
-                    class="rounded p-0.5 text-[10px] text-destructive hover:bg-destructive/10"
+                    class="rounded p-0.5 text-xs text-destructive hover:bg-destructive/10"
                     title="移入回收站"
                     aria-label="移入回收站"
                     on:click=move |ev| { ev.stop_propagation(); on_delete.run(id.get_value()); }

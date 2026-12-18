@@ -173,7 +173,7 @@ function ThinkingTrace({ text, defaultOpen }: { text: string; defaultOpen?: bool
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={open ? '收起思维链' : '展开思维链（模型推理过程原文）'}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition-colors"
+        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors"
         style={{
           color: 'hsl(var(--muted-foreground))',
           borderWidth: '0.5px',
@@ -190,7 +190,7 @@ function ThinkingTrace({ text, defaultOpen }: { text: string; defaultOpen?: bool
       </button>
       {open && (
         <pre
-          className="mt-1 whitespace-pre-wrap rounded-lg px-2.5 py-2 text-[11px] leading-[1.7]"
+          className="mt-1 whitespace-pre-wrap rounded-lg px-2.5 py-2 text-xs leading-[1.7]"
           style={{
             color: 'hsl(var(--muted-foreground))',
             background: 'hsl(var(--muted) / 0.45)',
@@ -825,13 +825,13 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
           <ArrowLeft size={15} aria-hidden="true" />
         </button>
         <span
-          className="text-[13px] font-semibold truncate max-w-[140px] sm:max-w-[220px]"
+          className="text-sm font-semibold truncate max-w-[140px] sm:max-w-[220px]"
           style={{ color: 'hsl(var(--foreground))', letterSpacing: '-0.2px' }}
         >
           {project ? project.name : '听风细雨'}
         </span>
         <span
-          className="hidden sm:flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full"
+          className="hidden sm:flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full"
           style={{ color: 'hsl(var(--muted-foreground))', background: 'rgb(var(--glass-tint) / 0.45)' }}
         >
           <span
@@ -843,7 +843,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
         </span>
 
         <div className="ml-auto flex items-center gap-1">
-          <span className="text-[11px] hidden md:inline mr-1" style={{ color: 'hsl(var(--muted-foreground))' }}>
+          <span className="text-xs hidden md:inline mr-1" style={{ color: 'hsl(var(--muted-foreground))' }}>
             {projChapters.length > 0 ? `共 ${projChapters.length} 章` : '尚未建章'}
           </span>
           <button
@@ -888,7 +888,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                 className="shrink-0 flex items-center gap-2"
                 style={{ height: 34, padding: '0 12px', borderBottom: '0.5px solid hsl(var(--border) / 0.5)' }}
               >
-                <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground))', letterSpacing: '0.06em' }}>
+                <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))', letterSpacing: '0.06em' }}>
                   智能体对话
                 </span>
                 <span className="ml-auto flex items-center gap-1" aria-hidden="true">
@@ -908,10 +908,10 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                   <div className="h-full flex items-center justify-center">
                     <div className="text-center px-2" style={{ maxWidth: 250 }}>
                       <Sparkles size={20} className="mx-auto mb-2.5" style={{ color: 'hsl(var(--primary) / 0.65)' }} />
-                      <div className="text-[12px] mb-2" style={{ color: 'hsl(var(--ink))' }}>
+                      <div className="text-xs mb-2" style={{ color: 'hsl(var(--ink))' }}>
                         智能体就位
                       </div>
-                      <p className="text-[11px] leading-[1.75]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                      <p className="text-xs leading-[1.75]" style={{ color: 'hsl(var(--muted-foreground))' }}>
                         说清这一章要写什么，写明章号（例如「写第 2 章：陈默去公司查姐姐的行踪」）。
                         <br />
                         <span style={{ color: 'hsl(var(--muted-foreground) / 0.8)' }}>
@@ -936,20 +936,20 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                           <div className="flex items-center gap-2 mb-2">
                             <span
                               className="inline-flex items-center justify-center rounded-full text-white"
-                              style={{ width: 18, height: 18, background: colorOf(t.from, t.color), fontSize: 9 }}
+                              style={{ width: 18, height: 18, background: colorOf(t.from, t.color), fontSize: 12 }}
                               aria-hidden="true"
                             >
                               {t.short}
                             </span>
-                            <span className="text-[12px] font-medium" style={{ color: 'hsl(var(--ink))' }}>
+                            <span className="text-xs font-medium" style={{ color: 'hsl(var(--ink))' }}>
                               {t.name}
                             </span>
-                            <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
+                            <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
                               {t.time}
                             </span>
                           </div>
                           <pre
-                            className="text-[11px] leading-[1.75] whitespace-pre-wrap"
+                            className="text-xs leading-[1.75] whitespace-pre-wrap"
                             style={{ color: 'hsl(var(--ink-light))', margin: 0, fontFamily: 'inherit' }}
                           >
                             {t.text}
@@ -959,23 +959,23 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                         <div key={t.id} className="flex gap-2.5">
                           <span
                             className="shrink-0 inline-flex items-center justify-center rounded-full text-white"
-                            style={{ width: 24, height: 24, background: colorOf(t.from, t.color), fontSize: 10, marginTop: 1 }}
+                            style={{ width: 24, height: 24, background: colorOf(t.from, t.color), fontSize: 12, marginTop: 1 }}
                             aria-hidden="true"
                           >
                             {t.short}
                           </span>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div className="flex items-baseline gap-2">
-                              <span className="text-[12px] font-medium" style={{ color: 'hsl(var(--ink))' }}>
+                              <span className="text-xs font-medium" style={{ color: 'hsl(var(--ink))' }}>
                                 {t.name}
                               </span>
-                              <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
+                              <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
                                 {t.time}
                               </span>
                             </div>
 
                             <div
-                              className="text-[12px] leading-[1.7] mt-1"
+                              className="text-xs leading-[1.7] mt-1"
                               style={{
                                 color: 'hsl(var(--ink-light))',
                                 whiteSpace: 'pre-wrap',
@@ -994,7 +994,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                             */}
                             {t.interject && (
                               <div
-                                className="text-[10.5px] mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
+                                className="text-xs mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
                                 style={{
                                   background: t.interject === 'applied'
                                     ? 'hsl(var(--state-done) / 0.12)'
@@ -1011,7 +1011,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                             )}
 
                             {t.meta && (
-                              <div className="text-[11px] mt-1.5" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
+                              <div className="text-xs mt-1.5" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
                                 {t.meta}
                               </div>
                             )}
@@ -1031,22 +1031,22 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                       <div className="flex gap-2.5">
                         <span
                           className="shrink-0 inline-flex items-center justify-center rounded-full text-white"
-                          style={{ width: 24, height: 24, background: colorOf(liveThinking.agent, liveThinking.color), fontSize: 10, marginTop: 1, opacity: 0.85 }}
+                          style={{ width: 24, height: 24, background: colorOf(liveThinking.agent, liveThinking.color), fontSize: 12, marginTop: 1, opacity: 0.85 }}
                           aria-hidden="true"
                         >
                           {liveThinking.short}
                         </span>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div className="flex items-baseline gap-2">
-                            <span className="text-[12px] font-medium" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                            <span className="text-xs font-medium" style={{ color: 'hsl(var(--muted-foreground))' }}>
                               {liveThinking.name}
                             </span>
-                            <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
+                            <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground) / 0.75)' }}>
                               思考中…
                             </span>
                           </div>
                           <pre
-                            className="mt-1 whitespace-pre-wrap rounded-lg px-2.5 py-2 text-[11px] leading-[1.7]"
+                            className="mt-1 whitespace-pre-wrap rounded-lg px-2.5 py-2 text-xs leading-[1.7]"
                             style={{
                               color: 'hsl(var(--muted-foreground))',
                               background: 'hsl(var(--muted) / 0.4)',
@@ -1090,7 +1090,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                     rows={1}
                     placeholder="插一句话打断，或补充指令…"
                     aria-label="对智能体说话"
-                    className="flex-1 resize-none bg-transparent outline-none text-[12px] leading-[1.65] py-0.5"
+                    className="flex-1 resize-none bg-transparent outline-none text-xs leading-[1.65] py-0.5"
                     style={{ color: 'hsl(var(--foreground))', maxHeight: 96, overflowY: 'auto' }}
                   />
                   <button
@@ -1112,7 +1112,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                   </button>
                 </div>
                 <div className="flex items-center gap-2 mt-1.5 px-1">
-                  <span className="text-[11px] truncate" style={{ color: 'hsl(var(--muted-foreground) / 0.7)' }}>
+                  <span className="text-xs truncate" style={{ color: 'hsl(var(--muted-foreground) / 0.7)' }}>
                     {busy
                       ? `${phase || '智能体处理中…'} · Enter 插话（下一个角色开口前生效）`
                       : 'Enter 发送 · Shift+Enter 换行'}
@@ -1122,7 +1122,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                       后续章自动「接着上一章往下写」。每章约一分钟，别在忙的时候改它 */}
                   {!busy && (
                     <label
-                      className="ml-auto flex items-center gap-1 text-[11px] shrink-0"
+                      className="ml-auto flex items-center gap-1 text-xs shrink-0"
                       style={{ color: 'hsl(var(--muted-foreground))' }}
                       title="连写章数：从指令里的章号开始逐章写，每章约一分钟"
                     >
@@ -1150,7 +1150,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                   )}
 
                   {progress && (
-                    <span className="text-[11px] shrink-0 ml-auto" style={{ color: 'hsl(var(--primary))' }}>
+                    <span className="text-xs shrink-0 ml-auto" style={{ color: 'hsl(var(--primary))' }}>
                       第 {progress.index} / {progress.total} 章
                     </span>
                   )}
@@ -1159,7 +1159,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                     <button
                       type="button"
                       onClick={interrupt}
-                      className="ml-auto text-[11px] px-2 py-0.5 rounded-md"
+                      className="ml-auto text-xs px-2 py-0.5 rounded-md"
                       style={{
                         color: 'hsl(var(--destructive))',
                         borderWidth: '0.5px',
@@ -1259,7 +1259,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
               style={{ height: 24, padding: '0 14px' }}
             >
               {/* 编辑器头部：章节切换 + 稿件状态（IDE 这里放的是面包屑，我们放章号） */}
-              <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground))', letterSpacing: '0.06em' }}>
+              <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))', letterSpacing: '0.06em' }}>
                 {viewChapter ? `第 ${viewChapter.order} 章` : '未建章'}
               </span>
               {/* 章节切换：AI 模式没有章节编辑器，这里就是唯一的「读已写章节」入口 */}
@@ -1270,7 +1270,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                     setViewOrder(Number(ev.target.value));
                     setProse(null); // 切章看库内容，不再占着本次会话的稿
                   }}
-                  className="text-[11px] bg-transparent outline-none cursor-pointer truncate"
+                  className="text-xs bg-transparent outline-none cursor-pointer truncate"
                   style={{ color: 'hsl(var(--muted-foreground) / 0.85)', maxWidth: 170, border: 'none' }}
                   title="切换查看已交付的章节"
                 >
@@ -1282,11 +1282,11 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                 </select>
               )}
               {prose ? (
-                <span className="ml-auto text-[11px]" style={{ color: 'hsl(var(--state-running))' }}>
+                <span className="ml-auto text-xs" style={{ color: 'hsl(var(--state-running))' }}>
                   {revision > 0 ? `第 ${revision} 次重写` : '本次生成'}
                 </span>
               ) : viewChapter ? (
-                <span className="ml-auto text-[11px]" style={{ color: 'hsl(var(--muted-foreground) / 0.7)' }}>
+                <span className="ml-auto text-xs" style={{ color: 'hsl(var(--muted-foreground) / 0.7)' }}>
                   已入库 · {viewChapter.wordCount ?? 0} 字
                 </span>
               ) : null}
@@ -1296,7 +1296,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
               {shownText ? (
                 <div
                   className="font-serif whitespace-pre-wrap"
-                  style={{ fontSize: 13.5, lineHeight: 1.9, color: 'hsl(var(--foreground))' }}
+                  style={{ fontSize: 13, lineHeight: 1.9, color: 'hsl(var(--foreground))' }}
                 >
                   {shownText}
                 </div>
@@ -1307,7 +1307,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                       <div className="font-serif mb-2" style={{ fontSize: 14, color: 'hsl(var(--ink))' }}>
                         还没有章节
                       </div>
-                      <p className="text-[11px] leading-[1.8]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                      <p className="text-xs leading-[1.8]" style={{ color: 'hsl(var(--muted-foreground))' }}>
                         在左侧对智能体说明要写什么，讨论收敛后写作官会在这里落笔。
                       </p>
                     </div>
@@ -1316,7 +1316,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                       <div className="font-serif mb-2" style={{ fontSize: 14, color: 'hsl(var(--ink))' }}>
                         这一章还没有正文
                       </div>
-                      <p className="text-[11px] leading-[1.8]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                      <p className="text-xs leading-[1.8]" style={{ color: 'hsl(var(--muted-foreground))' }}>
                         用上方下拉切到别的章节看看，或在左侧让智能体写这一章。
                       </p>
                     </div>
@@ -1334,7 +1334,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                   <div className="font-serif mb-1.5" style={{ fontSize: 14, color: 'hsl(var(--ink-light))' }}>
                     正文已关闭
                   </div>
-                  <p className="text-[11px] mb-4" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                  <p className="text-xs mb-4" style={{ color: 'hsl(var(--muted-foreground))' }}>
                     稿子还在库里，随时可以重新打开
                   </p>
                   <button
@@ -1343,7 +1343,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md transition-all"
                     style={{
                       fontFamily: 'var(--yz-font-display)',
-                      fontSize: 12.5,
+                      fontSize: 13,
                       color: 'hsl(var(--card))',
                       background: 'hsl(var(--mountain-deep))',
                       border: 'none',
@@ -1379,14 +1379,14 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                   {C ? (
                     <Suspense
                       fallback={(
-                        <div className="h-full flex items-center justify-center text-[12px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                        <div className="h-full flex items-center justify-center text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
                           正在载入「{p?.label}」图谱…
                         </div>
                       )}
                     >
                       <ErrorBoundary
                         fallback={(
-                          <div className="p-4 text-[12px]" style={{ color: 'hsl(var(--destructive))' }}>
+                          <div className="p-4 text-xs" style={{ color: 'hsl(var(--destructive))' }}>
                             「{p?.label}」面板出错了 —— 正文与其它标签不受影响，可关闭此标签后重开。
                           </div>
                         )}
@@ -1395,7 +1395,7 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
                       </ErrorBoundary>
                     </Suspense>
                   ) : (
-                    <div className="p-6 text-center text-[12px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                    <div className="p-6 text-center text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
                       这个看板已经下线了 —— 换个标签或关掉它。
                     </div>
                   )}
@@ -1423,16 +1423,16 @@ export function AutoWriteWorkbench({ project, onBack, onProjectDataChanged }: Au
           <span key={a.key} className="flex items-center gap-1.5" title={a.desc}>
             <span
               className="inline-flex items-center justify-center rounded-full text-white"
-              style={{ width: 14, height: 14, background: a.color, fontSize: 8 }}
+              style={{ width: 14, height: 14, background: a.color, fontSize: 12 }}
             >
               {a.short}
             </span>
-            <span className="text-[10.5px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+            <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
               {a.name}
             </span>
           </span>
         ))}
-        <span className="ml-auto flex items-center gap-3 text-[10.5px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+        <span className="ml-auto flex items-center gap-3 text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
           {pipelineView && (
             <span title="设定流水线进度">
               流水线 <span style={{ color: 'hsl(var(--foreground))' }}>

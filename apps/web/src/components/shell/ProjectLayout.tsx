@@ -25,7 +25,6 @@
 //   ❌ 删除：`FloatingBubbles`「功能转轮」（罗盘 + 卫星气泡入口）
 //   ❌ 删除：`PanelFallback`（转圈加载壳，浮窗引擎专用）
 //   ✅ 新增：`DockShell`（t3 交付的停靠内核）承载全部面板
-//   ✅ 新增：`PanelMenu`（顶栏下拉菜单）= 活动栏 / 侧边栏之外的第三入口
 //   ✅ 新增：顶栏 + 状态栏的 VS Code Dark Modern 视觉（project-shell.css）
 //
 // ## 保留不变的既有语义（t9 验收逐条对照）
@@ -68,7 +67,6 @@ import { DockShell } from '@/components/shell/DockShell';
 //   仅服务 auto 工作台一处；停靠内核 DockPanelContent 也需要同一种 fallback）。
 import { PanelFallback } from '@/components/shell/PanelFallback';
 import type { DockPanelDef, DockShellApi } from '@/components/shell/dock/types';
-import { PanelMenu } from '@/components/shell/PanelMenu';
 import { requestRewrite } from './rewriteRequest';
 import { usePluginRegistry, useProjectMode, filterByProjectMode, entryAppliesToProjectMode } from '@/plugin/registry';
 import { getPanelNavigation, registerPanelViewOpener, registerPanelViewSync, registerPanelViewBase, usePanelOpenStore } from '@/stores/panelOpenStore';
@@ -103,7 +101,7 @@ function ShellFatal({ error }: { error: Error }) {
       <div style={{ fontSize: 12 }}>应用发生错误，已停止渲染</div>
       <div
         style={{
-          fontSize: 10,
+          fontSize: 12,
           fontFamily: 'var(--vscode-font-family-mono)',
           wordBreak: 'break-all',
           maxWidth: 640,
@@ -115,7 +113,7 @@ function ShellFatal({ error }: { error: Error }) {
       <button
         type="button"
         className="nm-btn-apple-icon-sm"
-        style={{ padding: 'var(--space-1) var(--space-5)', fontSize: 11 }}
+        style={{ padding: 'var(--space-1) var(--space-5)', fontSize: 12 }}
         onClick={function () { window.location.reload(); }}
       >
         重新加载
@@ -505,8 +503,6 @@ export function ProjectLayout() {
               <span>{themeMode === 'dark' ? '日间' : '夜间'}</span>
             </button>
             <span className="shell-topbar-divider" aria-hidden="true" />
-            {/* ★ 面板菜单 = 退役的功能转轮的替代入口（ADR §0.3） */}
-            <PanelMenu panels={floatingPanels} />
             <button
               onClick={function() { navigate(PATHS.settings); }}
               className="nm-btn-apple-icon-sm"
@@ -550,7 +546,7 @@ export function ProjectLayout() {
               按钮信息重复）。 */}
         <footer className="shell-statusbar" role="contentinfo">
           <div className="shell-statusbar-group">
-            <span className="shell-statusbar-item" title="保存态：章节本地缓存与 store 内容比对">
+            <span className="shell-statusbar-item" title="自动保存状态">
               <span
                 className={saveState.saved ? 'shell-save-dot is-saved' : 'shell-save-dot'}
                 aria-hidden="true"

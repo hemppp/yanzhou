@@ -47,7 +47,7 @@ pub fn GeneralPanel() -> impl IntoView {
                             on_commit=move |value| storage::save_auto_save_secs(value)
                         />
                     </div>
-                    <p class="mt-2 text-[10px]" style="color: hsl(var(--muted-foreground))">
+                    <p class="mt-2 text-xs" style="color: hsl(var(--muted-foreground))">
                         "每日目标与今日字数同存于 novelmuse:stats；自动保存间隔存于 novelmuse:autoSaveInterval。"
                     </p>
                 </div>

@@ -72,7 +72,7 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
 
   if (!projectId) {
     return (
-      <div className="p-6 text-[12px]" style={{ color: INK_MUTED }}>
+      <div className="p-6 text-xs" style={{ color: INK_MUTED }}>
         未加载项目 —— 讨论回看需要一个项目上下文。
       </div>
     );
@@ -86,15 +86,15 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
         style={{ background: 'hsl(var(--card) / 0.6)', border: '0.5px solid hsl(var(--border) / 0.6)' }}
       >
         <MessagesSquare size={14} style={{ color: 'hsl(var(--primary))' }} aria-hidden="true" />
-        <span className="text-[11.5px]" style={{ color: 'hsl(var(--foreground))' }}>讨论回看</span>
-        <span className="text-[10.5px]" style={{ color: INK_MUTED }}>
+        <span className="text-xs" style={{ color: 'hsl(var(--foreground))' }}>讨论回看</span>
+        <span className="text-xs" style={{ color: INK_MUTED }}>
           这段剧情是谁、怎么讨论出来的 · 按发生顺序
         </span>
         <button
           type="button"
           onClick={() => void load({ stage, chapter })}
           aria-label="刷新"
-          className="ml-auto flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded"
+          className="ml-auto flex items-center gap-1 text-xs px-2 py-0.5 rounded"
           style={{ background: 'transparent', borderWidth: '0.5px', borderStyle: 'solid', borderColor: 'hsl(var(--border))', color: INK_MUTED, cursor: 'pointer' }}
         >
           {loading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
@@ -111,7 +111,7 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
               key={s.key}
               type="button"
               onClick={() => { setChapter(null); setStage(s.key); }}
-              className="text-[10.5px] px-2 py-0.5 rounded"
+              className="text-xs px-2 py-0.5 rounded"
               style={{
                 background: on ? 'hsl(var(--primary) / 0.14)' : 'transparent',
                 borderWidth: '0.5px', borderStyle: 'solid',
@@ -124,7 +124,7 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
             </button>
           );
         })}
-        <span className="text-[10.5px] ml-1" style={{ color: INK_MUTED }}>或章号</span>
+        <span className="text-xs ml-1" style={{ color: INK_MUTED }}>或章号</span>
         <input
           type="number" min={1}
           value={chapter ?? ''}
@@ -133,20 +133,20 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
             if (!v) { setChapter(null); return; }
             setChapter(Math.max(1, Number(v) || 1));
           }}
-          className="text-[10.5px] px-1.5 py-0.5 rounded"
+          className="text-xs px-1.5 py-0.5 rounded"
           style={{ width: 52, background: 'hsl(var(--card) / 0.6)', border: '0.5px solid hsl(var(--border) / 0.7)', color: 'hsl(var(--foreground))' }}
           aria-label="章号"
         />
       </div>
 
       {error && (
-        <div className="text-[11px] px-1" style={{ color: 'hsl(var(--state-blocked))' }}>读取失败：{error}</div>
+        <div className="text-xs px-1" style={{ color: 'hsl(var(--state-blocked))' }}>读取失败：{error}</div>
       )}
 
       {/* 时间线 */}
       <div className="flex-1 overflow-auto pr-1">
         {!loading && turns.length === 0 && !error && (
-          <div className="text-[11px] px-1 py-4" style={{ color: INK_MUTED }}>
+          <div className="text-xs px-1 py-4" style={{ color: INK_MUTED }}>
             这里还没有发言 ——
             这一段（或这一章）可能还没跑过讨论。跑过之后再回来看，就能读到每个角色说了什么。
           </div>
@@ -156,7 +156,7 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
             <li key={`${t.turn}-${t.agent}`} className="flex gap-2">
               {/* 头像字（角色配色由后端给出，与交流流同一套） */}
               <span
-                className="shrink-0 rounded-full flex items-center justify-center text-[11px] font-medium"
+                className="shrink-0 rounded-full flex items-center justify-center text-xs font-medium"
                 style={{ width: 22, height: 22, background: `${t.color}22`, color: t.color, border: `0.5px solid ${t.color}66` }}
                 aria-hidden="true"
               >
@@ -164,11 +164,11 @@ export function DiscussionTimelinePanel({ projectId }: { projectId?: string | nu
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11.5px] font-medium" style={{ color: 'hsl(var(--foreground))' }}>{t.name}</span>
-                  <span className="text-[10px]" style={{ color: INK_MUTED }}>第 {t.turn} 位发言</span>
+                  <span className="text-xs font-medium" style={{ color: 'hsl(var(--foreground))' }}>{t.name}</span>
+                  <span className="text-xs" style={{ color: INK_MUTED }}>第 {t.turn} 位发言</span>
                 </div>
                 <div
-                  className="text-[11.5px] whitespace-pre-wrap break-words mt-0.5"
+                  className="text-xs whitespace-pre-wrap break-words mt-0.5"
                   style={{ color: 'hsl(var(--foreground) / 0.92)', lineHeight: 1.62 }}
                 >
                   {t.text}

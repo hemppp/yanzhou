@@ -82,14 +82,14 @@ html {
   align-items: baseline;
   gap: var(--space-4);
   font-family: var(--landing-serif);
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--landing-text-primary);
 }
 
 .landing-nav-brand small {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.14em;
   color: var(--landing-text-muted);
@@ -105,7 +105,7 @@ html {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--landing-text-secondary);
   cursor: pointer;
   padding: 0;
@@ -164,7 +164,7 @@ html {
 
 .landing-preview-title {
   margin-left: var(--space-2);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--landing-text-muted);
   letter-spacing: 0.04em;
 }
@@ -192,7 +192,7 @@ html {
 }
 
 .landing-preview-rail-label {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.14em;
   color: var(--landing-text-muted);
@@ -227,7 +227,7 @@ html {
   margin-top: var(--space-2);
   padding-bottom: var(--space-5);
   border-bottom: 1px solid hsl(var(--border));
-  font-size: 11px;
+  font-size: 12px;
   color: var(--landing-text-muted);
 }
 
@@ -235,7 +235,7 @@ html {
   margin-top: var(--space-6);
   max-width: 34em;
   font-family: var(--landing-serif);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.9;
   color: hsl(var(--foreground));
 }
@@ -492,7 +492,7 @@ html {
 }
 
 .landing-scroll-text {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 3px;
   text-transform: uppercase;
@@ -570,7 +570,7 @@ html {
 }
 
 .landing-section-desc {
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.6;
   color: var(--landing-text-secondary);
   max-width: 500px;
@@ -623,7 +623,7 @@ html {
   /* 编号用**衬线**、字重轻 —— 它是列表序号，不是数据标签。
      刻意不用 monospace：那是"技术感"的语汇，与这页的文人气质相斥。 */
   font-family: var(--landing-serif);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.5;
   color: var(--landing-accent-dim);
@@ -638,7 +638,7 @@ html {
 .landing-feature-title {
   /* 标题用衬线：这些是"内容"，不是"控件"，与页面标题同一套字。 */
   font-family: var(--landing-serif);
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--landing-text-primary);
   margin: 0 0 var(--space-4) 0;
@@ -647,7 +647,7 @@ html {
 }
 
 .landing-feature-desc {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.8;
   color: var(--landing-text-secondary);
   margin: 0;
@@ -797,7 +797,7 @@ html {
     padding: var(--space-6) 0;
   }
   .landing-feature-title {
-    font-size: 17px;
+    font-size: 16px;
   }
   .landing-footer {
     flex-direction: column;

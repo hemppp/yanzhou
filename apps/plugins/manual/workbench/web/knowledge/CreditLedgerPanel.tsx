@@ -62,9 +62,9 @@ export function CreditLedgerPanel() {
         <h2 className="text-sm font-semibold text-foreground tracking-tight flex items-center gap-2">
           <Coins size={14} style={{ color: 'hsl(var(--ochre))' }} />
           系统积分
-          <span className="text-[10px] font-normal text-muted-foreground">积分收支 / 系统赠予</span>
+          <span className="text-xs font-normal text-muted-foreground">积分收支 / 系统赠予</span>
         </h2>
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <span>
             绑定系统 <span className="font-semibold text-foreground">{overview.bound}</span>
           </span>

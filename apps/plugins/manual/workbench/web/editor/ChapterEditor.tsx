@@ -135,7 +135,7 @@ export function ChapterEditor() {
             <RefreshCw size={24} style={{ color: 'hsl(var(--error, 0 0% 35%))' }} />
           </div>
           <div>
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: 'hsl(var(--ink))', marginBottom: 'var(--space-3)' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'hsl(var(--ink))', marginBottom: 'var(--space-3)' }}>
               加载失败
             </h3>
             <p style={{ fontSize: '13px', color: 'hsl(var(--mountain-deep))', lineHeight: '1.5' }}>

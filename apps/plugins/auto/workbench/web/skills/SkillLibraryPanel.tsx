@@ -27,10 +27,10 @@ export function SkillLibraryPanel() {
         style={{ borderBottom: '0.5px solid hsl(var(--border) / 0.6)' }}
       >
         <Wand2 size={14} style={{ color: 'hsl(var(--mountain-cyan))' }} aria-hidden="true" />
-        <span className="text-[12.5px] font-medium" style={{ color: 'hsl(var(--foreground))' }}>
+        <span className="text-sm font-medium" style={{ color: 'hsl(var(--foreground))' }}>
           技能库
         </span>
-        <span className="text-[11px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+        <span className="text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
           安装 / 删除技能，并在这里给智能体开启
         </span>
       </div>

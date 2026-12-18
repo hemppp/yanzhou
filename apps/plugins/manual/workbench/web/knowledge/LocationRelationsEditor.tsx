@@ -106,7 +106,7 @@ export function LocationRelationsEditor({ location, onSave }: LocationRelationsE
       <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
         <Link2 size={12} />
         地点关系
-        <span className="text-[10px] text-muted-foreground normal-case font-normal">
+        <span className="text-xs text-muted-foreground normal-case font-normal">
           （与其他地点或角色的关联 — 位于/邻近/通往）
         </span>
       </label>
@@ -124,7 +124,7 @@ export function LocationRelationsEditor({ location, onSave }: LocationRelationsE
                 className="group flex items-center gap-2 px-2.5 py-1.5 rounded-2xl border border-border/60 bg-card hover:bg-muted transition-colors"
               >
                 <span
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xl text-[10px] ${meta.color}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xl text-xs ${meta.color}`}
                 >
                   {meta.label}
                 </span>
@@ -132,11 +132,11 @@ export function LocationRelationsEditor({ location, onSave }: LocationRelationsE
                   {targetName ?? (r.targetKind === 'location' ? '未知地点' : '未知角色')}
                 </span>
                 {r.chapter !== undefined && r.chapter !== null && (
-                  <span className="text-[10px] text-muted-foreground">第 {r.chapter} 章</span>
+                  <span className="text-xs text-muted-foreground">第 {r.chapter} 章</span>
                 )}
                 {r.description && (
                   <span
-                    className="text-[10px] text-muted-foreground truncate flex-1"
+                    className="text-xs text-muted-foreground truncate flex-1"
                     title={r.description}
                   >
                     {r.description}

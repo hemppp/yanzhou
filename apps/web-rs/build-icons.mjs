@@ -55,6 +55,10 @@ const ICONS = [
   ['highlighter', 'highlighter'],
   ['construction', 'construction'],
   ['wrench', 'wrench'],
+  ['ellipsis', 'ellipsis'],
+  ['github', 'github'],
+  ['chevron-left', 'chevron_left'],
+  ['chevron-right', 'chevron_right'],
   ['trash-2', 'trash_2_dup'],
 ];
 

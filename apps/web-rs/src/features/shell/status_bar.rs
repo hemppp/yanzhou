@@ -47,7 +47,7 @@ pub fn StatusBar(
     view! {
         <footer class="shell-statusbar" role="contentinfo">
             <div class="shell-statusbar-group">
-                <span class="shell-statusbar-item" title="保存态：章节本地缓存与 store 内容比对">
+                <span class="shell-statusbar-item" title="自动保存状态">
                     <span
                         class=move || {
                             if saving.get() {

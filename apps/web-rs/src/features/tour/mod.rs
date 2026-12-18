@@ -315,8 +315,8 @@ const PROJECT_STEPS: &[Step] = &[
     },
     Step {
         selectors: &[".dock-activity-bar"],
-        title: "活动栏：全部功能入口",
-        body: "三组功能。写作：章节、AI 对话、字体排版；资料：势力、参考书、笔记、大纲、时间线、角色、地点、伏笔、物品、系统积分、地图；工具：发布中心、统计、关系图、导出。鼠标悬停可看名称。",
+        title: "活动栏：全部入口",
+        body: "竖栏按写作 / 资料 / 工具分组列出全部面板入口：章节、AI 对话、资料库（角色）、大纲、时间线、笔记……点一下打开或收起，悬停或键盘聚焦可以看到名称。",
         before: None,
     },
     Step {
@@ -351,8 +351,8 @@ const PROJECT_STEPS: &[Step] = &[
     },
     Step {
         selectors: &[".dock-activity-item[aria-label=\"大纲\"]"],
-        title: "大纲编辑器",
-        body: "左栏是大纲节点，右栏填写标题、类型、故事时间与内容，用来搭故事骨架。时间线、笔记、伏笔也是同一套主从布局。",
+        title: "大纲与其他面板",
+        body: "其余面板都按分组直接列在左侧竖栏里：大纲、时间线、笔记、参考书、地点、伏笔、物品、统计、关系图、地图、导出……刚打开的大纲就在标签行里，左栏节点、右栏内容。",
         before: Some(open_outline),
     },
     Step {
@@ -376,7 +376,7 @@ const PROJECT_STEPS: &[Step] = &[
     Step {
         selectors: &[".shell-topbar"],
         title: "还有这些功能",
-        body: "统计与成就、系统积分、关系图、世界地图、时间线、笔记、参考书、快照回滚、导出（整本单文件或按章文件夹）、技能库、发布中心，以及 AI 自动写作模式。记不住没关系，Ctrl/Cmd + K 随时搜。",
+        body: "其余功能在左侧活动栏分组和 Ctrl/Cmd + K 命令面板里：统计与成就、系统积分、关系图、世界地图、时间线、笔记、参考书、快照回滚、导出（整本单文件或按章文件夹）、技能库、发布中心，以及 AI 自动写作模式。",
         before: None,
     },
 ];
@@ -485,53 +485,8 @@ fn finish_tour(request: RwSignal<Option<TourId>>, rect: RwSignal<Option<Rect>>) 
     rect.set(None);
 }
 
-thread_local! {
-    /// 「点遮罩外关闭导览」的 document 监听。
-    static OUTSIDE_CLOSE: RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MouseEvent)>>> =
-        const { RefCell::new(None) };
-}
-
-/// 装/卸「点提示卡之外即关闭」的监听。
-///
-/// ★ 导览**不再用全屏 blocker 吞点击**：之前 `.nm-tour-blocker` 铺满视口，
-/// 顶栏「设置」等一切按钮在引导期间都点不动，用户会以为功能坏了。
-/// 现在改成遮罩纯视觉（`pointer-events:none`），点击照常落到真实界面上，
-/// 同时监听一次 mousedown：落在卡片外就把导览收掉，不阻断这次点击。
-fn sync_outside_close(active: bool, request: RwSignal<Option<TourId>>, rect: RwSignal<Option<Rect>>) {
-    OUTSIDE_CLOSE.with(|slot| {
-        if active {
-            if slot.borrow().is_some() {
-                return;
-            }
-            let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::MouseEvent)>::new(
-                move |event: web_sys::MouseEvent| {
-                    let inside_card = event
-                        .target()
-                        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-                        .and_then(|element| element.closest(".nm-tour-card").ok().flatten())
-                        .is_some();
-                    if !inside_card {
-                        finish_tour(request, rect);
-                    }
-                },
-            );
-            if let Some(document) = document() {
-                let _ = document.add_event_listener_with_callback(
-                    "mousedown",
-                    handler.as_ref().unchecked_ref(),
-                );
-            }
-            *slot.borrow_mut() = Some(handler);
-        } else if let Some(previous) = slot.borrow_mut().take() {
-            if let Some(document) = document() {
-                let _ = document.remove_event_listener_with_callback(
-                    "mousedown",
-                    previous.as_ref().unchecked_ref(),
-                );
-            }
-        }
-    });
-}
+// 导览只通过「跳过 / 完成 / Esc」结束：不再监听「点卡片外即关闭」——
+// 手滑一下就会把整段引导永久标记为已看，用户再也找不回来。
 
 /// 排一次测量；元素刚打开时可能还没排版，最多重试 3 次，仍失败就跳过该步。
 fn schedule_measure(
@@ -689,12 +644,6 @@ pub fn TourHost() -> impl IntoView {
     });
 
     let total = Signal::derive(move || request.get().map(|id| steps(id).len()).unwrap_or(0));
-
-    // 导览开关变化时装/卸「点外部关闭」监听（不再用 blocker 吞点击）。
-    Effect::new(move |_| {
-        sync_outside_close(request.get().is_some(), request, rect);
-    });
-    on_cleanup(move || sync_outside_close(false, request, rect));
 
     view! {
         <Show when=move || request.get().is_some() && rect.get().is_some()>

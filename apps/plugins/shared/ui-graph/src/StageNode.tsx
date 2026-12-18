@@ -84,7 +84,7 @@ function Badge({ ink, children, title }: { ink: string; children: React.ReactNod
       title={title}
       className="inline-flex items-center justify-center"
       style={{
-        fontSize: 8.5,
+        fontSize: 12,
         lineHeight: 1,
         padding: 'var(--space-0) var(--space-1)',
         borderRadius: 'var(--r-3xs)',
@@ -177,7 +177,7 @@ export const StageNode = memo(function StageNode({ data }: NodeProps) {
             {d.isCurrent && (
               <span
                 className="ml-auto shrink-0"
-                style={{ fontSize: 8.5, color: ink, letterSpacing: '0.08em' }}
+                style={{ fontSize: 12, color: ink, letterSpacing: '0.08em' }}
                 title="流水线游标停在这一段"
               >
                 当前
@@ -187,7 +187,7 @@ export const StageNode = memo(function StageNode({ data }: NodeProps) {
 
           <div
             className="truncate mt-0.5"
-            style={{ fontSize: 10, color: ink, opacity: d.status === 'idle' ? 0.75 : 0.95 }}
+            style={{ fontSize: 12, color: ink, opacity: d.status === 'idle' ? 0.75 : 0.95 }}
             title={d.sub ?? statusText(d.status)}
           >
             {d.sub ?? statusText(d.status)}

@@ -142,8 +142,8 @@ fn render_view(project_id: String, view: MemoryView, on_resolved: Callback<()>) 
                                     view! {
                                         <div class="rounded-lg border border-border/50 px-3 py-2">
                                             <div class="text-xs font-medium text-foreground">{name}</div>
-                                            <div class="mt-0.5 text-[11px] text-muted-foreground">{detail}</div>
-                                            <div class="text-[11px] text-muted-foreground/80">{wheel}</div>
+                                            <div class="mt-0.5 text-xs text-muted-foreground">{detail}</div>
+                                            <div class="text-xs text-muted-foreground/80">{wheel}</div>
                                         </div>
                                     }
                                 })
@@ -275,7 +275,7 @@ fn ConflictCard(
                     "丢弃"
                 </button>
                 <Show when=move || busy.get()>
-                    <span class="text-[11px] text-muted-foreground">"提交中…"</span>
+                    <span class="text-xs text-muted-foreground">"提交中…"</span>
                 </Show>
             </div>
         </div>
@@ -300,7 +300,7 @@ fn render_audit_row(row: MemoryAuditRow) -> AnyView {
         "text-destructive"
     };
     view! {
-        <div class="flex items-start gap-2 border-b border-dashed border-border/50 py-1 text-[11px]">
+        <div class="flex items-start gap-2 border-b border-dashed border-border/50 py-1 text-xs">
             <span class="w-28 shrink-0 truncate text-muted-foreground/80" title=time_for_attr>{time}</span>
             <span class=format!("w-12 shrink-0 {tone}")>{action}</span>
             <span class="w-20 shrink-0 truncate text-foreground" title=agent.to_string()>{agent}</span>

@@ -35,6 +35,8 @@ export interface DockOptions {
   onLayoutChange?: (json: unknown) => void;
   /** 活动面板变化。 */
   onActiveChange?: (panelId: string | null) => void;
+  /** 已打开面板集合或活动面板变化（活动栏的开关态/高亮以此为准）。 */
+  onPanelsChange?: (openIds: string[], activeId: string | null) => void;
   /** 初始布局（上次保存的 toJSON 结果）。 */
   layout?: unknown;
 }
@@ -138,12 +140,23 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
     } catch { /* 布局序列化失败不应影响交互 */ }
   };
 
+  /** 把「当前打开的面板 + 活动面板」同步给宿主（活动栏不再靠"点击过"猜）。 */
+  const emitPanels = () => {
+    try {
+      const openIds = api.panels.map((panel) => panel.id);
+      const activeId = api.activePanel?.id ?? null;
+      options.onPanelsChange?.(openIds, activeId);
+    } catch { /* 同步失败不应影响停靠交互 */ }
+  };
+
   const layoutSub = api.onDidLayoutChange(() => {
     emitLayout();
+    emitPanels();
     syncHeaderActions();
   });
   const activeSub = api.onDidActivePanelChange((panel) => {
     options.onActiveChange?.(panel?.id ?? null);
+    emitPanels();
   });
 
   /** 标签行右侧按钮（与 React 版「分屏 / +」对齐）。
@@ -239,6 +252,7 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
   };
 
   syncHeaderActions();
+  emitPanels();
 
   const handle: DockHandle = {
     addPanel,

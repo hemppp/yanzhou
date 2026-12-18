@@ -5,7 +5,7 @@
 //!   - `apps/server/src/ai/user-config-loader.ts`（`user_settings.ai_provider_config` JSON）
 //!
 //! 设计要点：
-//!   1. 只面向 **OpenAI 兼容接口**，所以 OpenAI / DeepSeek / Ollama / 自定义
+//!   1. 只面向 **OpenAI 兼容接口**，所以 OpenAI / DeepSeek / Ollama / Magpie / 自定义
 //!      只有默认地址与鉴权头不同，请求路径统一是 `{base_url}/chat/completions`。
 //!   2. `AiConfig::from_env()` 保留，行为与原骨架一致；新增
 //!      [`AiConfig::from_user_settings`] 把数据库里存的 JSON 覆盖到环境变量默认值之上。
@@ -28,6 +28,8 @@ pub enum ProviderKind {
     Openai,
     Deepseek,
     Ollama,
+    /// 本机 Magpie 模型网关（默认 http://127.0.0.1:3425/v1，无需 API Key）。
+    Magpie,
     Custom,
 }
 
@@ -37,6 +39,7 @@ impl ProviderKind {
         match value.trim().to_ascii_lowercase().as_str() {
             "deepseek" => ProviderKind::Deepseek,
             "ollama" => ProviderKind::Ollama,
+            "magpie" => ProviderKind::Magpie,
             "custom" => ProviderKind::Custom,
             _ => ProviderKind::Openai,
         }
@@ -47,13 +50,14 @@ impl ProviderKind {
             ProviderKind::Openai => "openai",
             ProviderKind::Deepseek => "deepseek",
             ProviderKind::Ollama => "ollama",
+            ProviderKind::Magpie => "magpie",
             ProviderKind::Custom => "custom",
         }
     }
 
-    /// Ollama 不需要（也不校验）API Key。
+    /// Ollama / Magpie 不需要（也不校验）API Key。
     pub fn requires_api_key(self) -> bool {
-        !matches!(self, ProviderKind::Ollama)
+        !matches!(self, ProviderKind::Ollama | ProviderKind::Magpie)
     }
 }
 
@@ -210,8 +214,13 @@ impl AiConfig {
     }
 
     /// 是否需要附带 `Authorization: Bearer ...`。
+    ///
+    /// Magpie 默认不鉴权；只有用户显式填了 Key 时才附带（兼容带 token 的网关部署）。
     pub fn uses_bearer_auth(&self) -> bool {
-        self.provider.requires_api_key()
+        match self.provider {
+            ProviderKind::Magpie => !self.api_key.trim().is_empty(),
+            _ => self.provider.requires_api_key(),
+        }
     }
 
     /// 是否已经配置了可用的 Key（Ollama 视为已配置）。
@@ -254,6 +263,11 @@ fn env_defaults(provider: ProviderKind) -> (String, String, String) {
             env_or("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
             "ollama".to_string(),
             env_or("OLLAMA_MODEL", "qwen2.5:7b"),
+        ),
+        ProviderKind::Magpie => (
+            env_or("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1"),
+            env_or("MAGPIE_API_KEY", ""),
+            env_or("MAGPIE_MODEL", ""),
         ),
         ProviderKind::Custom => (
             env::var("CUSTOM_AI_BASE_URL")
@@ -382,6 +396,25 @@ mod tests {
             normalize_base_url("http://localhost:11434/api"),
             "http://localhost:11434/api"
         );
+    }
+
+    #[test]
+    fn magpie_provider_defaults_and_parse() {
+        assert_eq!(ProviderKind::parse("magpie"), ProviderKind::Magpie);
+        assert_eq!(ProviderKind::parse("Magpie"), ProviderKind::Magpie);
+        assert_eq!(ProviderKind::Magpie.as_str(), "magpie");
+        assert!(!ProviderKind::Magpie.requires_api_key());
+
+        let json = serde_json::json!({ "provider": "magpie" });
+        let config = AiConfig::from_user_settings(&json);
+        assert_eq!(config.provider, ProviderKind::Magpie);
+        assert_eq!(config.base_url, "http://127.0.0.1:3425/v1");
+        assert!(config.has_api_key());
+        assert!(!config.uses_bearer_auth());
+
+        let with_key = serde_json::json!({ "provider": "magpie", "apiKey": "magpie" });
+        let config = AiConfig::from_user_settings(&with_key);
+        assert!(config.uses_bearer_auth());
     }
 
     #[test]

@@ -86,29 +86,43 @@ pub(crate) fn effective_config(config: Option<&Value>) -> AiConfig {
         .map(ProviderKind::parse)
         .unwrap_or_default();
 
+    // Magpie 是本地网关：默认指向本机 127.0.0.1:3425/v1，模型由用户在列表里挑
+    // （不回落到 OPENAI_* / gpt-4-turbo，否则会把 OpenAI 模型名发给 Magpie）。
+    let (default_base_url, default_api_key, default_model) = match provider {
+        ProviderKind::Magpie => (
+            env_non_empty("MAGPIE_BASE_URL")
+                .unwrap_or_else(|| "http://127.0.0.1:3425/v1".to_string()),
+            env_non_empty("MAGPIE_API_KEY").unwrap_or_default(),
+            env_non_empty("MAGPIE_MODEL").unwrap_or_default(),
+        ),
+        _ => (
+            env_non_empty("OPENAI_BASE_URL")
+                .unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+            env_non_empty("OPENAI_API_KEY").unwrap_or_default(),
+            env_non_empty("OPENAI_MODEL").unwrap_or_else(|| "gpt-4-turbo".to_string()),
+        ),
+    };
+
     let base_url = obj
         .get("baseUrl")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
-        .or_else(|| env_non_empty("OPENAI_BASE_URL"))
-        .unwrap_or_else(|| "https://api.openai.com/v1".to_string());
+        .unwrap_or(default_base_url);
 
     let api_key = obj
         .get("apiKey")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
-        .or_else(|| env_non_empty("OPENAI_API_KEY"))
-        .unwrap_or_default();
+        .unwrap_or(default_api_key);
 
     let model = obj
         .get("model")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
-        .or_else(|| env_non_empty("OPENAI_MODEL"))
-        .unwrap_or_else(|| "gpt-4-turbo".to_string());
+        .unwrap_or(default_model);
 
     AiConfig {
         base_url: normalize_base_url(&base_url),
@@ -257,12 +271,12 @@ fn opt_provider(obj: &Map<String, Value>) -> AppResult<Option<String>> {
     match obj.get("provider") {
         None => Ok(None),
         Some(Value::String(value))
-            if matches!(value.as_str(), "openai" | "ollama" | "custom") =>
+            if matches!(value.as_str(), "openai" | "ollama" | "magpie" | "custom") =>
         {
             Ok(Some(value.clone()))
         }
         Some(_) => Err(AppError::bad_request(
-            "provider 必须是 openai、ollama 或 custom",
+            "provider 必须是 openai、ollama、magpie 或 custom",
         )),
     }
 }
@@ -474,6 +488,16 @@ async fn test_config(State(state): State<AiApiState>) -> AppResult<Json<Value>> 
         })));
     }
 
+    if config.model.trim().is_empty() {
+        return Ok(Json(json!({
+            "success": false,
+            "data": {
+                "connected": false,
+                "error": "尚未配置模型：请先在 AI 设置里选择或填写模型（Magpie 可点「拉取列表」挑一个）"
+            }
+        })));
+    }
+
     let base_url = config.base_url.clone();
     let client = AiClient::new(config);
     let options = ChatOptions {
@@ -610,7 +634,15 @@ fn parse_models(text: &str) -> Result<Vec<Value>, String> {
     for item in items {
         let id = model_item_id(&item);
         if !id.is_empty() {
-            models.push(json!({ "id": id, "name": id }));
+            // Magpie / 部分网关会返回 display_name（如 "DeepSeek V4.1 Flash"），
+            // 展示名优先用它；没有就与 id 相同。
+            let display = item
+                .get("display_name")
+                .or_else(|| item.get("displayName"))
+                .map(js_string)
+                .unwrap_or_default();
+            let name = if display.is_empty() { id.clone() } else { display };
+            models.push(json!({ "id": id, "name": name }));
         }
     }
     Ok(models)
@@ -697,4 +729,51 @@ fn diagnose_text(detail: &str, base_url: &str) -> String {
         return format!("网络请求失败：{detail}（请检查 API 地址、网络连接、防火墙设置）");
     }
     detail.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opt_provider_accepts_magpie() {
+        let mut obj = Map::new();
+        obj.insert("provider".to_string(), json!("magpie"));
+        assert_eq!(opt_provider(&obj).unwrap().as_deref(), Some("magpie"));
+
+        obj.insert("provider".to_string(), json!("unknown"));
+        assert!(opt_provider(&obj).is_err());
+    }
+
+    #[test]
+    fn parses_magpie_models_with_display_name() {
+        let raw = r#"{"data":[
+            {"id":"custom/DeepSeek-V4.1-Flash","display_name":"DeepSeek V4.1 Flash","owned_by":"custom"},
+            {"id":"custom/glm-5.3"}
+        ]}"#;
+        let models = parse_models(raw).unwrap();
+        assert_eq!(models[0]["id"], "custom/DeepSeek-V4.1-Flash");
+        assert_eq!(models[0]["name"], "DeepSeek V4.1 Flash");
+        assert_eq!(models[1]["id"], "custom/glm-5.3");
+        assert_eq!(models[1]["name"], "custom/glm-5.3");
+    }
+
+    #[test]
+    fn effective_config_magpie_uses_local_defaults() {
+        let config = effective_config(Some(&json!({
+            "provider": "magpie",
+            "baseUrl": "http://127.0.0.1:3425",
+            "model": "custom/DeepSeek-V4.1-Flash"
+        })));
+        assert_eq!(config.provider, ProviderKind::Magpie);
+        assert_eq!(config.base_url, "http://127.0.0.1:3425/v1");
+        assert_eq!(config.model, "custom/DeepSeek-V4.1-Flash");
+        assert!(config.has_api_key());
+        assert!(!config.uses_bearer_auth());
+
+        let empty = effective_config(Some(&json!({ "provider": "magpie" })));
+        assert_eq!(empty.provider, ProviderKind::Magpie);
+        assert_eq!(empty.base_url, "http://127.0.0.1:3425/v1");
+        assert!(empty.has_api_key());
+    }
 }

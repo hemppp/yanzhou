@@ -55,21 +55,23 @@ run(process.execPath, [path.join(here, 'build-engine.mjs')], {
 // 4. 静态资源
 fs.copyFileSync(path.join(here, 'index.html'), path.join(dist, 'index.html'));
 
+// 旧构建的 CSS 文件名带内容哈希：按前缀匹配，避免每次重建 apps/web 都要手改这里。
 const assets = [
-  ['index-BaiXAsbX.css', 'app.css'],
-  ['vendor-react-BZV40eAE.css', 'vendor.css'],
-  ['LandingPage-CMgxQHYn.css', 'landing.css'],
-  ['ProjectLayout-Ca_dA2Ec.css', 'project.css'],
+  ['index-', 'app.css'],
+  ['vendor-react-', 'vendor.css'],
+  ['LandingPage-', 'landing.css'],
+  ['ProjectLayout-', 'project.css'],
 ];
 const oldAssets = path.join(repoRoot, 'apps', 'web', 'dist', 'assets');
 fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
-for (const [from, to] of assets) {
-  const src = path.join(oldAssets, from);
-  if (!fs.existsSync(src)) {
-    console.warn(`[web-rs] 缺少旧构建样式 ${from}（先构建 apps/web），跳过 ${to}`);
+const oldFiles = fs.existsSync(oldAssets) ? fs.readdirSync(oldAssets) : [];
+for (const [prefix, to] of assets) {
+  const from = oldFiles.find((name) => name.startsWith(prefix) && name.endsWith('.css'));
+  if (!from) {
+    console.warn(`[web-rs] 缺少旧构建样式 ${prefix}*.css（先构建 apps/web），跳过 ${to}`);
     continue;
   }
-  fs.copyFileSync(src, path.join(dist, 'assets', to));
+  fs.copyFileSync(path.join(oldAssets, from), path.join(dist, 'assets', to));
 }
 
 // favicon / fonts（如果旧产物存在）

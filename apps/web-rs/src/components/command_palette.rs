@@ -126,11 +126,14 @@ pub fn CommandPalette() -> impl IntoView {
     view! {
         <Show when=move || open.get()>
             <div
-                class="fixed inset-0 z-[9998] flex items-start justify-center bg-black/30 px-4 pt-[12vh]"
+                class="nm-command-palette fixed inset-0 flex items-start justify-center bg-black/30 px-4 pt-[12vh]"
+                role="dialog"
+                aria-modal="true"
+                aria-label="命令面板"
                 on:click=move |_| open.set(false)
             >
                 <div
-                    class="w-full max-w-lg overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
+                    class="nm-command-palette-card w-full max-w-lg overflow-hidden rounded-xl border border-border bg-card shadow-2xl"
                     on:click=move |ev| ev.stop_propagation()
                 >
                     <input
@@ -149,7 +152,7 @@ pub fn CommandPalette() -> impl IntoView {
                                 .collect_view()
                         }}
                     </ul>
-                    <div class="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+                    <div class="border-t border-border px-4 py-2 text-xs text-muted-foreground">
                         "Enter 打开 · Esc 关闭 · Ctrl/Cmd+K 呼出"
                     </div>
                 </div>

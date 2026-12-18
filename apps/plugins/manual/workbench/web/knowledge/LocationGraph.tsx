@@ -179,7 +179,7 @@ export function LocationGraph() {
           label,
           type: 'bubble',
           style: { stroke: color, strokeWidth: 0.9, strokeOpacity: 0.4 },
-          labelStyle: { fill: color, fontSize: 9.5, fontWeight: 600, opacity: 0 },
+          labelStyle: { fill: color, fontSize: 12, fontWeight: 600, opacity: 0 },
           labelBgStyle: { fill: 'hsl(var(--card))', fillOpacity: 0.9 },
           labelBgPadding: [4, 2] as [number, number],
           labelBgBorderRadius: 4,
@@ -356,16 +356,16 @@ export function LocationGraph() {
     <>
       <div className="flex items-center gap-1.5">
         <div className="w-3 h-3 rounded-full" style={{ backgroundColor: 'hsl(var(--muted-foreground))' }} />
-        <span className="text-[10px] text-muted-foreground">地点（按 color 字段染色）</span>
+        <span className="text-xs text-muted-foreground">地点（按 color 字段染色）</span>
       </div>
       <div className="flex items-center gap-1.5">
         <div className="w-3 h-3 rounded-full" style={{ backgroundColor: 'hsl(var(--entity-character))' }} />
-        <span className="text-[10px] text-muted-foreground">角色</span>
+        <span className="text-xs text-muted-foreground">角色</span>
       </div>
       {(Object.keys(LOCATION_RELATION_LABELS) as LocationRelation['type'][]).map((type) => (
         <div key={type} className="flex items-center gap-1.5">
           <div className="w-2 h-2 rounded-full" style={{ backgroundColor: LOCATION_RELATION_COLORS[type] }} />
-          <span className="text-[10px] text-muted-foreground">{LOCATION_RELATION_LABELS[type]}</span>
+          <span className="text-xs text-muted-foreground">{LOCATION_RELATION_LABELS[type]}</span>
         </div>
       ))}
     </>
@@ -383,7 +383,7 @@ export function LocationGraph() {
         </div>
         <div>
           <h3 className="font-bold">{selectedLocation.name}</h3>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-secondary">地点</span>
+          <span className="text-xs px-1.5 py-0.5 rounded-full font-medium bg-secondary">地点</span>
         </div>
       </div>
 
@@ -429,7 +429,7 @@ export function LocationGraph() {
                   </span>
                   <span className="font-medium">{target.name}</span>
                   {relation.chapter !== undefined && relation.chapter !== null && (
-                    <span className="text-[10px] text-muted-foreground">第 {relation.chapter} 章</span>
+                    <span className="text-xs text-muted-foreground">第 {relation.chapter} 章</span>
                   )}
                 </div>
               );
@@ -457,7 +457,7 @@ export function LocationGraph() {
         </div>
         <div>
           <h3 className="font-bold">{selectedChar.name}</h3>
-          <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-secondary">角色</span>
+          <span className="text-xs px-1.5 py-0.5 rounded-full font-medium bg-secondary">角色</span>
         </div>
       </div>
       {selectedChar.aliases && selectedChar.aliases.length > 0 && (

@@ -29,10 +29,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookMarked, RotateCcw, Sparkles, Trash2, Wrench } from 'lucide-react';
 import { nanoid } from 'nanoid';
-import { PromptBar, StreamingText, dispatchToastEvent } from '@novel-plugins/ui-kit';
+import { useNavigate } from 'react-router-dom';
+import { PromptBar, SkillsBar, StreamingText, dispatchToastEvent } from '@novel-plugins/ui-kit';
 import { ToolChip } from '@novel-plugins/ui-kit/primitives';
 import { useChapterStore, useProjectStore, useReferenceStore } from '@novel-plugins/data-core/stores';
-import { loadChatHistory, saveChatHistory } from '@novel-plugins/data-core';
+import {
+  buildSkillContext,
+  getSkillMeta,
+  loadChatHistory,
+  saveChatHistory,
+  useSkillBarProps,
+} from '@novel-plugins/data-core';
+import { PATHS } from '@/routes/paths';
 import {
   getCurrentProjectId,
   getToken,
@@ -129,6 +137,52 @@ function readAgent(value: unknown): ChatAgentMeta | null {
 }
 
 /**
+ * 把 localStorage 里读出的历史消息补齐成完整 `ChatMessage`。
+ *
+ * `saveChatHistory` 落盘时会**剔除 `thinking`**（思维链只在内存里看），
+ * 旧版本还可能没有 `tools` / `agent` 字段；直接拿去渲染会读
+ * `message.thinking.length` / `message.tools.length` 崩掉整块面板。
+ * 这里统一补默认值，坏消息（缺 id / role 非法）直接丢弃。
+ */
+function normalizeHistoryMessage(raw: unknown): ChatMessage | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const m = raw as Record<string, unknown>;
+  if (m.role !== 'user' && m.role !== 'assistant') return null;
+  if (typeof m.id !== 'string' || !m.id) return null;
+  const tools = Array.isArray(m.tools)
+    ? m.tools.filter(
+        (t): t is ToolEvent =>
+          !!t &&
+          typeof t === 'object' &&
+          typeof (t as ToolEvent).id === 'string' &&
+          typeof (t as ToolEvent).name === 'string',
+      )
+    : [];
+  const status: ChatMessage['status'] =
+    m.status === 'streaming' ? 'done' : m.status === 'error' ? 'error' : 'done';
+  return {
+    id: m.id,
+    role: m.role,
+    content: typeof m.content === 'string' ? m.content : '',
+    thinking: typeof m.thinking === 'string' ? m.thinking : '',
+    tools,
+    agent: readAgent(m.agent) ?? DEFAULT_AGENT,
+    status,
+    error: typeof m.error === 'string' ? m.error : undefined,
+  };
+}
+
+/** 读取并按当前 `ChatMessage` 形状归一化历史（兼容旧版持久化数据） */
+function loadNormalizedHistory(
+  projectId: string | null | undefined,
+  scope: string,
+): ChatMessage[] {
+  return loadChatHistory<ChatMessage>(projectId, scope)
+    .map((m) => normalizeHistoryMessage(m))
+    .filter((m): m is ChatMessage => m !== null);
+}
+
+/**
  * `{tool_call}` → `{id, name}`。
  *
  * 形状由 provider 决定（`provider-factory.ts` 的 delta，可能是
@@ -187,7 +241,7 @@ export function AiChatPanel() {
    */
   const chatScope = currentChapterId ?? 'project';
   const [messages, setMessages] = useState<ChatMessage[]>(
-    () => loadChatHistory<ChatMessage>(project?.id, chatScope),
+    () => loadNormalizedHistory(project?.id, chatScope),
   );
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -201,6 +255,17 @@ export function AiChatPanel() {
    *   不含任何直接写库的工具，所以默认开是安全的。
    */
   const [enableTools, setEnableTools] = useState(true);
+  /**
+   * 当前激活的技能（null = 普通对话）。
+   *
+   * ★ 技能与「工具」是叠加关系：技能给模型叠加专家 system prompt（如
+   *   「去 AI 味」「对白打磨师」「落笔纪律」），工具让它能读章节并提交
+   *   `propose_chapter_edit` 提案 —— 两者都开，AI 才能真正润色/改文；
+   *   写入仍要作者在确认框里逐次确认（三道防线不变）。
+   */
+  const [activeSkillId, setActiveSkillId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const skillBarProps = useSkillBarProps(activeSkillId);
   /** 待确认的正文修改提案（非 null 时弹确认框） */
   const [proposal, setProposal] = useState<ChapterProposal | null>(null);
   /**
@@ -219,6 +284,7 @@ export function AiChatPanel() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const enableToolsRef = useRef(enableTools);
+  const activeSkillIdRef = useRef<string | null>(activeSkillId);
 
   const currentChapter = useMemo(
     () => chapters.find((c) => c.id === currentChapterId) ?? null,
@@ -236,6 +302,7 @@ export function AiChatPanel() {
 
   // 工具开关同步进 ref：`sendText` 的 deps 里不放它，避免每次切换都重建回调
   useEffect(() => { enableToolsRef.current = enableTools; }, [enableTools]);
+  useEffect(() => { activeSkillIdRef.current = activeSkillId; }, [activeSkillId]);
 
   // 打开拆书选择器时确保参考书已加载（参考书面板没打开过时 store 可能是空的）
   useEffect(() => {
@@ -246,7 +313,7 @@ export function AiChatPanel() {
 
   // 换章 / 换项目 → 载入该会话自己的历史（每个章节一份对话，互不串台）
   useEffect(() => {
-    setMessages(loadChatHistory<ChatMessage>(project?.id, chatScope));
+    setMessages(loadNormalizedHistory(project?.id, chatScope));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project?.id, chatScope]);
 
@@ -394,6 +461,14 @@ export function AiChatPanel() {
       abortRef.current = controller;
       try {
         const projectId = getCurrentProjectId() ?? project?.id ?? null;
+        // ★ 技能：skillId 让服务端叠加专家 system prompt；extraContext 按技能声明的
+        //   contextKeys 注入实体资料（与自动写作 ChatPanel 同口径，收集器在 shared）。
+        const skillId = activeSkillIdRef.current;
+        const skillMeta = skillId ? getSkillMeta(skillId) : null;
+        const extraContext =
+          skillId && projectId && skillMeta && skillMeta.contextKeys.length > 0
+            ? buildSkillContext(projectId, skillMeta.contextKeys).slice(0, 10000)
+            : '';
         const token = getToken();
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (token) headers.Authorization = `Bearer ${token}`;
@@ -417,6 +492,8 @@ export function AiChatPanel() {
             //   Branch B（runChatAgentWithTools）。只给 enableTools 不给 projectId
             //   会静默降级成普通对话 —— 表现为「AI 说它查不到资料」。
             ...(enableToolsRef.current && projectId ? { enableTools: true } : {}),
+            ...(skillId ? { skillId } : {}),
+            ...(extraContext ? { extraContext } : {}),
           }),
         });
 
@@ -576,7 +653,7 @@ export function AiChatPanel() {
           y31..63（原 `h-9` = 36px 偏高 3px）；且参考图右栏 y63 无分隔线（`#fdfdfd`），
           故不画 `border-b` —— 全应用只有中心栏组头在 y63 有一条 `#dcdcdc` 细线。 */}
       <div className="flex h-[33px] shrink-0 items-center justify-between px-3">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-tone">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-tone">
           <Sparkles size={12} aria-hidden="true" className="text-tone-3" />
           AI 对话
         </span>
@@ -592,7 +669,7 @@ export function AiChatPanel() {
             }
             aria-label={enableTools ? '关闭工具调用' : '开启工具调用'}
             aria-pressed={enableTools}
-            className="flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] transition-colors"
+            className="flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs transition-colors"
             style={{
               color: enableTools ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
               background: enableTools ? 'hsl(var(--primary) / 0.1)' : 'transparent',
@@ -602,7 +679,7 @@ export function AiChatPanel() {
             {enableTools ? '工具' : '工具关'}
           </button>
           <span
-            className="text-[10px] text-tone-3"
+            className="text-xs text-tone-3"
             title={`当前智能体：${activeAgent.name}（${activeAgent.id}）`}
           >
             {activeAgent.name}
@@ -633,7 +710,7 @@ export function AiChatPanel() {
         className="flex-1 min-h-0 overflow-y-auto mc-scrollbar px-3 py-3 space-y-3"
       >
         {messages.length === 0 ? (
-          <p className="pt-6 text-center text-[10.5px] leading-[1.7] text-tone-3">
+          <p className="pt-6 text-center text-xs leading-[1.7] text-tone-3">
             问点什么，开始与 AI 讨论这一章。
           </p>
         ) : (
@@ -657,6 +734,18 @@ export function AiChatPanel() {
         className="shrink-0 border-t px-2.5 pb-2.5 pt-2"
         style={{ borderColor: 'hsl(var(--paper-line))' }}
       >
+        {/* 技能选择器（润色 / 改文 / 审阅等）：激活后本轮对话叠加专家提示词与实体上下文 */}
+        <SkillsBar
+          skills={skillBarProps.skills}
+          activeSkill={skillBarProps.activeSkill}
+          activeSkillId={skillBarProps.activeSkillId}
+          loading={skillBarProps.loading}
+          onExpand={skillBarProps.onExpand}
+          onActivate={(id) => setActiveSkillId(id)}
+          onCancel={() => setActiveSkillId(null)}
+          disabled={streaming}
+          onOpenSettings={() => navigate(PATHS.settings)}
+        />
         <PromptBar
           value={input}
           onChange={setInput}
@@ -674,7 +763,7 @@ export function AiChatPanel() {
                 aria-pressed={scanPickerOpen}
                 aria-label={scanPickerOpen ? '关闭扫榜拆书' : '扫榜拆书：选择收藏的书'}
                 title="扫榜拆书：从扫榜收藏的书里选一本，AI 就地拆书，报告自动存入参考书"
-                className="flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] transition-colors disabled:pointer-events-none disabled:opacity-40"
+                className="flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs transition-colors disabled:pointer-events-none disabled:opacity-40"
                 style={{
                   color: scanPickerOpen ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
                   background: scanPickerOpen ? 'hsl(var(--primary) / 0.1)' : 'transparent',
@@ -685,11 +774,11 @@ export function AiChatPanel() {
               </button>
               {scanPickerOpen && (
                 <div className="absolute bottom-full left-0 z-20 mb-1.5 max-h-60 w-64 overflow-y-auto rounded-window border border-paper-line bg-paper p-1.5 shadow-card">
-                  <div className="px-2 py-1 text-[10px] text-tone-3">
+                  <div className="px-2 py-1 text-xs text-tone-3">
                     扫榜收藏的书（在「参考书 → 书源」中收藏）
                   </div>
                   {scanBooks.length === 0 ? (
-                    <div className="px-2 py-3 text-[10.5px] text-tone-3">
+                    <div className="px-2 py-3 text-xs text-tone-3">
                       还没有收藏的书，去「参考书 → 书源」收藏一本
                     </div>
                   ) : (
@@ -700,10 +789,10 @@ export function AiChatPanel() {
                         onClick={() => handleScanBreakdown(b.id)}
                         disabled={streaming}
                         title={b.source ?? undefined}
-                        className="flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left text-[10.5px] text-tone transition-colors hover:bg-paper-hover-2 disabled:opacity-50"
+                        className="flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left text-xs text-tone transition-colors hover:bg-paper-hover-2 disabled:opacity-50"
                       >
                         <span className="min-w-0 flex-1 truncate">{b.title}</span>
-                        <span className="shrink-0 text-[10px] text-tone-3">{b.author}</span>
+                        <span className="shrink-0 text-xs text-tone-3">{b.author}</span>
                       </button>
                     ))
                   )}
@@ -741,7 +830,7 @@ function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end" data-message-role="user" aria-label="用户消息">
       <div
-        className="max-w-[86%] whitespace-pre-wrap rounded-window px-2.5 py-1.5 text-[11.5px] leading-[1.6] text-tone"
+        className="max-w-[86%] whitespace-pre-wrap rounded-window px-2.5 py-1.5 text-xs leading-[1.6] text-tone"
         style={{ background: 'hsl(var(--paper-hover-2))' }}
       >
         {text}
@@ -760,51 +849,54 @@ function AssistantBlock({
   canRetry: boolean;
   onRetry: () => void;
 }) {
-  const agent = message.agent;
+  const agent = message.agent ?? DEFAULT_AGENT;
+  const thinking = message.thinking ?? '';
+  const content = message.content ?? '';
+  const tools = message.tools ?? [];
   return (
     <div className="space-y-1" data-message-role="assistant" aria-label="助手消息">
       <div className="flex items-center gap-1.5">
         <span
           aria-hidden="true"
-          className="flex size-4 shrink-0 items-center justify-center rounded-full text-[9.5px] font-medium text-paper"
+          className="flex size-4 shrink-0 items-center justify-center rounded-full text-xs font-medium text-paper"
           style={{ background: agent.color ?? 'hsl(var(--tone-3))' }}
         >
           {agent.short ?? '·'}
         </span>
-        <span className="text-[10px] font-medium text-tone-2">{agent.name}</span>
-        <span className="mc-num text-[10px] text-tone-3" title="智能体 id">
+        <span className="text-xs font-medium text-tone-2">{agent.name}</span>
+        <span className="mc-num text-xs text-tone-3" title="智能体 id">
           {agent.id}
         </span>
       </div>
 
-      {message.thinking.length > 0 &&
-        (message.content.length > 0 ? (
-          <div className="mc-num text-[10px] text-tone-3">
-            已思考 {message.thinking.length} 字
+      {thinking.length > 0 &&
+        (content.length > 0 ? (
+          <div className="mc-num text-xs text-tone-3">
+            已思考 {thinking.length} 字
           </div>
         ) : (
-          <div className="whitespace-pre-wrap text-[10.5px] leading-[1.6] text-tone-3">
-            {message.thinking}
+          <div className="whitespace-pre-wrap text-xs leading-[1.6] text-tone-3">
+            {thinking}
           </div>
         ))}
 
-      {message.content.length > 0 ? (
+      {content.length > 0 ? (
         <StreamingText
           streaming={message.status === 'streaming'}
-          className="whitespace-pre-wrap text-[11.5px] leading-[1.65] text-tone"
+          className="whitespace-pre-wrap text-xs leading-[1.65] text-tone"
         >
-          {message.content}
+          {content}
         </StreamingText>
       ) : message.status === 'streaming' ? (
-        <StreamingText streaming className="text-[11.5px] text-tone-3">
+        <StreamingText streaming className="text-xs text-tone-3">
           正在思考…
         </StreamingText>
       ) : null}
 
       {/* 工具调用：一行一条，成功/失败/进行中有颜色区分；失败自动展开详情 */}
-      {message.tools.length > 0 && (
+      {tools.length > 0 && (
         <div className="space-y-0.5 pt-0.5">
-          {message.tools.map((t) => (
+          {tools.map((t) => (
             <ToolChip key={t.id} event={t} label={TOOL_LABELS[t.name] ?? t.name} />
           ))}
         </div>
@@ -812,14 +904,14 @@ function AssistantBlock({
 
       {message.status === 'error' && (
         <div role="alert" className="space-y-1">
-          <div className="text-[10.5px] leading-[1.6] text-sig-stop">
+          <div className="text-xs leading-[1.6] text-sig-stop">
             发送失败：{message.error ?? '未知错误'}
           </div>
           <button
             type="button"
             onClick={onRetry}
             disabled={!canRetry}
-            className="inline-flex items-center gap-1 rounded-chip px-1.5 py-0.5 text-[10px] text-tone-2 transition-colors hover:text-tone disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-chip px-1.5 py-0.5 text-xs text-tone-2 transition-colors hover:text-tone disabled:opacity-50"
           >
             <RotateCcw size={11} aria-hidden="true" />
             重试

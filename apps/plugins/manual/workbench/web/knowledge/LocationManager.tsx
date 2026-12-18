@@ -214,12 +214,12 @@ export function LocationManager() {
                       {Array.isArray(loc.tags) && loc.tags.length > 0 && (
                         <div className="flex gap-1 mt-1.5 ml-[42px] flex-wrap">
                           {loc.tags.slice(0, 3).map((tag) => (
-                            <span key={tag} className={`inline-block px-2 py-0.5 text-[10px] font-medium rounded-full ${getTagColor(tag)}`}>
+                            <span key={tag} className={`inline-block px-2 py-0.5 text-xs font-medium rounded-full ${getTagColor(tag)}`}>
                               {tag}
                             </span>
                           ))}
                           {loc.tags.length > 3 && (
-                            <span className="inline-block px-1.5 py-0.5 text-[10px] text-muted-foreground">+{loc.tags.length - 3}</span>
+                            <span className="inline-block px-1.5 py-0.5 text-xs text-muted-foreground">+{loc.tags.length - 3}</span>
                           )}
                         </div>
                       )}

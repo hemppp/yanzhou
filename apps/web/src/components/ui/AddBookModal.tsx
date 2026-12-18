@@ -287,7 +287,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
 
   const labelStyle: React.CSSProperties = {
     display: 'block',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: 500,
     color: 'hsl(var(--secondary-foreground))',
     marginBottom: 'var(--space-2)',
@@ -344,7 +344,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
           padding: 'var(--space-7) var(--space-8) 0 var(--space-8)',
         }}>
           <h2 style={{
-            fontSize: 15,
+            fontSize: 14,
             fontWeight: 600,
             color: 'hsl(var(--foreground))',
             margin: 0,
@@ -400,7 +400,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                 <div>
                   <label style={{
                     display: 'block',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: 'hsl(var(--secondary-foreground))',
                     marginBottom: 'var(--space-2)',
@@ -422,7 +422,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                   />
                   {error && (
                     <p style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       color: 'hsl(var(--destructive))',
                       margin: 'var(--space-2) 0 0 0',
                     }}>
@@ -435,7 +435,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                 <div>
                   <label style={{
                     display: 'block',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: 'hsl(var(--secondary-foreground))',
                     marginBottom: 'var(--space-2)',
@@ -460,7 +460,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                 <div>
                   <label style={{
                     display: 'block',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: 'hsl(var(--secondary-foreground))',
                     marginBottom: 'var(--space-2)',
@@ -487,7 +487,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                 <div>
                   <label style={{
                     display: 'block',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 500,
                     color: 'hsl(var(--secondary-foreground))',
                     marginBottom: 'var(--space-2)',
@@ -539,7 +539,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                             style={{
                               width: 16,
                               height: 16,
-                              fontSize: 9.5,
+                              fontSize: 12,
                               background: active || done ? 'hsl(var(--primary))' : 'rgb(var(--glass-tint) / 0.6)',
                               color: active || done ? '#fff' : 'hsl(var(--muted-foreground))',
                               border: active || done ? 'none' : '0.5px solid hsl(var(--border) / 0.8)',
@@ -549,7 +549,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                           </span>
                           <span
                             style={{
-                              fontSize: 10.5,
+                              fontSize: 12,
                               fontWeight: active ? 600 : 400,
                               color: active ? 'hsl(var(--foreground))' : 'hsl(var(--muted-foreground))',
                             }}
@@ -664,10 +664,10 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                     >
                       <div className="flex items-center justify-between gap-3">
                         <div>
-                          <div style={{ fontSize: 11.5, fontWeight: 500, color: 'hsl(var(--foreground))' }}>
+                          <div style={{ fontSize: 12, fontWeight: 500, color: 'hsl(var(--foreground))' }}>
                             是否多女主
                           </div>
-                          <div style={{ fontSize: 10, color: 'hsl(var(--muted-foreground))', marginTop: 'var(--space-0)' }}>
+                          <div style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', marginTop: 'var(--space-0)' }}>
                             {multiHeroine
                               ? `已展开名单，可增删 —— 当前 ${cleanHeroines().length} 位`
                               : '关闭时只填一位女主'}
@@ -728,7 +728,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                                 style={{
                                   width: 20,
                                   height: 20,
-                                  fontSize: 9.5,
+                                  fontSize: 12,
                                   color: 'hsl(var(--muted-foreground))',
                                   background: 'rgb(var(--glass-tint) / 0.6)',
                                   border: '0.5px solid hsl(var(--border) / 0.7)',
@@ -778,7 +778,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                             className="self-start inline-flex items-center gap-1 rounded-full"
                             style={{
                               padding: 'var(--space-2) var(--space-5)',
-                              fontSize: 10.5,
+                              fontSize: 12,
                               color: 'hsl(var(--primary))',
                               background: 'hsl(var(--primary) / 0.1)',
                               borderWidth: '0.5px',
@@ -795,12 +795,12 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                     </div>
 
                     {error && (
-                      <p style={{ fontSize: 11, color: 'hsl(var(--destructive))', margin: 0 }}>
+                      <p style={{ fontSize: 12, color: 'hsl(var(--destructive))', margin: 0 }}>
                         {error}
                       </p>
                     )}
 
-                    <p style={{ fontSize: 10, lineHeight: 1.6, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
+                    <p style={{ fontSize: 12, lineHeight: 1.6, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
                       这些设定会被注入每一章的讨论：设计角色与写作官都会按它来，不用每章重述。
                     </p>
                   </>
@@ -866,7 +866,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                       })}
                     </div>
 
-                    <p style={{ fontSize: 10, lineHeight: 1.6, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
+                    <p style={{ fontSize: 12, lineHeight: 1.6, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
                       {getGenreCategory(genreCategory).desc}
                     </p>
 
@@ -884,7 +884,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                       {getGenreCategory(genreCategory).groups.map((g) => (
                         <div key={g.group}>
                           <div style={{
-                            fontSize: 10,
+                            fontSize: 12,
                             letterSpacing: '0.08em',
                             color: 'hsl(var(--muted-foreground))',
                             marginBottom: 'var(--space-2)',
@@ -903,7 +903,7 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                                   className="rounded-full"
                                   style={{
                                     padding: 'var(--space-2) var(--space-4)',
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     cursor: 'pointer',
                                     color: active ? '#fff' : 'hsl(var(--foreground) / 0.8)',
                                     background: active
@@ -942,13 +942,13 @@ export function AddBookModal({ isOpen, onClose, onSubmit, editBook, defaultMode 
                     </div>
 
                     {error && (
-                      <p style={{ fontSize: 11, color: 'hsl(var(--destructive))', margin: 0 }}>
+                      <p style={{ fontSize: 12, color: 'hsl(var(--destructive))', margin: 0 }}>
                         {error}
                       </p>
                     )}
 
                     {genre.trim() && (
-                      <p style={{ fontSize: 10.5, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
+                      <p style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', margin: 0 }}>
                         将创建为：<span style={{ color: 'hsl(var(--primary))' }}>{formatGenreLabel(genreCategory, genre)}</span>
                       </p>
                     )}

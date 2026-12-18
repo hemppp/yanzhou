@@ -106,7 +106,7 @@ const ChapterListItem = memo(function ChapterListItem({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: 700,
           fontFamily: 'var(--yz-font-ui)',
           color: 'hsl(var(--tone-2))',
@@ -181,8 +181,8 @@ const ChapterListItem = memo(function ChapterListItem({
                 minWidth: 0,
                 overflow: 'hidden',
                 // ★ 11px 是体系字号地板（原来内联写死 10.5px，是**内联样式**，
-                //   逃过了 `.text-[10px]` 那条类名兜底规则 —— 真机探针抓到的就是它）
-                fontSize: 10,
+                //   逃过了 `.text-xs` 那条类名兜底规则 —— 真机探针抓到的就是它）
+                fontSize: 12,
                 // ink-pale(58%) 亮色下只有 3.3:1，字数是用户要读的内容 → tone-2(4.61:1)
                 color: 'hsl(var(--tone-2))',
                 fontVariantNumeric: 'tabular-nums',
@@ -219,7 +219,7 @@ const ChapterListItem = memo(function ChapterListItem({
                     border: '1px solid hsl(var(--paper-line))',
                     color: 'hsl(var(--tone-2))',
                     // ★ 11px 是体系字号地板（见上方注释），内联样式同样不破例
-                    fontSize: 10,
+                    fontSize: 12,
                     lineHeight: '14px',
                     flexShrink: 0,
                   }}
@@ -561,12 +561,12 @@ export function LeftSidebar() {
           `.dv-tabs-and-actions-container { border-bottom }` 提供）。原 `border-b` 会产生
           一条参考图没有的通栏线，故去掉。 */}
       <div className="flex h-[33px] shrink-0 items-center justify-between px-3">
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-tone">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-tone">
           <BookOpen size={12} aria-hidden="true" className="text-tone-3" />
           章节
         </span>
         <span
-          className="mc-num rounded-chip px-1.5 py-0.5 text-[10px] text-tone-2"
+          className="mc-num rounded-chip px-1.5 py-0.5 text-xs text-tone-2"
           style={{ background: 'hsl(var(--paper-hover))' }}
           title={`共 ${sortedChapters.length} 章`}
           aria-label={`共 ${sortedChapters.length} 章`}
@@ -580,7 +580,7 @@ export function LeftSidebar() {
         {sortedChapters.length === 0 ? (
           <div className="px-4 py-8 text-center">
             <FileText size={20} className="mx-auto mb-2 text-tone-3" />
-            <p className="text-[11px] text-tone-2">
+            <p className="text-xs text-tone-2">
               暂无章节 · 在下方创建第一章
             </p>
           </div>
@@ -601,7 +601,7 @@ export function LeftSidebar() {
                       onClick={() => toggleVolume(volume)}
                       aria-expanded={!collapsed}
                       title={collapsed ? `展开「${volume}」` : `折叠「${volume}」`}
-                      className="flex w-full items-center gap-1 rounded-chip px-1 py-0.5 text-left text-[10px] font-semibold tracking-wide text-tone-2 transition-colors hover:bg-paper-hover hover:text-tone"
+                      className="flex w-full items-center gap-1 rounded-chip px-1 py-0.5 text-left text-xs font-semibold tracking-wide text-tone-2 transition-colors hover:bg-paper-hover hover:text-tone"
                     >
                       <ChevronRight
                         size={11}
@@ -647,7 +647,7 @@ export function LeftSidebar() {
                   )}
                   {/* 折叠时给一行提示，避免用户以为「卷里的章节不见了」 */}
                   {collapsed && (
-                    <p className="px-1 text-[10px] text-tone-3">
+                    <p className="px-1 text-xs text-tone-3">
                       已折叠 {volChapters.length} 章
                     </p>
                   )}
@@ -669,7 +669,7 @@ export function LeftSidebar() {
                 setCreating(true);
                 setNewVolume(volumeGroups[0]?.[0] ?? '');
               }}
-              className="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-[11px] py-2"
+              className="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-xs py-2"
               title="新建章节"
               aria-label="新建章节"
             >
@@ -693,7 +693,7 @@ export function LeftSidebar() {
               onChange={(e) => setNewTitle(e.target.value)}
               placeholder="章节名"
               autoFocus
-              className="w-full px-2.5 py-1.5 text-[11px] rounded-md outline-none transition-colors"
+              className="w-full px-2.5 py-1.5 text-xs rounded-md outline-none transition-colors"
               style={{
                 color: 'hsl(var(--foreground))',
                 background: 'rgb(var(--glass-tint) / 0.45)',
@@ -717,7 +717,7 @@ export function LeftSidebar() {
               onChange={(e) => setNewVolume(e.target.value)}
               placeholder="卷名（可选）"
               list="volume-suggestions"
-              className="w-full px-2.5 py-1.5 text-[11px] rounded-md outline-none transition-colors"
+              className="w-full px-2.5 py-1.5 text-xs rounded-md outline-none transition-colors"
               style={{
                 color: 'hsl(var(--foreground))',
                 background: 'rgb(var(--glass-tint) / 0.45)',
@@ -744,7 +744,7 @@ export function LeftSidebar() {
               <button
                 onClick={handleCreate}
                 disabled={creatingBusy || !newTitle.trim()}
-                className="flex-1 nm-btn-apple nm-btn-apple-primary text-[11px] py-1.5"
+                className="flex-1 nm-btn-apple nm-btn-apple-primary text-xs py-1.5"
               >
                 <Check size={11} />
                 <span>创建</span>

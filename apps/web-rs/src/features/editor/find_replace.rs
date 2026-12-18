@@ -243,7 +243,7 @@ pub fn FindReplaceBar() -> impl IntoView {
                             }
                             on:keydown=on_keydown
                         />
-                        <span class="shrink-0 px-1 text-[10px] tabular-nums text-muted-foreground">
+                        <span class="shrink-0 px-1 text-xs tabular-nums text-muted-foreground">
                             {counter_text}
                         </span>
                         <button
@@ -288,7 +288,7 @@ pub fn FindReplaceBar() -> impl IntoView {
                         />
                         <button
                             type="button"
-                            class="shrink-0 rounded px-2 py-1 text-[10px] hover:bg-muted disabled:opacity-40"
+                            class="shrink-0 rounded px-2 py-1 text-xs hover:bg-muted disabled:opacity-40"
                             title="替换当前（Enter）"
                             aria-label="替换当前"
                             disabled=move || count.get() == 0
@@ -298,7 +298,7 @@ pub fn FindReplaceBar() -> impl IntoView {
                         </button>
                         <button
                             type="button"
-                            class="shrink-0 rounded px-2 py-1 text-[10px] hover:bg-muted disabled:opacity-40"
+                            class="shrink-0 rounded px-2 py-1 text-xs hover:bg-muted disabled:opacity-40"
                             title="全部替换"
                             aria-label="全部替换"
                             disabled=move || count.get() == 0

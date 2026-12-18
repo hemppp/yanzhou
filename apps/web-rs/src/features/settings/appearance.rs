@@ -53,7 +53,7 @@ const MODES: &[(ColorMode, &str, &str)] = &[
     (ColorMode::Dark, "暗色", "☾"),
 ];
 
-const PILL_CLASS: &str = "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] transition-colors";
+const PILL_CLASS: &str = "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors";
 
 fn pill_style(active: bool) -> &'static str {
     if active {
@@ -120,7 +120,7 @@ pub fn AppearancePanel() -> impl IntoView {
     view! {
         <section class="nm-card p-6">
             <h2 class="nm-section-title">"主题"</h2>
-            <p class="mb-4 text-[11px] leading-relaxed" style="color: hsl(var(--muted-foreground))">
+            <p class="mb-4 text-xs leading-relaxed" style="color: hsl(var(--muted-foreground))">
                 "换肤只改颜色与形态的变量层，组件代码不动 —— 所以所有页面与插件面板会一起换。"
             </p>
 
@@ -167,13 +167,13 @@ pub fn AppearancePanel() -> impl IntoView {
                                     }}
                                 </div>
                                 <div
-                                    class="mb-0.5 text-[12px] font-medium"
+                                    class="mb-0.5 text-xs font-medium"
                                     style="color: hsl(var(--ink))"
                                 >
                                     {item.name}
                                 </div>
                                 <div
-                                    class="text-[10px] leading-snug"
+                                    class="text-xs leading-snug"
                                     style="color: hsl(var(--muted-foreground))"
                                 >
                                     {item.desc}
@@ -217,7 +217,7 @@ pub fn AppearancePanel() -> impl IntoView {
                     .collect_view()}
             </div>
             <Show when=move || storage::theme_locked_dark(&theme.get())>
-                <p class="mt-3 text-[10px]" style="color: hsl(var(--muted-foreground))">
+                <p class="mt-3 text-xs" style="color: hsl(var(--muted-foreground))">
                     "「夜航」自带固定明暗，切换明暗对它无效。"
                 </p>
             </Show>
@@ -225,7 +225,7 @@ pub fn AppearancePanel() -> impl IntoView {
 
         <section class="nm-card mt-6 p-6">
             <h2 class="nm-section-title">"字体"</h2>
-            <p class="mb-4 text-[11px] leading-relaxed" style="color: hsl(var(--muted-foreground))">
+            <p class="mb-4 text-xs leading-relaxed" style="color: hsl(var(--muted-foreground))">
                 "每套主题自带一组字体搭配。留「跟随主题」即用该主题的搭配；单独指定则覆盖它，存本地、刷新不丢。"
             </p>
 
@@ -238,13 +238,13 @@ pub fn AppearancePanel() -> impl IntoView {
                             <div>
                                 <div class="mb-1.5 flex items-baseline gap-2">
                                     <span
-                                        class="text-[12px] font-medium"
+                                        class="text-xs font-medium"
                                         style="color: hsl(var(--ink))"
                                     >
                                         {kind.label()}
                                     </span>
                                     <span
-                                        class="text-[10px]"
+                                        class="text-xs"
                                         style="color: hsl(var(--muted-foreground))"
                                     >
                                         {kind.hint()}
@@ -294,7 +294,7 @@ pub fn AppearancePanel() -> impl IntoView {
                     .collect_view()}
             </div>
 
-             <p class="mt-4 text-[10px] leading-snug" style="color: hsl(var(--muted-foreground))">
+             <p class="mt-4 text-xs leading-snug" style="color: hsl(var(--muted-foreground))">
                 "字体取自系统已装字体，不加载任何网络字体（离线可用）。若字形缺失，会沿字体栈自动回退。"
             </p>
         </section>

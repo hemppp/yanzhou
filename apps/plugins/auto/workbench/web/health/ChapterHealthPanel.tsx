@@ -109,7 +109,7 @@ export function ChapterHealthPanel({ projectId: projectIdProp }: { projectId?: s
               280 的最小宽会直接把内容顶出容器（实测溢出 58px）。给 0 交给 flex 收缩。 */}
           <div style={{ flex: '1 1 320px', minWidth: 0 }}>
             <div style={{
-              display: 'flex', alignItems: 'center', gap: 7, fontSize: 11,
+              display: 'flex', alignItems: 'center', gap: 7, fontSize: 12,
               letterSpacing: '0.14em', color: C.muted, marginBottom: 10,
             }}>
               <Activity size={12} aria-hidden="true" />章节体检
@@ -121,7 +121,7 @@ export function ChapterHealthPanel({ projectId: projectIdProp }: { projectId?: s
               {data ? headline(data.ok, data.total) : '正在体检…'}
             </h1>
             {data && (
-              <p style={{ margin: '10px 0 0', fontSize: 13.5, lineHeight: 1.75, color: C.muted }}>
+              <p style={{ margin: '10px 0 0', fontSize: 13, lineHeight: 1.75, color: C.muted }}>
                 {data.verdict.head.map((s, i) => (
                   <span key={i} style={s.emph ? { color: C.ink, fontWeight: 600 } : undefined}>{s.text}</span>
                 ))}
@@ -134,7 +134,7 @@ export function ChapterHealthPanel({ projectId: projectIdProp }: { projectId?: s
           <button type="button" onClick={() => void load()} disabled={loading}
             aria-label="重新体检"
             style={{
-              display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, padding: '7px 12px',
+              display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '7px 12px',
               borderRadius: 9, background: C.card, border: `1px solid ${C.line}`, color: C.muted,
               cursor: loading ? 'default' : 'pointer', flex: '0 0 auto',
             }}>
@@ -239,7 +239,7 @@ export function ChapterHealthPanel({ projectId: projectIdProp }: { projectId?: s
                         delta={`−${((data.dialogue.floor - c.dialogueRatio) * 100).toFixed(2)}`} />
                     ))}
                   {data.groups.dup.length > 0 && (
-                    <p style={{ margin: '10px 0 0', fontSize: 11.5, lineHeight: 1.7, color: C.muted }}>
+                    <p style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.7, color: C.muted }}>
                       {data.groups.dup.map((c) => `第 ${c.order} 章`).join('、')} 有跨章重复
                       （{dupCountRange(data.groups.dup)}），未达打回线，不计入上面两栏。
                     </p>
@@ -249,7 +249,7 @@ export function ChapterHealthPanel({ projectId: projectIdProp }: { projectId?: s
             </Card>
 
             <p style={{
-              margin: '18px 2px 0', fontSize: 11, lineHeight: 1.8, color: C.muted, opacity: 0.85,
+              margin: '18px 2px 0', fontSize: 12, lineHeight: 1.8, color: C.muted, opacity: 0.85,
             }}>
               判据与流水线同源：篇幅带、对话阈值、重复阈值全部取自服务端现役常量，前端不另写。
               所以"这里说合格"与"流水线放行"不会打架 —— 它们读的是同一个数。
@@ -285,7 +285,7 @@ function CardHead({ title, sub, right }: { title: string; sub: string; right?: R
     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
       <div style={{ minWidth: 0 }}>
         <h2 style={{ margin: 0, fontSize: 14, fontWeight: 620, letterSpacing: '-0.01em' }}>{title}</h2>
-        <p style={{ margin: '4px 0 0', fontSize: 11.5, lineHeight: 1.6, color: C.muted }}>{sub}</p>
+        <p style={{ margin: '4px 0 0', fontSize: 12, lineHeight: 1.6, color: C.muted }}>{sub}</p>
       </div>
       {right}
     </div>
@@ -294,7 +294,7 @@ function CardHead({ title, sub, right }: { title: string; sub: string; right?: R
 
 function Legend({ good, bad }: { good: string; bad: string }) {
   const item = (color: string, text: string) => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: C.muted }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: C.muted }}>
       <i style={{ width: 8, height: 8, borderRadius: '50%', background: color, display: 'inline-block' }} />{text}
     </span>
   );
@@ -319,13 +319,13 @@ function Stat({ label, value, suffix, hint, tone, bar }: {
       background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: '13px 15px 14px',
       display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0,
     }}>
-      <span style={{ fontSize: 10.5, letterSpacing: '0.1em', color: C.muted }}>{label}</span>
+      <span style={{ fontSize: 12, letterSpacing: '0.1em', color: C.muted }}>{label}</span>
       <span style={{ display: 'flex', alignItems: 'baseline', gap: 5, minWidth: 0 }}>
         <b style={{
           fontSize: 25, lineHeight: 1.1, fontWeight: 640, letterSpacing: '-0.02em',
           fontVariantNumeric: 'tabular-nums', color: tone ?? C.ink,
         }}>{value}</b>
-        <span style={{ fontSize: 11, color: C.muted, whiteSpace: 'nowrap' }}>{suffix}</span>
+        <span style={{ fontSize: 12, color: C.muted, whiteSpace: 'nowrap' }}>{suffix}</span>
       </span>
       {bar && (
         <span style={{ display: 'block', height: 4, borderRadius: 2, background: 'hsl(var(--border))', marginTop: 4, overflow: 'hidden' }}>
@@ -335,7 +335,7 @@ function Stat({ label, value, suffix, hint, tone, bar }: {
           }} />
         </span>
       )}
-      {hint && <span style={{ fontSize: 10.5, color: C.muted, opacity: 0.85 }}>{hint}</span>}
+      {hint && <span style={{ fontSize: 12, color: C.muted, opacity: 0.85 }}>{hint}</span>}
     </div>
   );
 }
@@ -350,12 +350,12 @@ function FixGroup({ title, count, hint, color, children }: {
         paddingBottom: 8, borderBottom: `1px solid ${C.line}`,
       }}>
         <span style={{ width: 7, height: 7, borderRadius: 2, background: color, display: 'inline-block' }} />
-        <b style={{ fontSize: 12.5, fontWeight: 600 }}>{title}</b>
-        <span style={{ fontSize: 11.5, color: color, fontVariantNumeric: 'tabular-nums' }}>{count} 章</span>
-        <span style={{ marginLeft: 'auto', fontSize: 10.5, color: C.muted }}>{hint}</span>
+        <b style={{ fontSize: 13, fontWeight: 600 }}>{title}</b>
+        <span style={{ fontSize: 12, color: color, fontVariantNumeric: 'tabular-nums' }}>{count} 章</span>
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: C.muted }}>{hint}</span>
       </div>
       {count === 0
-        ? <p style={{ margin: '4px 0 8px', fontSize: 11.5, color: C.muted }}>这一项没有要改的章。</p>
+        ? <p style={{ margin: '4px 0 8px', fontSize: 12, color: C.muted }}>这一项没有要改的章。</p>
         : <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{children}</div>}
     </div>
   );
@@ -371,7 +371,7 @@ function FixRow({ order, ratio, threshold, color, value, delta }: {
       display: 'grid', gridTemplateColumns: '44px minmax(24px, 1fr) auto', alignItems: 'center',
       gap: 9, padding: '5px 0',
     }}>
-      <span style={{ fontSize: 11, color: C.muted, fontVariantNumeric: 'tabular-nums' }}>第 {order} 章</span>
+      <span style={{ fontSize: 12, color: C.muted, fontVariantNumeric: 'tabular-nums' }}>第 {order} 章</span>
       <span style={{ position: 'relative', height: 5, borderRadius: 3, background: 'hsl(var(--border))' }}>
         <span style={{
           position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 3,
@@ -384,7 +384,7 @@ function FixRow({ order, ratio, threshold, color, value, delta }: {
         }} />
       </span>
       <span style={{
-        fontSize: 11, textAlign: 'right', fontFamily: MONO,
+        fontSize: 12, textAlign: 'right', fontFamily: MONO,
         fontVariantNumeric: 'tabular-nums', color: C.ink,
       }}>
         {value}
@@ -403,7 +403,7 @@ function Notice({ title, hint }: { title: string; hint: string }) {
     }}>
       <FileText size={26} style={{ color: C.muted, opacity: 0.45 }} aria-hidden="true" />
       <div style={{ fontSize: 13, color: C.ink }}>{title}</div>
-      <div style={{ fontSize: 11.5, lineHeight: 1.7, color: C.muted, maxWidth: 330 }}>{hint}</div>
+      <div style={{ fontSize: 12, lineHeight: 1.7, color: C.muted, maxWidth: 330 }}>{hint}</div>
     </div>
   );
 }

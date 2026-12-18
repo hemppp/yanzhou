@@ -26,6 +26,7 @@ use web_sys::HtmlElement;
 // 批注对话框由协调者挂载；接线前其内部符号暂时“未使用”。
 #[allow(dead_code)]
 pub mod annotation_dialog;
+pub mod chapter_diff;
 pub mod annotation_layer;
 pub mod earmark_dialog;
 pub mod find_replace;
@@ -36,6 +37,8 @@ pub mod selection_menu;
 
 #[allow(unused_imports)]
 pub use annotation_dialog::AnnotationDialog;
+#[allow(unused_imports)]
+pub use chapter_diff::{ChapterDiffButton, ChapterDiffPanel};
 #[allow(unused_imports)]
 pub use annotation_layer::AnnotationLayer;
 #[allow(unused_imports)]

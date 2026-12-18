@@ -156,7 +156,7 @@ export function SettingsPage() {
                   {c.icon}
                   {c.label}
                 </div>
-                <div className="text-[10px] mt-0.5 pl-[23px]" style={{ color: 'hsl(var(--muted-foreground) / 0.8)' }}>
+                <div className="text-xs mt-0.5 pl-[23px]" style={{ color: 'hsl(var(--muted-foreground) / 0.8)' }}>
                   {c.desc}
                 </div>
               </button>

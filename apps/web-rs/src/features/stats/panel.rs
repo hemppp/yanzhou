@@ -321,7 +321,7 @@ fn AchievementBadge(def: AchievementDef, unlocked: bool) -> impl IntoView {
             <div class=format!("flex h-10 w-10 items-center justify-center rounded-full text-lg {}", def.bg_class)>
                 {def.icon}
             </div>
-            <span class="text-center text-[10px] font-medium leading-tight">{def.title}</span>
+            <span class="text-center text-xs font-medium leading-tight">{def.title}</span>
         </div>
     }
 }

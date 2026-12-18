@@ -92,7 +92,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                 <div class="flex items-center justify-between gap-2">
                     <div class="min-w-0">
                         <div class="nm-panel-title">"自动实体识别"</div>
-                        <div class="mt-0.5 text-[11px] text-muted-foreground">
+                        <div class="mt-0.5 text-xs text-muted-foreground">
                             "扫描选中章节（读取已保存正文），识别新的角色 / 地点 / 物品 / 事件，勾选后写入项目。"
                         </div>
                     </div>
@@ -264,7 +264,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                                             <span class="text-xs font-medium text-foreground">
                                                 {kind.label()}
                                             </span>
-                                            <span class="text-[10px] text-muted-foreground">
+                                            <span class="text-xs text-muted-foreground">
                                                 {format!("{new_count} 个新 / 共 {total}")}
                                             </span>
                                         </div>
@@ -374,15 +374,15 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
             <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span class="text-sm text-foreground break-words">{candidate.name}</span>
-                    <span class="rounded bg-foreground/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span class="rounded bg-foreground/5 px-1.5 py-0.5 text-xs text-muted-foreground">
                         {candidate.kind.label()}
                     </span>
-                    <span class="text-[10px] text-muted-foreground">
+                    <span class="text-xs text-muted-foreground">
                         {format!("置信度 {confidence}")}
                     </span>
                     {if candidate.duplicate {
                         view! {
-                            <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                            <span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">
                                 "已存在"
                             </span>
                         }

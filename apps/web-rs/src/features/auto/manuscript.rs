@@ -104,12 +104,12 @@ fn render_reader(chapters: Vec<Chapter>, selected_id: RwSignal<Option<String>>) 
                     on:click=move |_| selected_id.set(Some(id_for_click.clone()))
                 >
                     <span class="flex items-baseline gap-1.5">
-                        <span class="shrink-0 text-[10.5px] tabular-nums text-muted-foreground">
+                        <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
                             {format!("第 {order} 章")}
                         </span>
                         {if words > 0 {
                             view! {
-                                <span class="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/75">
+                                <span class="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground/75">
                                     {format!("{} 字", fmt_num(words))}
                                 </span>
                             }.into_any()
@@ -117,7 +117,7 @@ fn render_reader(chapters: Vec<Chapter>, selected_id: RwSignal<Option<String>>) 
                             view! {}.into_any()
                         }}
                     </span>
-                    <span class="truncate text-[11px] text-muted-foreground">{title}</span>
+                    <span class="truncate text-xs text-muted-foreground">{title}</span>
                 </button>
             }
         })
@@ -138,7 +138,7 @@ fn render_reader(chapters: Vec<Chapter>, selected_id: RwSignal<Option<String>>) 
             .or_else(|| chapters.with_value(|list| list.first().cloned()));
         let Some(chapter) = selected else {
             return view! {
-                <div class="flex h-full items-center justify-center text-[11.5px] text-muted-foreground">
+                <div class="flex h-full items-center justify-center text-xs text-muted-foreground">
                     "从左边选一章开始读。"
                 </div>
             }
@@ -158,22 +158,22 @@ fn render_reader(chapters: Vec<Chapter>, selected_id: RwSignal<Option<String>>) 
         let status = chapter.status_label().to_string();
         view! {
             <div class="mx-auto max-w-[680px] px-6 py-5">
-                <h2 class="text-[13px] font-semibold text-foreground">
+                <h2 class="text-sm font-semibold text-foreground">
                     {format!("第 {} 章　{title}", chapter.order)}
                 </h2>
-                <div class="mt-1 text-[10.5px] text-muted-foreground">
+                <div class="mt-1 text-xs text-muted-foreground">
                     {format!("{} 字 · {status}", fmt_num(words))}
                 </div>
                 {if text.is_empty() {
                     view! {
-                        <p class="mt-3 text-[11.5px] text-muted-foreground">
+                        <p class="mt-3 text-xs text-muted-foreground">
                             "这一章还没正文（只有章节条目）—— 长跑交付后才会有内容。"
                         </p>
                     }.into_any()
                 } else {
                     view! {
                         // 纯文本渲染：`white-space: pre-wrap` 保留原文空行与缩进。
-                        <div class="mt-3 whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-foreground/90">
+                        <div class="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">
                             {text}
                         </div>
                     }.into_any()
@@ -185,7 +185,7 @@ fn render_reader(chapters: Vec<Chapter>, selected_id: RwSignal<Option<String>>) 
 
     view! {
         <div class="flex h-full min-h-0 flex-col">
-            <div class="shrink-0 border-b border-border/60 px-4 py-2 text-[10.5px] text-muted-foreground">
+            <div class="shrink-0 border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
                 {format!("共 {count} 章 · 总 {} 字 · 平均 {} 字/章", fmt_num(total_words), fmt_num(avg))}
             </div>
             <div class="flex min-h-0 flex-1">

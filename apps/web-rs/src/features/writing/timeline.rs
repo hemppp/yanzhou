@@ -222,24 +222,24 @@ pub fn TimelinePanel(project_id: String) -> impl IntoView {
                                                             <span class="mt-1 h-3 w-1 shrink-0 rounded" style=format!("background:{color_bar}")></span>
                                                             <div class="min-w-0 flex-1">
                                                                 <div class="flex items-center gap-2">
-                                                                    <span class="rounded px-1.5 py-0.5 text-[10px] bg-primary/10 text-primary">{type_label.clone()}</span>
+                                                                    <span class="rounded px-1.5 py-0.5 text-xs bg-primary/10 text-primary">{type_label.clone()}</span>
                                                                     <span class="truncate text-sm font-medium text-foreground">{event_title.clone()}</span>
                                                                 </div>
                                                                 <Show when=move || !description_show.is_empty()>
                                                                     <p class="mt-1 text-xs text-muted-foreground whitespace-pre-wrap">{description_view.clone()}</p>
                                                                 </Show>
-                                                                <div class="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
+                                                                <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                                                     <span>{format!("#{}", order)}</span>
                                                                     {(!chapter.is_empty()).then(|| view! { <span>{format!("第 {} 章", chapter)}</span> })}
                                                                     {(!timestamp.is_empty()).then(|| view! { <span>{timestamp.clone()}</span> })}
                                                                 </div>
                                                             </div>
                                                             <div class="flex shrink-0 items-center gap-1">
-                                                                <button class="rounded px-1.5 py-0.5 text-[10px] hover:bg-muted" title="编辑" on:click=start_edit>
+                                                                <button class="rounded px-1.5 py-0.5 text-xs hover:bg-muted" title="编辑" on:click=start_edit>
                                                                     "编辑"
                                                                 </button>
                                                                 <button
-                                                                    class="rounded px-1.5 py-0.5 text-[10px] text-destructive hover:bg-destructive/10 disabled:opacity-40"
+                                                                    class="rounded px-1.5 py-0.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-40"
                                                                     title="删除"
                                                                     disabled=move || busy.get()
                                                                     on:click={
@@ -312,11 +312,11 @@ pub fn TimelinePanel(project_id: String) -> impl IntoView {
                                                         on:input=move |ev| edit_description.set(event_target_value(&ev))
                                                     ></textarea>
                                                     <div class="flex justify-end gap-2">
-                                                        <button class="rounded border border-border px-2 py-1 text-[11px]" on:click=move |_| editing_id.set(None)>
+                                                        <button class="rounded border border-border px-2 py-1 text-xs" on:click=move |_| editing_id.set(None)>
                                                             "取消"
                                                         </button>
                                                         <button
-                                                            class="rounded bg-primary px-2 py-1 text-[11px] text-primary-foreground disabled:opacity-40"
+                                                            class="rounded bg-primary px-2 py-1 text-xs text-primary-foreground disabled:opacity-40"
                                                             disabled=move || busy.get()
                                                             on:click={
                                                                 let id = id_save.clone();

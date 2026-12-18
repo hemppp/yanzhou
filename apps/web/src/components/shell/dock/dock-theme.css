@@ -215,7 +215,9 @@
 
      ★ 宽度只在 `--dock-rail-w` 里写一次：网格列与飞出层的 left 都引它。
        两处各写一遍 52px 是必然漂移的（改了网格忘了飞出层 ⇒ 浮层错位）。 */
-  --dock-rail-w: 52px;
+  /* ★ 2026-12-17：抽屉式活动栏。默认收起只显示图标（48px）；点顶部按钮展开
+     显示名称（112px），偏好由 ActivityBar 持久化。 */
+  --dock-rail-w: 48px;
   grid-template-columns: var(--dock-rail-w) minmax(0, 1fr);
   /* ★ 2026-10-11 单列布局：新增顶部 `docbar` 行（文档标签栏整宽一条）。 */
   grid-template-rows: auto minmax(0, 1fr) minmax(0, auto);
@@ -230,6 +232,11 @@
   color: var(--vscode-editor-foreground);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
+}
+
+/* 抽屉展开：竖栏加宽，显示分组标题与条目名称 */
+.dock-shell:has(.dock-activity-bar.is-expanded) {
+  --dock-rail-w: 112px;
 }
 
 /* 文档标签栏（正页顶部整宽一条）：高度对齐原 dockview 组头带（约 35px）。 */
@@ -318,92 +325,154 @@
      而且条目从 40px 变成 44px 后点击目标也更大（移动/触控板更友好）。 */
 .dock-activity-bar {
   grid-area: activity;
+  /* 建立独立层叠上下文：竖栏里的飞出标签是 fixed 定位，
+     但停靠区（dock-main）在 DOM 中排在后面且带 transform，若不抬高层级
+     会被编辑器面板盖住。 */
+  position: relative;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: hidden;
-  padding: var(--space-2) 0 var(--space-3);
+  /* 滚动由内层 .dock-activity-scroll 负责；外层必须可见，否则飞出标签被裁掉 */
+  overflow: visible;
+  padding: 2px 0;
   background-color: var(--vscode-activityBar-background);
   color: var(--vscode-activityBar-foreground);
   border-right: 1px solid var(--vscode-activityBar-border);
 }
 
-/* 竖栏本体可滚动（面板多的模式 / 矮窗口）：滚动条隐藏，保持竖栏边缘干净。
+/* 竖栏本体可滚动（矮窗口）：保留细滚动条作为「下面还有」的可见提示。
    ★ 这里**不能**给 `.dock-activity-bar` 直接加 `overflow-y:auto` 并把飞出层放在里面 ——
    浮动层会被自身的滚动容器裁掉（与标签栏右键菜单同一个坑），
    故滚动限制在内层，飞出层挂在外层的 `position: fixed`。 */
 .dock-activity-scroll {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
+  align-items: stretch;
+  gap: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
 }
 
 .dock-activity-scroll::-webkit-scrollbar {
-  width: 0;
+  width: 4px;
 }
 
-/* 分组之间加一条发丝分隔线：小标题本身已经表达"换组了"，但 10 个图标的
-   长组（资料）与下一组之间只靠 9px 文字分隔，视觉上会连成一片。
-   第一条不画（竖栏顶端不需要一条悬空的线）。 */
+.dock-activity-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--vscode-scrollbarSlider-background);
+  border-radius: 2px;
+}
+
+/* 分组之间加一条发丝分隔线。第一条不画（竖栏顶端不需要一条悬空的线）。 */
 .dock-activity-group {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-0);
+  align-items: stretch;
+  gap: 0;
   width: 100%;
-  padding-top: var(--space-2);
+  padding-top: 1px;
 }
 
 .dock-activity-group + .dock-activity-group {
-  margin-top: var(--space-2);
+  margin-top: 2px;
+  padding-top: 2px;
   border-top: 1px solid var(--vscode-activityBar-border);
 }
 
-/* 分区小标题：竖栏里唯一的文字。9px / 字距拉开，读起来像"目录分组"
-   而不是正文 —— 它不该和图标争视觉重量。 */
+/* 分区小标题：弱色小字，只做目录分组，不与条目争视觉重量。 */
 .dock-activity-group-label {
   width: 100%;
-  padding: 0 0 var(--space-1);
-  font-size: 9px;
+  padding: 0 10px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.14em;
-  text-align: center;
+  letter-spacing: 0.08em;
+  text-align: left;
   color: var(--vscode-activityBar-inactiveForeground);
   user-select: none;
 }
 
-.dock-activity-item {
-  /* 44×32：图标 18px 居中，左右各留 13px。 */
-  position: relative;
-  width: 44px;
-  height: 32px;
+/* 抽屉开关：竖栏顶部一行，收起时只露箭头，展开时显示「收起」。 */
+.dock-activity-toggle {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 25px;
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: transparent;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-bottom: 1px;
+  padding: 0 10px;
   border: none;
-  border-radius: var(--r-xs);
+  border-bottom: 1px solid var(--vscode-activityBar-border);
+  border-radius: 0;
+  background: transparent;
   color: inherit;
   cursor: pointer;
-  padding: 0;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
   transition: background-color 90ms ease-out, color 90ms ease-out;
 }
 
-/* 聚焦竖条：画在条目左缘之外，正好落在竖栏的最左边缘（x=0）。
-   条目 44px 居中于 52px 竖栏 ⇒ 两侧各 4px 外边距，故偏移 -4px。 */
+.dock-activity-toggle:hover {
+  color: var(--vscode-activityBar-activeBorder);
+  background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.dock-activity-item {
+  /* 图标 + 名称行：高 26px，24 项在常见窗口高度内可全部露出。 */
+  position: relative;
+  width: 100%;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 90ms ease-out, color 90ms ease-out;
+}
+
+/* 收起态：只显示图标，居中；分组标题与条目名称隐藏。 */
+.dock-activity-bar:not(.is-expanded) .dock-activity-toggle,
+.dock-activity-bar:not(.is-expanded) .dock-activity-item {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+.dock-activity-bar:not(.is-expanded) .dock-activity-label,
+.dock-activity-bar:not(.is-expanded) .dock-activity-group-label {
+  display: none;
+}
+
+.dock-activity-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 聚焦竖条：贴着竖栏最左边缘（x=0）。 */
 .dock-activity-item::before {
   content: '';
   position: absolute;
-  left: -4px;
-  /* 4px 上内缩：取值须落在间距尺子上（`scripts/tools/spacing-audit.mjs` 的
-     合法 px 集不含 5）——32px 高的条目里上下各内缩 4px。 */
-  top: 4px;
-  bottom: 4px;
+  left: 0;
+  top: 3px;
+  bottom: 3px;
   width: 2px;
   border-radius: 0 var(--r-3xs) var(--r-3xs) 0;
   background-color: transparent;
@@ -456,7 +525,7 @@
 .dock-activity-flyout {
   position: fixed;
   left: var(--dock-rail-w);
-  z-index: 60;
+  z-index: var(--z-dropdown);
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -469,7 +538,7 @@
   background-color: var(--vscode-menu-background);
   color: var(--vscode-menu-foreground);
   box-shadow: 0 4px 16px var(--vscode-widget-shadow);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -477,7 +546,7 @@
 /* 飞出层里的动作提示（「打开 / 收起」）：弱色，避免与面板名抢读。 */
 .dock-activity-flyout-hint {
   color: var(--vscode-descriptionForeground);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* --- 分区标题条 / 占位侧栏：★ t1 已随两个占位侧栏一并删除 --- */
@@ -503,7 +572,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
   background-color: var(--vscode-editor-background);
   z-index: 1;
@@ -559,7 +628,7 @@
   flex: 0 0 auto;
   height: 28px;
   padding: 0 var(--space-3);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -627,7 +696,7 @@
   flex: 0 0 auto;
   height: 24px;
   padding: 0 var(--space-4);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.02em;
   color: var(--vscode-descriptionForeground);
   border-bottom: 1px solid var(--vscode-panel-border);
@@ -651,7 +720,7 @@
   background: transparent;
   color: var(--vscode-descriptionForeground);
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -676,7 +745,7 @@
 .dock-bottom-entry-count {
   padding: 0 var(--space-1);
   border-radius: var(--r-pill);
-  font-size: 9.5px;
+  font-size: 12px;
   line-height: 15px;
   background: var(--vscode-badge-background);
   color: var(--vscode-badge-foreground);
@@ -708,7 +777,7 @@
   background: var(--vscode-button-secondaryBackground, transparent);
   color: var(--vscode-button-secondaryForeground, inherit);
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -737,7 +806,7 @@
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .dock-qp-input:focus {
@@ -746,7 +815,7 @@
 }
 
 .dock-qp-empty {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
 }
 
@@ -775,7 +844,7 @@
   background: transparent;
   color: var(--vscode-editor-foreground);
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -885,12 +954,12 @@
 }
 
 .dock-watermark-title {
-  font-size: 15px;
+  font-size: 14px;
   color: var(--vscode-editor-foreground);
 }
 
 .dock-watermark-hint {
-  font-size: 11px;
+  font-size: 12px;
   max-width: 360px;
 }
 
@@ -900,14 +969,14 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
   background-color: var(--vscode-panel-background);
 }
 
 .dock-panel-retry {
   padding: var(--space-1) var(--space-4);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   border-radius: var(--r-sm);
   border: 1px solid var(--vscode-button-border);
@@ -941,7 +1010,7 @@
   color: var(--vscode-editorWidget-foreground);
   border: 1px solid var(--vscode-editorWidget-border);
   border-radius: var(--r-xs);
-  font-size: 11px;
+  font-size: 12px;
   padding: var(--space-2) var(--space-4);
 }
 

@@ -382,14 +382,16 @@ export default {
         'out-strong': 'var(--ease-out-strong)',         // 位移 / 放大：更脆
         'in-out-strong': 'var(--ease-in-out-strong)',   // 循环 / 往复
       },
-      // 墨韵工艺层：命名字号档位
-      // 为什么要这个：全站已在用 336 处 text-[11px]，但那是"魔法值"，
-      // 后来人不知道 11 是地板还是随手写的。固化成 text-2xs 后语义自明，
-      // 且将来要调档位只改这一处。
-      //   2xs 11px = 面板内小字地板（眉标 / 元信息 / 表格 meta）
-      //   xs  12px = Tailwind 内置，正文下限
+      // 字号五档（全站唯一字号刻度，中文下限 12px）：
+      //   xs 12px · sm 13px · base 14px · lg 16px · xl 20px
+      // 禁止再写 text-[10px]/text-[11px] 这类魔法值，也禁止 ≥8 档的 0.5px 级差。
+      // 落地页大标题（>24px / clamp）属于展示层，不在这五档内。
       fontSize: {
-        '2xs': ['11px', { lineHeight: '1.45' }],
+        xs: ['12px', { lineHeight: '1.5' }],
+        sm: ['13px', { lineHeight: '1.55' }],
+        base: ['14px', { lineHeight: '1.6' }],
+        lg: ['16px', { lineHeight: '1.5' }],
+        xl: ['20px', { lineHeight: '1.35' }],
       },
 
       /**

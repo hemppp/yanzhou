@@ -41,7 +41,7 @@ function StatusBadge({ status }: { status: string }) {
         ? 'border-border text-muted-foreground'
         : 'border-amber-500/40 text-amber-500';
   return (
-    <span className={`rounded border px-1.5 py-0.5 text-[10px] ${color}`}>
+    <span className={`rounded border px-1.5 py-0.5 text-xs ${color}`}>
       {STATUS_LABEL[status] ?? status}
     </span>
   );
@@ -240,7 +240,7 @@ export function PublishPanel() {
           ['提醒', preview?.stats.warnCount ?? 0],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded border border-border/60 px-2 py-1.5">
-            <div className="text-[10px] text-muted-foreground">{label}</div>
+            <div className="text-xs text-muted-foreground">{label}</div>
             <div className="text-sm font-medium">{value}</div>
           </div>
         ))}
@@ -285,7 +285,7 @@ export function PublishPanel() {
               />
               <span className="w-12 shrink-0 text-muted-foreground">#{ch.order}</span>
               <span className="min-w-0 flex-1 truncate">
-                {ch.label && <span className="mr-1 text-[10px] text-muted-foreground">[{ch.label}]</span>}
+                {ch.label && <span className="mr-1 text-xs text-muted-foreground">[{ch.label}]</span>}
                 {ch.title}
               </span>
               <StatusBadge status={ch.status} />
@@ -392,7 +392,7 @@ export function PublishPanel() {
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">{pkg.platform.notes}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{pkg.platform.notes}</p>
         </div>
       )}
 

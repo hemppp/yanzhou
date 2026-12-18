@@ -306,8 +306,9 @@ pub fn Project() -> impl IntoView {
             })
             .collect::<Vec<_>>()
     });
-    // 已打开的面板 key（活动栏高亮用）；DockHost 的布局变化不直接回传，
-    // 这里以「点击过」为近似（与 React 的 openKeys 语义足够接近）。
+    // 已打开 / 活动面板 key：初值是壳层默认面板，之后由 DockHost 的
+    // `on_panels_change` 按 dockview 真实布局回写（关闭标签、切标签都会同步，
+    // 不再用「点击过」做近似）。
     let open_keys = RwSignal::new(vec![
         EDITOR_TAB.0.to_string(),
         "chapters".to_string(),
@@ -390,6 +391,69 @@ pub fn Project() -> impl IntoView {
             ))
         });
     }
+    // AI 对话确认写入章节后（`chat::accept_proposal` 派发 `nm:chapter-written`）：
+    // 把新正文同步进当前编辑器与章节缓存，否则编辑器停在旧正文上，作者要刷新
+    // 页面才能看到改动，「修改对比」右侧（当前正文）也会对不上。
+    //
+    // ★ 新正文先暂存，等编辑区重新成为活动面板时再灌进编辑器并重拉章节列表：
+    //   确认时通常停在「AI 对话」标签，编辑区处于非活动态；此刻直接改 content /
+    //   重拉 chapters 会让非活动面板里已释放的响应式作用域被再次触发，WASM
+    //   panic（整页停摆，标签也切不动）。等回到编辑区再同步则与正常编辑同一路径。
+    let ai_written: RwSignal<Option<(String, String)>> = RwSignal::new(None);
+    {
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+            move |event: web_sys::Event| {
+                let Ok(event) = event.dyn_into::<web_sys::CustomEvent>() else {
+                    return;
+                };
+                let detail = event.detail();
+                let read = |key: &str| {
+                    js_sys::Reflect::get(&detail, &wasm_bindgen::JsValue::from_str(key))
+                        .ok()
+                        .and_then(|value| value.as_string())
+                        .unwrap_or_default()
+                };
+                let chapter_id = read("chapterId");
+                let html = read("content");
+                if chapter_id.is_empty() {
+                    return;
+                }
+                let _ = ai_written.try_set(Some((chapter_id, html)));
+            },
+        );
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback(
+                "nm:chapter-written",
+                handler.as_ref().unchecked_ref(),
+            );
+        }
+        GLOBAL_LISTENERS.with(|list| {
+            list.borrow_mut().push((
+                listener_gen,
+                "nm:chapter-written".to_string(),
+                handler.into_js_value(),
+            ))
+        });
+    }
+    // 回到编辑区：应用 AI 写入的新正文并重拉章节列表（拿到最新正文与字数）。
+    Effect::new(move |_| {
+        let Some((chapter_id, html)) = ai_written.get() else {
+            return;
+        };
+        if active_key.get().as_deref() != Some(EDITOR_TAB.0) {
+            return;
+        }
+        ai_written.set(None);
+        if selected.get_untracked().as_deref() == Some(chapter_id.as_str()) {
+            // 先记 last_saved，避免编辑器回填后被自动保存当成用户输入再 PUT 一次。
+            let _ = last_saved.try_set(html.clone());
+            // 字数与正常输入同一口径（旧版 htmlToTextLength），否则状态栏
+            // 还停在 AI 改前的字数。
+            let _ = last_words.try_set(crate::features::editor::html_to_text_length(&html) as i64);
+            let _ = content.try_set(html);
+        }
+        chapters.refetch();
+    });
     let phrase_count = LocalResource::new(move || {
         let _ = phrase_bump.get();
         let pid = project_id();
@@ -553,12 +617,6 @@ pub fn Project() -> impl IntoView {
                         open=Signal::from(open_keys)
                         on_select=Callback::new(move |key: String| {
                             open_panel(&key);
-                            active_key.set(Some(key.clone()));
-                            open_keys.update(|list| {
-                                if !list.contains(&key) {
-                                    list.push(key);
-                                }
-                            });
                         })
                     />
                     <div class="dock-main">
@@ -570,6 +628,12 @@ pub fn Project() -> impl IntoView {
                                 "chapters".to_string(),
                                 "ai-chat".to_string(),
                             ]
+                            on_panels_change=Callback::new(
+                                move |(open_ids, active_id): (Vec<String>, Option<String>)| {
+                                    open_keys.set(open_ids);
+                                    active_key.set(active_id);
+                                },
+                            )
                             render={
                                 let pid = project_id();
                                 let on_change = on_change.clone();
@@ -636,6 +700,12 @@ fn render_panel(
     let pid = pid.to_string();
     // 页面视图开关：同一面板 owner 内建一次，PageView/PageViewToggle 共享。
     let page_view = crate::features::editor::use_page_view();
+    // 「修改对比」分屏态：点标题行按钮切换（编辑器原地分成左右两半对照），切章时自动退出。
+    let diff_open = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = selected.get();
+        diff_open.set(false);
+    });
     match key {
         "outline" => view! { <div class="p-4"><OutlinePanel project_id=pid/></div> }.into_any(),
         "timeline" => view! { <div class="p-4"><TimelinePanel project_id=pid/></div> }.into_any(),
@@ -706,18 +776,25 @@ fn render_panel(
                 let updated = chapter.as_ref().map(|c| c.updated_at).unwrap_or(0);
                 let order = chapter.as_ref().map(|c| c.order).unwrap_or(0);
                 let project_id = pid.clone();
+                let chapter_id_for_diff = chapter_id.clone();
                 view! {
                     // w-full 不能省：`.nm-dock-panel` 是纵向 flex，这个块如果只是
                     // `mx-auto` + `align-self:auto`，宽度会被当成 fit-content ——
                     // 于是「编辑区宽度」反过来由正文内容决定。页面视图下正文宽度
                     // 又由 `--nm-page-fit`（按外层宽度算）决定，形成回授：每 500ms
                     // 量一次、缩一截，打开页面视图时看到的就是一帧一帧地缩小。
-                    <div class="mx-auto w-full max-w-xl px-8 py-6">
+                    <div class=move || {
+                        if diff_open.get() {
+                            "mx-auto w-full max-w-5xl px-8 py-6"
+                        } else {
+                            "mx-auto w-full max-w-xl px-8 py-6"
+                        }
+                    }>
                         <h1
                             class="font-serif"
                             style="font-size:1.75rem;font-weight:700;letter-spacing:.04em;margin-bottom:.4rem"
                         >
-                            {title}
+                            {title.clone()}
                         </h1>
                         <div class="mb-6 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                             <span>{format!("{words} 字")}</span>
@@ -727,7 +804,10 @@ fn render_panel(
                             <span>{format!("本章 D{order}")}</span>
                             <AnnotationCount project_id=project_id chapter_id=chapter_id.clone()/>
                             <crate::features::editor::PageViewToggle enabled=page_view/>
+                            <crate::features::editor::ChapterDiffButton open=diff_open/>
                         </div>
+                        // 对照开启时保留编辑器挂载，只隐藏，退出对照后原样显示。
+                        <div style=move || if diff_open.get() { "display:none" } else { "" }>
                         // 编辑器增强（headless / 浮层）：查找替换、选区气泡菜单、AI 续写。
                         <crate::features::editor::FindReplaceBar/>
                         <crate::features::editor::SelectionMenu/>
@@ -748,11 +828,19 @@ fn render_panel(
                         <crate::features::editor::PageView enabled=page_view>
                             <EditorHost
                                 content=content
-                                chapter_id=chapter_id
+                                chapter_id=chapter_id.clone()
                                 on_change=on_change
                                 placeholder="开始写这一章…".to_string()
                             />
                         </crate::features::editor::PageView>
+                        </div>
+                        <Show when=move || diff_open.get()>
+                            <crate::features::editor::ChapterDiffPanel
+                                chapter_id=chapter_id_for_diff.clone()
+                                content=content
+                                on_close=Callback::new(move |_| diff_open.set(false))
+                            />
+                        </Show>
                     </div>
                 }
                 .into_any()

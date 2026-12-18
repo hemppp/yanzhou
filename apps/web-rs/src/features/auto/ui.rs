@@ -51,7 +51,7 @@ pub fn PanelHeader(
             <div class="nm-panel-actions">
                 <button
                     type="button"
-                    class="shrink-0 rounded px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    class="shrink-0 rounded px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                     on:click=move |_| tick.update(|n| *n += 1)
                 >
                     {move || if loading.get() { "刷新中…" } else { "刷新" }}

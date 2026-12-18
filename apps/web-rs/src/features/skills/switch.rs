@@ -34,17 +34,17 @@ pub fn SkillSwitch(
          transition:left 160ms cubic-bezier(0.4, 0, 0.2, 1);"
     };
     let off_style = if enabled {
-        "position:absolute;left:10px;top:0;height:24px;line-height:24px;font-size:11px;\
+        "position:absolute;left:10px;top:0;height:24px;line-height:24px;font-size:12px;\
          font-weight:600;color:hsl(var(--muted-foreground) / 0.7);"
     } else {
-        "position:absolute;left:10px;top:0;height:24px;line-height:24px;font-size:11px;\
+        "position:absolute;left:10px;top:0;height:24px;line-height:24px;font-size:12px;\
          font-weight:600;color:hsl(var(--foreground));"
     };
     let on_style = if enabled {
-        "position:absolute;right:10px;top:0;height:24px;line-height:24px;font-size:11px;\
+        "position:absolute;right:10px;top:0;height:24px;line-height:24px;font-size:12px;\
          font-weight:600;color:hsl(var(--foreground));"
     } else {
-        "position:absolute;right:10px;top:0;height:24px;line-height:24px;font-size:11px;\
+        "position:absolute;right:10px;top:0;height:24px;line-height:24px;font-size:12px;\
          font-weight:600;color:hsl(var(--muted-foreground) / 0.7);"
     };
     let checked = if enabled { "true" } else { "false" };

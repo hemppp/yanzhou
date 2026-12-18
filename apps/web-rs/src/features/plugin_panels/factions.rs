@@ -588,7 +588,7 @@ fn faction_card(
                 view! {}.into_any()
             } else {
                 view! {
-                    <div class="text-[11px] text-muted-foreground">
+                    <div class="text-xs text-muted-foreground">
                         {format!("目标：{}", goals.join("、"))}
                     </div>
                 }.into_any()
@@ -600,7 +600,7 @@ fn faction_card(
                     <div class="flex flex-wrap gap-1">
                         {tags.into_iter().map(|tag| {
                             view! {
-                                <span class="rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <span class="rounded border border-border/60 px-1.5 py-0.5 text-xs text-muted-foreground">
                                     {tag}
                                 </span>
                             }

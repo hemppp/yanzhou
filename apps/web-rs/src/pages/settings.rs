@@ -164,7 +164,7 @@ fn NavButton(
                 {label}
             </div>
             <div
-                class="mt-0.5 pl-[23px] text-[10px]"
+                class="mt-0.5 pl-[23px] text-xs"
                 style="color: hsl(var(--muted-foreground) / 0.8)"
             >
                 {desc}

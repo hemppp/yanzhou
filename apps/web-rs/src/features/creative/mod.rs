@@ -172,14 +172,14 @@ pub fn CreativePanel(project_id: String) -> impl IntoView {
     }
 }
 
-const INPUT_CLASS: &str = "w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-[12px] outline-none focus:ring-1 focus:ring-ring";
-const PRIMARY_CLASS: &str = "rounded-lg bg-primary px-3 py-1.5 text-[12px] text-primary-foreground disabled:opacity-50";
-const GHOST_CLASS: &str = "rounded-lg border px-2 py-1 text-[11px] hover:bg-muted/60 disabled:opacity-50";
+const INPUT_CLASS: &str = "w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-1 focus:ring-ring";
+const PRIMARY_CLASS: &str = "rounded-lg bg-primary px-3 py-1.5 text-xs text-primary-foreground disabled:opacity-50";
+const GHOST_CLASS: &str = "rounded-lg border px-2 py-1 text-xs hover:bg-muted/60 disabled:opacity-50";
 
 fn error_line(message: RwSignal<Option<String>>) -> impl IntoView {
     view! {
         <Show when=move || message.get().is_some()>
-            <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
+            <div class="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                 {move || message.get().unwrap_or_default()}
             </div>
         </Show>
@@ -254,7 +254,7 @@ fn InspirationTab(project_id: String) -> impl IntoView {
                     on:input=move |ev| genre.set(event_target_value(&ev))
                 />
                 <select
-                    class="w-24 shrink-0 rounded-lg border border-input bg-background px-2 py-1.5 text-[12px] outline-none"
+                    class="w-24 shrink-0 rounded-lg border border-input bg-background px-2 py-1.5 text-xs outline-none"
                     prop:value=move || platform.get()
                     on:change=move |ev| platform.set(event_target_value(&ev))
                 >
@@ -271,12 +271,12 @@ fn InspirationTab(project_id: String) -> impl IntoView {
                 on:input=move |ev| market_hint.set(event_target_value(&ev))
             ></textarea>
             <div class="flex items-center gap-2">
-                <label class="text-[11px]" style="color:hsl(var(--muted-foreground))">"每个维度"</label>
+                <label class="text-xs" style="color:hsl(var(--muted-foreground))">"每个维度"</label>
                 <input
                     type="number"
                     min="1"
                     max="8"
-                    class="w-16 rounded-lg border border-input bg-background px-2 py-1 text-[12px] outline-none"
+                    class="w-16 rounded-lg border border-input bg-background px-2 py-1 text-xs outline-none"
                     prop:value=move || count.get().to_string()
                     on:input=move |ev| {
                         if let Ok(value) = event_target_value(&ev).parse::<i64>() {
@@ -298,13 +298,13 @@ fn InspirationTab(project_id: String) -> impl IntoView {
                         let reason = value.meta.reason.clone().unwrap_or_default();
                         return view! {
                             <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
-                                <div class="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                <div class="text-xs font-medium text-amber-700 dark:text-amber-300">
                                     "模型没有按 JSON 输出，下面是原文"
                                 </div>
                                 {(!reason.is_empty()).then(|| view! {
-                                    <div class="mt-0.5 text-[10px] text-amber-700/80 dark:text-amber-300/80">{reason}</div>
+                                    <div class="mt-0.5 text-xs text-amber-700/80 dark:text-amber-300/80">{reason}</div>
                                 })}
-                                <div class="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed">{raw}</div>
+                                <div class="mt-1 whitespace-pre-wrap text-xs leading-relaxed">{raw}</div>
                             </div>
                         }.into_any();
                     }
@@ -367,7 +367,7 @@ fn InspirationTab(project_id: String) -> impl IntoView {
 fn Section(title: &'static str, children: Children) -> impl IntoView {
     view! {
         <div class="flex flex-col gap-1">
-            <div class="text-[11px] font-semibold" style="color:hsl(var(--foreground))">{title}</div>
+            <div class="text-xs font-semibold" style="color:hsl(var(--foreground))">{title}</div>
             {children()}
         </div>
     }
@@ -385,9 +385,9 @@ fn CandidateRow(
         <div class="rounded-xl border px-2 py-1.5">
             <div class="flex items-start gap-2">
                 <div class="min-w-0 flex-1">
-                    <div class="text-[12px] break-words">{headline}</div>
+                    <div class="text-xs break-words">{headline}</div>
                     <Show when=move || detail_shown>
-                        <div class="mt-0.5 text-[10.5px]" style="color:hsl(var(--muted-foreground))">
+                        <div class="mt-0.5 text-xs" style="color:hsl(var(--muted-foreground))">
                             {detail.clone()}
                         </div>
                     </Show>
@@ -479,7 +479,7 @@ fn SynopsisTab(project_id: String) -> impl IntoView {
                 <button class=PRIMARY_CLASS disabled=move || busy.get() on:click=move |_| run.run(())>
                     {move || if busy.get() { "生成中…" } else { "生成简介" }}
                 </button>
-                <span class="text-[10.5px]" style="color:hsl(var(--muted-foreground))">
+                <span class="text-xs" style="color:hsl(var(--muted-foreground))">
                     "生成 3 个不同切入角度的版本"
                 </span>
             </div>
@@ -491,10 +491,10 @@ fn SynopsisTab(project_id: String) -> impl IntoView {
                     let raw = value.meta.raw.clone().unwrap_or_default();
                     return view! {
                         <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
-                            <div class="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <div class="text-xs font-medium text-amber-700 dark:text-amber-300">
                                 "模型没有按 JSON 输出，下面是原文"
                             </div>
-                            <div class="mt-1 whitespace-pre-wrap text-[11.5px] leading-relaxed">{raw}</div>
+                            <div class="mt-1 whitespace-pre-wrap text-xs leading-relaxed">{raw}</div>
                         </div>
                     }.into_any();
                 }
@@ -507,7 +507,7 @@ fn SynopsisTab(project_id: String) -> impl IntoView {
                             view! {
                                 <div class="rounded-xl border px-2.5 py-2">
                                     <div class="flex items-center gap-2">
-                                        <span class="text-[10.5px]" style="color:hsl(var(--muted-foreground))">
+                                        <span class="text-xs" style="color:hsl(var(--muted-foreground))">
                                             {format!("版本 {} · {}", index + 1, item.angle)}
                                         </span>
                                         <button
@@ -518,7 +518,7 @@ fn SynopsisTab(project_id: String) -> impl IntoView {
                                             {if saving_now { "保存中…" } else { "用这版" }}
                                         </button>
                                     </div>
-                                    <div class="mt-1 whitespace-pre-wrap text-[12px] leading-relaxed">
+                                    <div class="mt-1 whitespace-pre-wrap text-xs leading-relaxed">
                                         {item.text.clone()}
                                     </div>
                                 </div>
@@ -587,9 +587,9 @@ fn DrawTab(project_id: String) -> impl IntoView {
                 on:input=move |ev| prompt.set(event_target_value(&ev))
             ></textarea>
             <div class="flex items-center gap-2">
-                <label class="text-[11px]" style="color:hsl(var(--muted-foreground))">"抽几份"</label>
+                <label class="text-xs" style="color:hsl(var(--muted-foreground))">"抽几份"</label>
                 <select
-                    class="rounded-lg border border-input bg-background px-2 py-1 text-[12px] outline-none"
+                    class="rounded-lg border border-input bg-background px-2 py-1 text-xs outline-none"
                     prop:value=move || count.get().to_string()
                     on:change=move |ev| {
                         if let Ok(value) = event_target_value(&ev).parse::<i64>() {
@@ -604,7 +604,7 @@ fn DrawTab(project_id: String) -> impl IntoView {
                 <button class=PRIMARY_CLASS disabled=move || busy.get() on:click=move |_| run.run(())>
                     {move || if busy.get() { "生成中…" } else { "抽卡" }}
                 </button>
-                <span class="text-[10.5px]" style="color:hsl(var(--muted-foreground))">
+                <span class="text-xs" style="color:hsl(var(--muted-foreground))">
                     "并排生成，挑一份写进正文"
                 </span>
             </div>
@@ -621,7 +621,7 @@ fn DrawTab(project_id: String) -> impl IntoView {
                 view! {
                     <div class="flex flex-col gap-2 pt-1">
                         {(!failures.is_empty()).then(|| view! {
-                            <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[10.5px] text-amber-700 dark:text-amber-300">
+                            <div class="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-300">
                                 {format!("{} 份生成失败（其余已显示）", failures.len())}
                             </div>
                         })}
@@ -632,7 +632,7 @@ fn DrawTab(project_id: String) -> impl IntoView {
                                 view! {
                                     <div class="flex min-h-0 flex-col rounded-xl border p-2">
                                         <div class="flex items-center gap-2">
-                                            <span class="text-[10.5px] font-medium" style="color:hsl(var(--muted-foreground))">
+                                            <span class="text-xs font-medium" style="color:hsl(var(--muted-foreground))">
                                                 {format!("#{} · {} 字", candidate.index + 1, candidate.chars)}
                                             </span>
                                             <button
@@ -642,7 +642,7 @@ fn DrawTab(project_id: String) -> impl IntoView {
                                                 "用这份"
                                             </button>
                                         </div>
-                                        <div class="mt-1 max-h-72 overflow-y-auto whitespace-pre-wrap text-[12px] leading-relaxed">
+                                        <div class="mt-1 max-h-72 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed">
                                             {candidate.text.clone()}
                                         </div>
                                     </div>

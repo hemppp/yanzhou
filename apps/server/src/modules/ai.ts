@@ -1544,12 +1544,43 @@ function publicAIConfig(
   };
 }
 
+/** 按 provider 取环境变量兜底（Magpie 默认指向本机网关，模型留空由用户拉取列表挑选） */
+function providerEnvDefaults(provider: string): { baseUrl: string; apiKey: string; model: string } {
+  switch (provider) {
+    case 'ollama':
+      return {
+        baseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1',
+        apiKey: 'ollama',
+        model: process.env.OLLAMA_MODEL || 'qwen2.5:7b',
+      };
+    case 'magpie':
+      return {
+        baseUrl: process.env.MAGPIE_BASE_URL || 'http://127.0.0.1:3425/v1',
+        apiKey: process.env.MAGPIE_API_KEY || '',
+        model: process.env.MAGPIE_MODEL || '',
+      };
+    case 'custom':
+      return {
+        baseUrl: process.env.CUSTOM_AI_BASE_URL || 'https://api.openai.com/v1',
+        apiKey: process.env.CUSTOM_AI_API_KEY || '',
+        model: process.env.CUSTOM_AI_MODEL || 'gpt-4-turbo',
+      };
+    case 'openai':
+    default:
+      return {
+        baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+        apiKey: process.env.OPENAI_API_KEY || '',
+        model: process.env.OPENAI_MODEL || 'gpt-4-turbo',
+      };
+  }
+}
+
 /** AI Provider 配置 Schema */
 const providerConfigSchema = z.object({
   baseUrl: z.string().optional(),
   apiKey: z.string().optional(),
   model: z.string().optional(),
-  provider: z.enum(['openai', 'ollama', 'custom']).optional(),
+  provider: z.enum(['openai', 'ollama', 'magpie', 'custom']).optional(),
   /** 生成参数：范围按 OpenAI 兼容 API 的合法区间收口（越界直接 400，别等模型报错）。
    *  `.nullable()`：显式传 null = 清除该项，恢复服务商默认（前端清空输入框时用）。 */
   temperature: z.number().min(0).max(2).nullable().optional(),
@@ -1728,11 +1759,13 @@ aiRouter.post('/config', requireAuth, ensureConfigMiddleware, zValidator('json',
           baseUrl?: string; apiKey?: string; model?: string; provider?: string;
           temperature?: number; topP?: number; frequencyPenalty?: number; presencePenalty?: number;
         };
+        const provider = (cfg.provider as 'openai' | 'ollama' | 'magpie' | 'custom') || 'openai';
+        const defaults = providerEnvDefaults(provider);
         return {
-          baseUrl: cfg.baseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
-          apiKey: cfg.apiKey || process.env.OPENAI_API_KEY || '',
-          model: cfg.model || process.env.OPENAI_MODEL || 'gpt-4-turbo',
-          provider: (cfg.provider as 'openai' | 'ollama' | 'custom') || 'openai',
+          baseUrl: cfg.baseUrl || defaults.baseUrl,
+          apiKey: cfg.apiKey || defaults.apiKey,
+          model: cfg.model || defaults.model,
+          provider,
           ...(typeof cfg.temperature === 'number' ? { temperature: cfg.temperature } : {}),
           ...(typeof cfg.topP === 'number' ? { topP: cfg.topP } : {}),
           ...(typeof cfg.frequencyPenalty === 'number' ? { frequencyPenalty: cfg.frequencyPenalty } : {}),
@@ -1740,28 +1773,8 @@ aiRouter.post('/config', requireAuth, ensureConfigMiddleware, zValidator('json',
         };
       }
       // 回退到环境变量
-      const provider = (process.env.AI_PROVIDER || 'openai') as 'openai' | 'ollama' | 'custom';
-      let baseUrl: string;
-      let apiKey: string;
-      let model: string;
-      switch (provider) {
-        case 'ollama':
-          baseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434/v1';
-          apiKey = 'ollama';
-          model = process.env.OLLAMA_MODEL || 'qwen2.5:7b';
-          break;
-        case 'custom':
-          baseUrl = process.env.CUSTOM_AI_BASE_URL || 'https://api.openai.com/v1';
-          apiKey = process.env.CUSTOM_AI_API_KEY || '';
-          model = process.env.CUSTOM_AI_MODEL || 'gpt-4-turbo';
-          break;
-        default:
-          baseUrl = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-          apiKey = process.env.OPENAI_API_KEY || '';
-          model = process.env.OPENAI_MODEL || 'gpt-4-turbo';
-          break;
-      }
-      return { baseUrl, apiKey, model, provider };
+      const provider = (process.env.AI_PROVIDER || 'openai') as 'openai' | 'ollama' | 'magpie' | 'custom';
+      return { ...providerEnvDefaults(provider), provider };
     });
 
     // 刷新该用户的缓存
@@ -1995,12 +2008,16 @@ aiRouter.get('/models', requireAuth, ensureConfigMiddleware, async (c) => {
 
       if (rows.length > 0 && rows[0]?.aiProviderConfig) {
         const cfg = rows[0].aiProviderConfig as { baseUrl?: string; apiKey?: string; model?: string; provider?: string };
-        setConfigLoader(user.id, async () => ({
-          baseUrl: cfg.baseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
-          apiKey: cfg.apiKey || process.env.OPENAI_API_KEY || '',
-          model: cfg.model || process.env.OPENAI_MODEL || 'gpt-4-turbo',
-          provider: (cfg.provider as 'openai' | 'ollama' | 'custom') || 'openai',
-        }));
+        setConfigLoader(user.id, async () => {
+          const provider = (cfg.provider as 'openai' | 'ollama' | 'magpie' | 'custom') || 'openai';
+          const defaults = providerEnvDefaults(provider);
+          return {
+            baseUrl: cfg.baseUrl || defaults.baseUrl,
+            apiKey: cfg.apiKey || defaults.apiKey,
+            model: cfg.model || defaults.model,
+            provider,
+          };
+        });
         clearConfigCache(user.id);
         clearProviderCache(user.id);
       }
@@ -2017,7 +2034,7 @@ aiRouter.get('/models', requireAuth, ensureConfigMiddleware, async (c) => {
 
     try {
       const headers: Record<string, string> = {};
-      if (config.provider !== 'ollama') {
+      if (config.provider !== 'ollama' && (config.provider !== 'magpie' || config.apiKey.trim() !== '')) {
         headers['Authorization'] = `Bearer ${config.apiKey}`;
       }
 
@@ -2104,12 +2121,16 @@ aiRouter.post('/config/test', requireAuth, ensureConfigMiddleware, async (c) => 
       if (rows.length > 0 && rows[0]?.aiProviderConfig) {
         const cfg = rows[0].aiProviderConfig as { baseUrl?: string; apiKey?: string; model?: string; provider?: string };
         // 临时设置该用户的加载器（按 userId 隔离）
-        setConfigLoader(user.id, async () => ({
-          baseUrl: cfg.baseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
-          apiKey: cfg.apiKey || process.env.OPENAI_API_KEY || '',
-          model: cfg.model || process.env.OPENAI_MODEL || 'gpt-4-turbo',
-          provider: (cfg.provider as 'openai' | 'ollama' | 'custom') || 'openai',
-        }));
+        setConfigLoader(user.id, async () => {
+          const provider = (cfg.provider as 'openai' | 'ollama' | 'magpie' | 'custom') || 'openai';
+          const defaults = providerEnvDefaults(provider);
+          return {
+            baseUrl: cfg.baseUrl || defaults.baseUrl,
+            apiKey: cfg.apiKey || defaults.apiKey,
+            model: cfg.model || defaults.model,
+            provider,
+          };
+        });
         clearConfigCache(user.id);
         clearProviderCache(user.id);
       }

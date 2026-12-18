@@ -172,11 +172,11 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
                                                         <span class="text-sm font-medium text-foreground">
                                                             {if label.is_empty() { "未命名快照".to_string() } else { label.clone() }}
                                                         </span>
-                                                        <span class="rounded px-1.5 py-0.5 text-[10px] bg-muted text-muted-foreground">
+                                                        <span class="rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">
                                                             {if auto { "自动" } else { "手动" }}
                                                         </span>
-                                                        <span class="text-[10px] text-muted-foreground">{format!("{} 字", word_count)}</span>
-                                                        <span class="text-[10px] text-muted-foreground">{created}</span>
+                                                        <span class="text-xs text-muted-foreground">{format!("{} 字", word_count)}</span>
+                                                        <span class="text-xs text-muted-foreground">{created}</span>
                                                     </div>
                                                     <Show when=move || !preview_show.is_empty()>
                                                         <p class="mt-1 whitespace-pre-wrap text-xs text-muted-foreground line-clamp-2">{preview_view.clone()}</p>
@@ -184,7 +184,7 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
                                                 </div>
                                                 <div class="flex shrink-0 items-center gap-1">
                                                     <button
-                                                        class="rounded px-1.5 py-0.5 text-[10px] hover:bg-muted"
+                                                        class="rounded px-1.5 py-0.5 text-xs hover:bg-muted"
                                                         title="查看内容"
                                                         on:click=move |_| {
                                                             let current = open_snapshot.get_untracked();
@@ -194,7 +194,7 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
                                                         "查看"
                                                     </button>
                                                     <button
-                                                        class="rounded px-1.5 py-0.5 text-[10px] text-destructive hover:bg-destructive/10 disabled:opacity-40"
+                                                        class="rounded px-1.5 py-0.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-40"
                                                         title="删除快照"
                                                         disabled=move || busy.get()
                                                         on:click={
@@ -219,7 +219,7 @@ pub fn SnapshotsPanel(project_id: String) -> impl IntoView {
                                                 </div>
                                             </div>
                                             <Show when=move || open_snapshot.get().as_deref() == Some(id_show.as_str())>
-                                                <pre class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-2 text-[11px] text-foreground">
+                                                <pre class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-2 text-xs text-foreground">
                                                     {content_preview.clone()}
                                                 </pre>
                                             </Show>
