@@ -153,7 +153,7 @@ node apps/web-rs/build.mjs
 cd apps/desktop-tauri && npx --yes @tauri-apps/cli@2 build --config tauri.package.conf.json
 ```
 
-产物：`apps/desktop-tauri/target/release/bundle/nsis/砚舟_1.4.4_x64-setup.exe`
+产物：`apps/desktop-tauri/target/release/bundle/nsis/砚舟_1.4.5_x64-setup.exe`
 （完整包约 **62 MiB**，含 Bun 与插件宿主；未做代码签名，SmartScreen 会提示未知发布者）。
 更细的载荷说明、打包踩坑与冒烟步骤见
 [`apps/desktop-tauri/README.md`](apps/desktop-tauri/README.md)。
