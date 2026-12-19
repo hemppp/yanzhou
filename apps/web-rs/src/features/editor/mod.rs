@@ -806,12 +806,15 @@ pub fn EditorHost(
 
     view! {
         <div class="nm-editor-panel flex h-full min-h-0 flex-col">
-            <div class="nm-editor-meta flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-                <span>{move || format!("字数：{}", word_count.get())}</span>
-                <span class="nm-editor-error text-red-500">
-                    {move || error.get().unwrap_or_default()}
-                </span>
-            </div>
+            // 标题下的字数统计已移除（字数统一看底部状态栏），这里只留错误提示，
+            // 没有错误时不占一条 meta 行的高度。
+            <Show when=move || error.get().is_some()>
+                <div class="nm-editor-meta flex items-center justify-end gap-2 px-2 py-1 text-xs">
+                    <span class="nm-editor-error text-red-500">
+                        {move || error.get().unwrap_or_default()}
+                    </span>
+                </div>
+            </Show>
             <div
                 node_ref=host
                 class="nm-editor-host flex-1 overflow-y-auto"

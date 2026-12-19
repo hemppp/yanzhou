@@ -343,6 +343,21 @@ pub fn Project() -> impl IntoView {
             .map(|c| c.title)
             .unwrap_or_else(|| "章节正文".to_string())
     });
+    // 当前章「最后修改」文案（状态栏右侧显示；无时间戳时为空串，状态栏不渲染）。
+    let current_last_modified = Signal::derive(move || {
+        let id = selected.get();
+        let updated = chapters
+            .get()
+            .and_then(|r| r.ok())
+            .and_then(|list| list.into_iter().find(|c| Some(c.id.clone()) == id))
+            .map(|c| c.updated_at)
+            .unwrap_or(0);
+        if updated > 0 {
+            format!("最后修改 {}", format_clock(updated))
+        } else {
+            String::new()
+        }
+    });
     let project_name = Signal::derive(move || {
         meta.get()
             .and_then(|r| r.ok())
@@ -666,6 +681,7 @@ pub fn Project() -> impl IntoView {
                 today_words=Signal::from(today_words)
                 daily_goal=Signal::from(daily_goal)
                 session=session
+                last_modified=current_last_modified
             />
         </div>
 
@@ -766,14 +782,12 @@ fn render_panel(
             }
             .into_any(),
             Some(chapter_id) => {
-                // 章节信息条：标题 + 字数/最后修改/章序/批注数（与 React 版
-                // EditorPage 的章节头一致）。
+                // 章节信息条：标题 + 章序/批注数（字数在状态栏、最后修改移到了
+                // 状态栏右侧，标题下不再重复字数统计）。
                 let chapter = chapters.get().and_then(|r| r.ok()).and_then(|list| {
                     list.into_iter().find(|c| c.id == chapter_id)
                 });
                 let title = chapter.as_ref().map(|c| c.title.clone()).unwrap_or_default();
-                let words = chapter.as_ref().map(|c| c.word_count).unwrap_or(0);
-                let updated = chapter.as_ref().map(|c| c.updated_at).unwrap_or(0);
                 let order = chapter.as_ref().map(|c| c.order).unwrap_or(0);
                 let project_id = pid.clone();
                 let chapter_id_for_diff = chapter_id.clone();
@@ -797,10 +811,6 @@ fn render_panel(
                             {title.clone()}
                         </h1>
                         <div class="mb-6 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                            <span>{format!("{words} 字")}</span>
-                            <span>"·"</span>
-                            <span>{format!("最后修改 {}", format_clock(updated))}</span>
-                            <span>"·"</span>
                             <span>{format!("本章 D{order}")}</span>
                             <AnnotationCount project_id=project_id chapter_id=chapter_id.clone()/>
                             <crate::features::editor::PageViewToggle enabled=page_view/>

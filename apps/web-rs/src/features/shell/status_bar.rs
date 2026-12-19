@@ -20,6 +20,9 @@ pub fn StatusBar(
     /// 本次写作：已用秒数与会话字数。
     #[prop(optional, into)]
     session: Signal<(i64, i64)>,
+    /// 当前章「最后修改 HH:MM」文案；空串时不渲染。
+    #[prop(optional)]
+    last_modified: Option<Signal<String>>,
 ) -> impl IntoView {
     let clock = RwSignal::new(current_time());
     // 每 30 秒刷新一次时间；组件卸载时清掉定时器。
@@ -102,6 +105,16 @@ pub fn StatusBar(
                             };
                             format!("{} 分钟 · {speed} 字/分", minutes.max(1))
                         }}
+                    </span>
+                    <span class="shell-statusbar-divider" aria-hidden="true"></span>
+                </Show>
+                <Show when=move || {
+                    last_modified
+                        .map(|text| !text.get().is_empty())
+                        .unwrap_or(false)
+                }>
+                    <span class="shell-statusbar-item" title="本章最后修改时间">
+                        {move || last_modified.map(|text| text.get()).unwrap_or_default()}
                     </span>
                     <span class="shell-statusbar-divider" aria-hidden="true"></span>
                 </Show>
