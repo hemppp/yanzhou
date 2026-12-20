@@ -379,10 +379,55 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 {move || {
                     let list = messages.get();
                     if list.is_empty() {
+                        const SUGGESTIONS: [(&str, &str); 3] = [
+                            (
+                                "续写本章",
+                                "请续写本章接下来的内容，保持文风、人物语气与情节连贯，直接给出续写正文。",
+                            ),
+                            (
+                                "检查设定冲突",
+                                "检查本章内容与现有角色、地点、物品设定是否有冲突，逐条列出。",
+                            ),
+                            (
+                                "总结人物出场",
+                                "总结本章出场的人物、各自做了什么，以及彼此关系的变化。",
+                            ),
+                        ];
                         return view! {
-                            <p class="pt-6 text-center text-xs leading-[1.7] text-tone-3">
-                                "问点什么，开始与 AI 讨论这一章。"
-                            </p>
+                            <div class="flex flex-col items-center gap-3 px-4 py-8 text-center">
+                                <span class="flex size-9 items-center justify-center rounded-full border border-border bg-muted/50 text-tone-3">
+                                    <Icon name="sparkles" size=16/>
+                                </span>
+                                <div>
+                                    <p class="text-xs font-medium text-tone">"开始与 AI 讨论这一章"</p>
+                                    <p class="mt-1 text-xs leading-[1.7] text-tone-3">
+                                        "续写、润色、查设定冲突，或直接提问。AI 只能提交修改提案，写入正文需你确认。"
+                                    </p>
+                                </div>
+                                <div class="flex flex-wrap justify-center gap-1.5">
+                                    {SUGGESTIONS
+                                        .iter()
+                                        .map(|(label, prompt)| {
+                                            let prompt = *prompt;
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class="rounded-full border border-border bg-paper px-2.5 py-1 text-xs text-tone-3 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-tone"
+                                                    on:click=move |_| {
+                                                        if streaming.get_untracked() {
+                                                            return;
+                                                        }
+                                                        set_input.set(prompt.to_string());
+                                                        send.with_value(|f| f());
+                                                    }
+                                                >
+                                                    {*label}
+                                                </button>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </div>
+                            </div>
                         }
                         .into_any();
                     }

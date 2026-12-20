@@ -497,38 +497,48 @@ pub fn PageView(enabled: RwSignal<bool>, children: Children) -> impl IntoView {
 #[component]
 pub fn PageViewToggle(#[prop(optional)] enabled: Option<RwSignal<bool>>) -> impl IntoView {
     let enabled = enabled.unwrap_or_else(use_page_view);
+    let toggle = move || enabled.update(|value| *value = !*value);
     view! {
-        <button
-            type="button"
-            role="switch"
-            aria-label="页面视图"
-            aria-checked=move || if enabled.get() { "true" } else { "false" }
-            title=move || {
-                if enabled.get() {
-                    "页面视图：A4 纸页 + 页码（点击切到连续视图）"
-                } else {
-                    "连续视图（点击开启 A4 纸页分页）"
+        <span class="inline-flex items-center gap-1.5">
+            <button
+                type="button"
+                role="switch"
+                aria-label="页面视图"
+                aria-checked=move || if enabled.get() { "true" } else { "false" }
+                title=move || {
+                    if enabled.get() {
+                        "页面视图：A4 纸页 + 页码（点击切到连续视图）"
+                    } else {
+                        "连续视图（点击开启 A4 纸页分页）"
+                    }
                 }
-            }
-            class="relative inline-flex h-[20px] w-[34px] shrink-0 items-center rounded-full border border-border transition-colors"
-            style=move || {
-                let background = if enabled.get() {
-                    "hsl(var(--yz-azurite))"
-                } else {
-                    "hsl(var(--yz-sunken))"
-                };
-                format!("background-color: {background};")
-            }
-            on:click=move |_| enabled.update(|value| *value = !*value)
-        >
-            <span
-                class="absolute h-4 w-4 rounded-full bg-white shadow transition-transform"
+                class="relative inline-flex h-[20px] w-[34px] shrink-0 items-center rounded-full border border-border transition-colors"
                 style=move || {
-                    let x = if enabled.get() { 16 } else { 2 };
-                    format!("top: 1px; left: 0; transform: translateX({x}px);")
+                    let background = if enabled.get() {
+                        "hsl(var(--yz-azurite))"
+                    } else {
+                        "hsl(var(--yz-sunken))"
+                    };
+                    format!("background-color: {background};")
                 }
-            ></span>
-            <span class="sr-only">"页面视图"</span>
-        </button>
+                on:click=move |_| toggle()
+            >
+                <span
+                    class="absolute h-4 w-4 rounded-full bg-white shadow transition-transform"
+                    style=move || {
+                        let x = if enabled.get() { 16 } else { 2 };
+                        format!("top: 1px; left: 0; transform: translateX({x}px);")
+                    }
+                ></span>
+                <span class="sr-only">"页面视图"</span>
+            </button>
+            <span
+                class="cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground"
+                title="A4 纸页分页视图"
+                on:click=move |_| toggle()
+            >
+                "页面视图"
+            </span>
+        </span>
     }
 }

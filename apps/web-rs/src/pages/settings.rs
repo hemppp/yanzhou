@@ -12,6 +12,7 @@
 
 use leptos::prelude::*;
 
+use crate::components::Icon;
 use crate::features::settings::ai::AiSettingsPanel;
 use crate::features::settings::appearance::AppearancePanel;
 use crate::features::settings::general::GeneralPanel;
@@ -30,12 +31,12 @@ enum Section {
 }
 
 const NAV: &[(Section, &str, &str)] = &[
-    (Section::General, "通用", "每日目标 / 自动保存 / 快捷键"),
-    (Section::Appearance, "外观", "主题换肤 / 明暗 / 字体"),
-    (Section::Ai, "AI 设置", "模型提供商与写作助手参数"),
+    (Section::General, "通用", "目标 · 自动保存 · 快捷键"),
+    (Section::Appearance, "外观", "主题 · 明暗 · 字体"),
+    (Section::Ai, "AI 设置", "模型与写作助手参数"),
     (Section::Security, "安全", "本地加密存储"),
-    (Section::Plugins, "插件", "插件列表 / 开关 / 依赖检查"),
-    (Section::Update, "更新", "应用与插件的远程更新"),
+    (Section::Plugins, "插件", "列表 · 开关 · 依赖"),
+    (Section::Update, "更新", "应用与插件更新"),
 ];
 
 #[component]
@@ -110,7 +111,8 @@ pub fn Settings() -> impl IntoView {
                                 view! {
                                     <section class="nm-card p-6">
                                         <h2 class="nm-section-title flex items-center gap-2">
-                                            "🔌 插件管理"
+                                            <Icon name="plug" size=16/>
+                                            "插件管理"
                                         </h2>
                                         <p
                                             class="mb-5 text-sm"
@@ -164,7 +166,8 @@ fn NavButton(
                 {label}
             </div>
             <div
-                class="mt-0.5 pl-[23px] text-xs"
+                class="mt-0.5 truncate pl-[23px] text-xs"
+                title=desc
                 style="color: hsl(var(--muted-foreground) / 0.8)"
             >
                 {desc}

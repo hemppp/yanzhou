@@ -685,7 +685,15 @@ pub fn EntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                         view! {
                             <button
                                 type="button"
-                                class="nm-btn-apple-ghost"
+                                class="nm-btn-apple-secondary"
+                                title="自动合并名称相似的角色（如「林砚」与「林砚秋」）"
+                                style=move || {
+                                    if matches!(items.get(), Some(Ok(list)) if list.len() >= 2) {
+                                        ""
+                                    } else {
+                                        "display:none"
+                                    }
+                                }
                                 disabled=move || busy.get()
                                 on:click=merge_similar_action
                             >

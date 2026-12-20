@@ -13,7 +13,7 @@ pub mod status_bar;
 
 pub use activity_bar::{ActivityBar, ActivityItem};
 pub use bottom_panel::BottomPanel;
-pub use dock::{open_panel, set_panel_title, DockHost, PanelSpec};
+pub use dock::{close_panel, open_panel, set_panel_title, DockHost, PanelSpec};
 pub use status_bar::StatusBar;
 
 use std::cell::RefCell;

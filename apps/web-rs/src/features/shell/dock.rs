@@ -113,6 +113,23 @@ pub fn open_panel(key: &str) {
     });
 }
 
+/// 关闭指定面板（活动栏再次点击已聚焦的面板时收起）。供壳层调用。
+pub fn close_panel(key: &str) {
+    DOCK.with(|slot| {
+        let handle = match slot.borrow().as_ref() {
+            Some(instance) => instance.handle.clone(),
+            None => return,
+        };
+        let Ok(close) = js_sys::Reflect::get(&handle, &JsValue::from_str("closePanel"))
+        else {
+            return;
+        };
+        if let Some(close) = close.dyn_ref::<js_sys::Function>() {
+            let _ = close.call1(&handle, &JsValue::from_str(key));
+        }
+    });
+}
+
 /// 更新面板标签标题（章节名变化时调用）。
 pub fn set_panel_title(key: &str, title: &str) {
     DOCK.with(|slot| {

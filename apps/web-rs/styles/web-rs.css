@@ -38,6 +38,16 @@
   width: 100%;
 }
 
+/* ---- 三栏工作台（左章节 / 中正文 / 右 AI 对话）----
+   dockview 组头对侧栏是多余的（章节 / AI 对话面板自带 33px 标题条，
+   与中间文档标签行等高对齐），所以侧栏组只保留内容区。 */
+.nm-dockview .dv-groupview.nm-group-side > .dv-tabs-and-actions-container {
+  display: none !important;
+}
+.nm-dockview .dv-groupview.nm-group-side {
+  background-color: hsl(var(--background));
+}
+
 /* ---- 页面视图（A4 稿纸分页，见 features/editor/page_view.rs）----
    纸层（.nm-page-layer）是绝对定位的装饰层、先于正文渲染。给编辑面板一个
    层叠上下文，保证正文与字数条始终盖在纸面之上 —— web-rs 没有打包
@@ -500,6 +510,18 @@ button,
   padding-left: clamp(0px, 4vw, 64px);
   padding-right: clamp(0px, 4vw, 64px);
 }
+/* 三栏工作台进入专注模式：隐藏侧栏组（章节 / AI 对话等）与分隔条，
+   正文组拉满整个停靠区。组标记由 js/dock.ts 的 decorateGroups 维护。 */
+.shell-root.is-focus .nm-dockview .dv-view:has(> .dv-groupview:not(.nm-group-editor)) {
+  display: none !important;
+}
+.shell-root.is-focus .nm-dockview .dv-sash {
+  display: none !important;
+}
+.shell-root.is-focus .nm-dockview .dv-view:has(> .dv-groupview.nm-group-editor) {
+  left: 0 !important;
+  width: 100% !important;
+}
 
 /* ---- 毛笔标题（落地页）----
    Ma Shan Zheng 子集字体：apps/web-rs/fonts/yz-brush.woff2 只打包了页面用到的字
@@ -550,7 +572,7 @@ button,
 }
 
 /* ---- 题字落地页 ----
-   题字 + 「进入」按钮居中，底部常驻「了解更多」→ 书架。 */
+   品牌落款 + 淡墨远山 + 题字 + 主/次入口。 */
 .landing-page.landing-splash {
   position: relative;
   min-height: 100vh;
@@ -564,8 +586,63 @@ button,
   overflow: hidden;
 }
 
+/* 左上角品牌：朱砂小印 + 砚舟 + 定位语。 */
+.splash-brand {
+  position: absolute;
+  top: clamp(18px, 4vh, 36px);
+  left: clamp(18px, 4vw, 44px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--landing-text-primary);
+}
+.splash-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: hsl(var(--yz-cinnabar, 9 66% 45%));
+  color: hsl(var(--yz-on-cinnabar, 0 0% 100%));
+  font-family: var(--yz-font-display);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.splash-brand-name {
+  font-family: var(--yz-font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+.splash-brand-tag {
+  padding-left: 10px;
+  border-left: 1px solid hsl(var(--ink-light) / 0.25);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--landing-text-muted);
+}
+
+/* 底部淡墨远山：纯装饰，不拦点击。 */
+.splash-mountains {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: min(38vh, 320px);
+  color: hsl(var(--ink-light));
+  pointer-events: none;
+  z-index: 0;
+}
+
 /* 两行横排：「挥笔方遒，」在上、「书写壮阔篇章」在下，行距 2px。 */
 .landing-splash .splash-title {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -580,57 +657,80 @@ button,
 .splash-col {
   display: block;
 }
+.splash-subtitle {
+  position: relative;
+  z-index: 1;
+  margin: clamp(16px, 3vh, 26px) 0 0;
+  max-width: 30em;
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 1.9;
+  letter-spacing: 0.06em;
+  color: var(--landing-text-muted);
+}
+.splash-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: clamp(24px, 5vh, 40px);
+}
 
 /* 主入口：进入书架。 */
 .splash-enter-btn {
   height: 40px;
   min-width: 108px;
-  margin-top: clamp(20px, 4vh, 36px);
   padding: 0 var(--space-6);
   font-size: 14px;
   letter-spacing: 0.12em;
 }
 
-/* 页面最底部的次要入口：原地展开功能介绍（不跳转）。 */
+/* 次级入口：原地展开功能介绍（不跳转），与主按钮同高。 */
 .splash-more {
-  position: absolute;
-  left: 50%;
-  bottom: clamp(16px, 3vh, 30px);
-  transform: translateX(-50%);
-  padding: 0 0 8px 0.32em;
-  border: 0;
-  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-width: 108px;
+  padding: 0 var(--space-6);
+  border: 1px solid hsl(var(--ink-light) / 0.28);
+  border-radius: 999px;
+  background: hsl(var(--card) / 0.55);
   font: inherit;
   font-family: var(--yz-font-ui);
-  font-size: 12px;
-  letter-spacing: 0.32em;
-  color: var(--landing-text-muted);
+  font-size: 14px;
+  letter-spacing: 0.12em;
+  color: var(--landing-text-primary);
   text-decoration: none;
   cursor: pointer;
   appearance: none;
-  transition: color 0.2s ease;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
-.splash-more::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 24px;
-  height: 1px;
-  transform: translateX(-50%);
-  background: currentColor;
-  opacity: 0.3;
-  transition: width 0.2s ease, opacity 0.2s ease;
+.splash-more:hover {
+  background: hsl(var(--card) / 0.9);
+  border-color: hsl(var(--ink-light) / 0.5);
 }
-.splash-more:hover { color: var(--landing-text-primary); }
-.splash-more:hover::after { width: 40px; opacity: 0.6; }
-/* 按下即反馈，不用等面板入场。 */
-.splash-more:active { color: var(--landing-text-primary); }
-.splash-more:active::after { width: 40px; opacity: 0.8; }
+.splash-more:active { transform: translateY(1px); }
 .splash-more:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 4px;
-  border-radius: 2px;
+}
+.splash-footnote {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(16px, 3vh, 28px);
+  transform: translateX(-50%);
+  z-index: 1;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--landing-text-muted);
+  white-space: nowrap;
 }
 
 /* ---- 「了解更多」功能介绍面板 ----
@@ -729,7 +829,8 @@ button,
   overflow-y: auto;
   overscroll-behavior: contain;
   margin: var(--space-2) 0 0;
-  padding: 0 2px 0 0;
+  /* 底部留出余量，滚到底时最后一条不会被按钮栏切半行。 */
+  padding: 0 2px var(--space-6) 0;
 }
 .landing-more-row {
   display: grid;
@@ -1096,4 +1197,330 @@ button.mc-hotbar-btn:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: -2px;
   border-radius: 2px;
+}
+
+/* ============================================================================
+   细节打磨层（2026-12-19）
+   ========================================================================== */
+
+/* ---- 顶栏：AI 主行动（重写 + 下拉）与次级按钮 ---- */
+.shell-topbar-text-btn {
+  gap: 4px;
+  padding: 0 var(--space-2);
+  border-radius: var(--r-xs);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.shell-topbar-text-btn:hover {
+  background: hsl(var(--foreground) / 0.07);
+}
+.shell-topbar-text-btn[aria-pressed="true"] {
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+}
+.shell-ai-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+}
+.shell-ai-btn {
+  background: hsl(var(--primary) / 0.10);
+  color: hsl(var(--primary));
+  font-weight: 600;
+  border-radius: var(--r-xs) 0 0 var(--r-xs);
+  padding-right: 4px;
+}
+.shell-ai-btn:hover {
+  background: hsl(var(--primary) / 0.18);
+  color: hsl(var(--primary));
+}
+.shell-ai-caret {
+  padding: 0 3px;
+  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  background: hsl(var(--primary) / 0.10);
+  color: hsl(var(--primary));
+}
+.shell-ai-caret:hover {
+  background: hsl(var(--primary) / 0.18);
+}
+.shell-ai-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.shell-ai-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 61;
+  min-width: 176px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--r-sm);
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  box-shadow: 0 12px 32px hsl(var(--glass-shadow) / 0.2);
+}
+.shell-ai-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.shell-ai-menu-item:hover { background: hsl(var(--muted)); }
+.shell-ai-menu-item small {
+  margin-left: auto;
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+}
+
+/* ---- 编辑区元信息行：页面视图开关标签 / 修改对比做成次级按钮 ---- */
+.nm-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.nm-meta-btn:hover {
+  background: hsl(var(--muted) / 0.6);
+  color: hsl(var(--foreground));
+}
+.nm-meta-btn.is-active {
+  background: hsl(var(--primary) / 0.12);
+  border-color: hsl(var(--primary) / 0.35);
+  color: hsl(var(--primary));
+}
+
+/* ---- 状态栏：保存完成的朱砂落印 ---- */
+.shell-save-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  font-family: var(--yz-font-display);
+  font-size: 10px;
+  line-height: 1;
+  transform-origin: center;
+}
+.shell-save-seal.is-saving {
+  border-style: dashed;
+  background: transparent;
+}
+.shell-save-seal.is-saved {
+  border-color: hsl(var(--yz-cinnabar, 9 66% 45%));
+  background: hsl(var(--yz-cinnabar, 9 66% 45%));
+  color: hsl(var(--yz-on-cinnabar, 0 0% 100%));
+}
+.shell-save-seal.is-stamped {
+  animation: nm-seal-stamp 620ms cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+@keyframes nm-seal-stamp {
+  0% {
+    transform: scale(1.9) rotate(-8deg);
+    opacity: 0;
+    box-shadow: 0 0 0 0 hsl(var(--yz-cinnabar, 9 66% 45%) / 0.5);
+  }
+  45% {
+    transform: scale(0.9) rotate(0deg);
+    opacity: 1;
+  }
+  70% { transform: scale(1.05); }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 6px hsl(var(--yz-cinnabar, 9 66% 45%) / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-save-seal.is-stamped { animation: nm-fade-in var(--nm-dur-fast) linear both; }
+}
+
+/* ---- 活动栏：常用 / 更多分组与选中指示 ---- */
+.dock-activity-item.is-active::before {
+  width: 3px;
+  background-color: hsl(var(--primary));
+}
+.dock-activity-more {
+  color: var(--vscode-activityBar-inactiveForeground);
+}
+.dock-activity-more.is-open {
+  color: var(--vscode-activityBar-activeBorder);
+}
+.dock-activity-group-more .dock-activity-group-label {
+  padding-top: 3px;
+}
+
+/* ---- 底部快捷短语条 ---- */
+.dock-bottom-bar {
+  gap: var(--space-2);
+}
+.dock-bottom-toggle {
+  gap: 5px;
+  padding: 0 var(--space-2);
+  border-radius: var(--r-xs);
+  color: var(--vscode-panel-foreground);
+}
+.dock-bottom-toggle:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.dock-bottom-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 设置页左侧导航：当前项石青淡底 ---- */
+.sx-nav-item.is-active {
+  background: hsl(var(--primary) / 0.10);
+}
+.sx-nav-item.is-active:hover {
+  background: hsl(var(--primary) / 0.14);
+}
+.sx-nav-item.is-active > div:first-child {
+  color: hsl(var(--primary)) !important;
+}
+@media (max-width: 560px) {
+  .splash-brand-tag { display: none; }
+  .splash-subtitle { font-size: 13px; }
+  .splash-footnote { font-size: 11px; letter-spacing: 0.12em; }
+}
+
+/* ---- 文档标签：正文（文档图标 + 石青顶线）与工具面板（工具图标 + 弱强调线） ---- */
+.nm-dockview .dv-tab {
+  padding: 0;
+  margin: 0;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+}
+.nm-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px 0 10px;
+}
+.nm-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: hsl(var(--muted-foreground));
+}
+.nm-tab-icon svg { width: 14px; height: 14px; }
+.nm-tab-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.nm-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  color: hsl(var(--muted-foreground));
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+.nm-tab-close svg { width: 12px; height: 12px; }
+.dv-tab.dv-active-tab .nm-tab-close,
+.dv-tab:hover .nm-tab-close { opacity: 1; }
+.nm-tab-close:hover {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+@media (hover: none) {
+  .nm-tab-close { opacity: 1; }
+}
+
+/* 正文标签：宋体标题 + 石青图标 + 活动时顶部 2px 石青线 */
+.nm-tab-doc .nm-tab-label {
+  font-family: var(--yz-font-display);
+  letter-spacing: 0.02em;
+}
+.nm-tab-doc .nm-tab-icon { color: hsl(var(--primary)); }
+.dv-tab:has(> .nm-tab-doc).dv-active-tab {
+  box-shadow: inset 0 2px 0 hsl(var(--primary));
+  background: hsl(var(--background));
+}
+.dv-tab:has(> .nm-tab-doc).dv-active-tab .nm-tab-label {
+  color: hsl(var(--foreground));
+  font-weight: 600;
+}
+
+/* 工具标签：UI 字体 + 工具图标 + 活动时弱一档的灰线，和正文标签区分开 */
+.nm-tab-tool .nm-tab-label { font-family: var(--yz-font-ui); }
+.nm-tab-tool .nm-tab-icon { opacity: 0.85; }
+.dv-tab:has(> .nm-tab-tool).dv-active-tab {
+  box-shadow: inset 0 2px 0 hsl(var(--muted-foreground) / 0.45);
+  background: hsl(var(--card));
+}
+.dv-tab:has(> .nm-tab-tool).dv-active-tab .nm-tab-label {
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
+/* ---- 状态栏：快捷短语 0 条时的添加入口 ---- */
+.shell-statusbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--vscode-statusBar-border, hsl(var(--border)));
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.shell-statusbar-btn:hover {
+  background: hsl(var(--foreground) / 0.1);
+  opacity: 1;
 }

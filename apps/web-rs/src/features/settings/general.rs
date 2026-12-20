@@ -2,6 +2,7 @@
 
 use leptos::prelude::*;
 
+use crate::components::Icon;
 use crate::features::settings::storage;
 
 const SHORTCUTS: &[(&str, &str)] = &[
@@ -55,7 +56,10 @@ pub fn GeneralPanel() -> impl IntoView {
         </section>
 
         <section class="nm-card p-6">
-            <h2 class="nm-section-title flex items-center gap-2">"🧭 新手引导"</h2>
+            <h2 class="nm-section-title flex items-center gap-2">
+                <Icon name="compass" size=16/>
+                "新手引导"
+            </h2>
             <p class="mb-4 text-sm" style="color: hsl(var(--ink-light) / 0.7)">
                 "首次进入创作台时会自动播放一次写作功能引导，跳过或看完都算完成。这里可以随时重看，也可以单独看书架或首页的流程导览。"
             </p>
@@ -97,7 +101,10 @@ pub fn GeneralPanel() -> impl IntoView {
         </section>
 
         <section class="nm-card p-6">
-            <h2 class="nm-section-title flex items-center gap-2">"⌨ 快捷键"</h2>
+            <h2 class="nm-section-title flex items-center gap-2">
+                <Icon name="keyboard" size=16/>
+                "快捷键"
+            </h2>
             <div class="grid gap-3 text-sm sm:grid-cols-2">
                 {SHORTCUTS
                     .iter()

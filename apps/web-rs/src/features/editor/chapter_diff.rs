@@ -111,12 +111,11 @@ pub fn ChapterDiffButton(
     view! {
         <button
             type="button"
-            class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-muted"
-            style=move || {
+            class=move || {
                 if open.get() {
-                    "background:hsl(var(--primary) / 0.12);color:hsl(var(--primary))"
+                    "nm-meta-btn is-active"
                 } else {
-                    ""
+                    "nm-meta-btn"
                 }
             }
             title=move || {
@@ -130,7 +129,7 @@ pub fn ChapterDiffButton(
             aria-pressed=move || if open.get() { "true" } else { "false" }
             on:click=move |_| open.update(|value| *value = !*value)
         >
-            <span aria-hidden="true">"⇄"</span>
+            <crate::components::Icon name="pen-line" size=12/>
             <span>"修改对比"</span>
         </button>
     }

@@ -246,6 +246,17 @@ fn MetricCard(
 /// 近 7 天条形图。数据从旧到新，高度按当周最大值归一。
 #[component]
 fn WeeklyChart(days: Vec<super::models::DayWords>) -> impl IntoView {
+    if days.iter().all(|day| day.words <= 0) {
+        return view! {
+            <div class="flex h-36 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/70 text-center">
+                <p class="text-sm text-muted-foreground">"还没有写作记录"</p>
+                <p class="text-xs text-muted-foreground/80">
+                    "写下第一章后，这里会显示最近 7 天的每日字数趋势。"
+                </p>
+            </div>
+        }
+        .into_any();
+    }
     let max = days.iter().map(|day| day.words).max().unwrap_or(0).max(1);
     view! {
         <div class="flex h-36 items-end gap-2">
@@ -270,6 +281,7 @@ fn WeeklyChart(days: Vec<super::models::DayWords>) -> impl IntoView {
             }).collect_view()}
         </div>
     }
+    .into_any()
 }
 
 /// 章节字数 Top5。

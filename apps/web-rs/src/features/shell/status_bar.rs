@@ -6,6 +6,8 @@
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
+use crate::components::Icon;
+
 #[component]
 pub fn StatusBar(
     saving: Signal<bool>,
@@ -23,8 +25,33 @@ pub fn StatusBar(
     /// 当前章「最后修改 HH:MM」文案；空串时不渲染。
     #[prop(optional)]
     last_modified: Option<Signal<String>>,
+    /// 快捷短语条数：为 0 时底部条隐藏，这里补一个入口用于展开添加。
+    #[prop(optional, into)]
+    quick_phrase_count: Option<Signal<usize>>,
+    /// 点击状态栏「快捷短语」入口时回调（展开底部快捷短语区）。
+    #[prop(optional)]
+    on_open_phrases: Option<Callback<()>>,
 ) -> impl IntoView {
     let clock = RwSignal::new(current_time());
+    // 保存完成瞬间触发一次「朱砂落印」微动效：saving true → false。
+    let stamped = RwSignal::new(false);
+    let was_saving = StoredValue::new(false);
+    Effect::new(move |_| {
+        let now_saving = saving.get();
+        if was_saving.get_value() && !now_saving {
+            stamped.set(true);
+            if let Some(window) = web_sys::window() {
+                let clear = wasm_bindgen::closure::Closure::once_into_js(move || {
+                    let _ = stamped.try_set(false);
+                });
+                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                    clear.unchecked_ref::<js_sys::Function>(),
+                    700,
+                );
+            }
+        }
+        was_saving.set_value(now_saving);
+    });
     // 每 30 秒刷新一次时间；组件卸载时清掉定时器。
     {
         let interval = web_sys::window().and_then(|w| {
@@ -54,14 +81,16 @@ pub fn StatusBar(
                     <span
                         class=move || {
                             if saving.get() {
-                                "shell-save-dot"
+                                "shell-save-seal is-saving"
+                            } else if stamped.get() {
+                                "shell-save-seal is-saved is-stamped"
                             } else {
-                                "shell-save-dot is-saved"
+                                "shell-save-seal is-saved"
                             }
                         }
                         aria-hidden="true"
                     >
-                        "●"
+                        {move || if saving.get() { "…" } else { "存" }}
                     </span>
                     {move || if saving.get() { "保存中…" } else { "已保存" }}
                 </span>
@@ -93,6 +122,27 @@ pub fn StatusBar(
                 <span class="shell-statusbar-item is-remote">{move || mode_label.get()}</span>
             </div>
             <div class="shell-statusbar-group">
+                <Show when=move || {
+                    quick_phrase_count
+                        .map(|count| count.get() == 0)
+                        .unwrap_or(false)
+                        && on_open_phrases.is_some()
+                }>
+                    <button
+                        type="button"
+                        class="shell-statusbar-btn"
+                        title="快捷短语：0 条时底部条隐藏，点这里展开添加"
+                        on:click=move |_| {
+                            if let Some(callback) = on_open_phrases {
+                                callback.run(());
+                            }
+                        }
+                    >
+                        <Icon name="zap" size=11/>
+                        <span>"快捷短语"</span>
+                    </button>
+                    <span class="shell-statusbar-divider" aria-hidden="true"></span>
+                </Show>
                 <Show when=move || { session.get().0 >= 60 }>
                     <span class="shell-statusbar-item" title="本次写作时长与平均速度">
                         {move || {

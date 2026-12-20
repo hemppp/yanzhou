@@ -59,6 +59,13 @@ const ICONS = [
   ['github', 'github'],
   ['chevron-left', 'chevron_left'],
   ['chevron-right', 'chevron_right'],
+  ['chevron-down', 'chevron_down'],
+  ['compass', 'compass'],
+  ['keyboard', 'keyboard'],
+  ['plug', 'plug'],
+  ['maximize-2', 'maximize_2'],
+  ['minimize-2', 'minimize_2'],
+  ['pen-line', 'pen_line'],
   ['trash-2', 'trash_2_dup'],
 ];
 

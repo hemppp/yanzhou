@@ -24,6 +24,7 @@ pub fn icon_static(name: &str) -> &'static str {
         "pen-tool", "settings", "arrow-left", "moon", "sun", "search", "plus", "trash-2",
         "x", "send", "map", "clipboard-list", "type", "zap", "sparkles", "wrench", "book-marked", "construction",
         "calendar", "bookmark", "highlighter", "ellipsis", "github", "chevron-left", "chevron-right",
+        "chevron-down", "compass", "keyboard", "plug", "maximize-2", "minimize-2", "pen-line",
     ];
     NAMES.iter().copied().find(|n| *n == name).unwrap_or("book-open")
 }

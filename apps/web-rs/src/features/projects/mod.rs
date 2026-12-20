@@ -588,7 +588,7 @@ fn ShelfOverview(shelf: LocalResource<Result<ShelfData, ApiError>>) -> impl Into
                             <span class="bs-ov-label">"天连续"</span>
                         </div>
 
-                        // 今日目标：环形进度 + 数字。
+                        // 今日目标：环形进度 + 数字（圆环按真实周长 2πr≈94.25 计算）。
                         <div class="bs-ov-goal">
                             <svg class="bs-ov-ring" viewBox="0 0 36 36" aria-hidden="true">
                                 <circle class="bs-ov-ring-bg" cx="18" cy="18" r="15"></circle>
@@ -597,28 +597,47 @@ fn ShelfOverview(shelf: LocalResource<Result<ShelfData, ApiError>>) -> impl Into
                                     cx="18"
                                     cy="18"
                                     r="15"
-                                    stroke-dasharray=format!("{:.2} 100", progress)
+                                    stroke-dasharray=format!("{:.2} 94.25", progress / 100.0 * 94.25)
+                                    style={if progress > 0.0 { "" } else { "opacity:0" }}
                                 ></circle>
                             </svg>
                             <div class="bs-ov-goal-text">
                                 <span class="bs-ov-goal-now">
                                     {format!("{today} / {goal} 字")}
                                 </span>
-                                <span class="bs-ov-label">"今日目标"</span>
+                                <span class="bs-ov-label">
+                                    {if goal > 0 {
+                                        format!("今日目标 · {}%", progress.round() as i64)
+                                    } else {
+                                        "今日目标".to_string()
+                                    }}
+                                </span>
                             </div>
                         </div>
 
-                        // 最近 7 天迷你柱状图（今天在右侧）。
+                        // 最近 7 天迷你柱状图（今天在右侧，高亮显示并标注星期）。
                         <div class="bs-ov-week" role="img" aria-label="最近 7 天每日字数">
+                            <span class="bs-ov-week-title">"近 7 天"</span>
                             {week
                                 .iter()
-                                .map(|(date, words)| {
+                                .enumerate()
+                                .map(|(index, (date, words))| {
                                     let height = (*words as f64 / week_max as f64 * 100.0).max(4.0);
-                                    let label = date.rsplit('-').next().unwrap_or("").to_string();
+                                    let is_today = index + 1 == week.len();
+                                    let label = weekday_label(date);
+                                    let title = if is_today {
+                                        format!("{date}（今天）：{words} 字")
+                                    } else {
+                                        format!("{date}：{words} 字")
+                                    };
                                     view! {
                                         <div
-                                            class="bs-ov-bar-wrap"
-                                            title=format!("{date}：{words} 字")
+                                            class=if is_today {
+                                                "bs-ov-bar-wrap is-today"
+                                            } else {
+                                                "bs-ov-bar-wrap"
+                                            }
+                                            title=title
                                         >
                                             <div
                                                 class="bs-ov-bar"
@@ -686,6 +705,27 @@ fn streak_days(projects: &[&Project]) -> i64 {
 }
 
 /// 概览里的字数：万以上用「x.x 万」，否则原样。
+/// `YYYY-MM-DD` → 星期单字（日 / 一 … 六）。用纯日期算法，避免时区把日期挪一天。
+fn weekday_label(date: &str) -> &'static str {
+    let mut parts = date.split('-');
+    let (Some(y), Some(m), Some(d)) = (parts.next(), parts.next(), parts.next()) else {
+        return "";
+    };
+    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i64>(), m.parse::<i64>(), d.parse::<i64>()) else {
+        return "";
+    };
+    // Howard Hinnant 的 days_from_civil：1970-01-01 是星期四（周日=0 时索引 4）。
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let weekday = (days + 4).rem_euclid(7) as usize;
+    ["日", "一", "二", "三", "四", "五", "六"][weekday]
+}
+
 fn format_overview_words(count: i64) -> String {
     if count >= 10_000 {
         format!("{:.1}万", count as f64 / 10_000.0)
@@ -925,27 +965,29 @@ fn book_modal(
                         ></textarea>
                     </label>
 
-                    <label style=LABEL_STYLE>
-                        <span>"流派"</span>
-                        <input
-                            type="text"
-                            placeholder="例如：玄幻 / 都市 / 悬疑"
-                            style=INPUT_STYLE
-                            prop:value=move || f_genre.get()
-                            on:input=move |ev| f_genre.set(event_target_value(&ev))
-                        />
-                    </label>
+                    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-5);">
+                        <label style=LABEL_STYLE>
+                            <span>"流派"</span>
+                            <input
+                                type="text"
+                                placeholder="玄幻 / 都市 / 悬疑"
+                                style=INPUT_STYLE
+                                prop:value=move || f_genre.get()
+                                on:input=move |ev| f_genre.set(event_target_value(&ev))
+                            />
+                        </label>
 
-                    <label style=LABEL_STYLE>
-                        <span>"目标字数"</span>
-                        <input
-                            type="number"
-                            placeholder="例如：100000"
-                            style=INPUT_STYLE
-                            prop:value=move || f_target.get()
-                            on:input=move |ev| f_target.set(event_target_value(&ev))
-                        />
-                    </label>
+                        <label style=LABEL_STYLE>
+                            <span>"目标字数"</span>
+                            <input
+                                type="number"
+                                placeholder="例如：100000"
+                                style=INPUT_STYLE
+                                prop:value=move || f_target.get()
+                                on:input=move |ev| f_target.set(event_target_value(&ev))
+                            />
+                        </label>
+                    </div>
                 </div>
 
                 <Show when=move || form_error.get().is_some()>
@@ -1071,9 +1113,9 @@ where
     );
 
     let id_for_open = project.id.clone();
-    let project_for_edit = project.clone();
-    let project_for_delete = project.clone();
-    let id_for_busy = project.id.clone();
+    let project_for_edit = StoredValue::new(project.clone());
+    let project_for_delete = StoredValue::new(project.clone());
+    let id_for_busy = StoredValue::new(project.id.clone());
 
     let top_meta_style = format!(
         "position:absolute;top:8px;left:10px;right:10px;display:flex;align-items:center;justify-content:space-between;color:{ink};opacity:0.75;"
@@ -1081,9 +1123,18 @@ where
     let big_char_style = format!(
         "font-family:var(--yz-font-display);font-size:min(38%,92px);font-weight:500;color:{ink};opacity:0.42;writing-mode:vertical-rl;text-orientation:upright;line-height:1;letter-spacing:0.05em;user-select:none;"
     );
-    let cover_name_style = format!(
-        "position:absolute;left:0;right:0;bottom:6px;text-align:center;color:{ink};font-family:var(--yz-font-display);font-size:12px;font-weight:500;letter-spacing:0.1em;padding:0 var(--space-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0.92;"
+
+    // 卡片右上角「⋯」菜单开合状态；点页面其它地方关闭。
+    let menu_open = RwSignal::new(false);
+    let close_menu_listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+        "click",
+        move |_| {
+            if menu_open.get_untracked() {
+                menu_open.set(false);
+            }
+        },
     );
+    on_cleanup(move || close_menu_listener.remove());
 
     // 预取用的项目 id（悬停 / 按下时提前拉数据）。
     let id_for_prefetch = project.id.clone();
@@ -1125,9 +1176,6 @@ where
                 <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
                     <span style=big_char_style>{first_char}</span>
                 </div>
-                <div style=cover_name_style title=display_name.clone()>
-                    {display_name.clone()}
-                </div>
             </div>
 
             <div style=TOP_SCRIM_STYLE></div>
@@ -1138,47 +1186,77 @@ where
                 <div class="book-card-actions" style="display:flex;align-items:center;gap:var(--space-2);flex-shrink:0;">
                     <button
                         type="button"
-                        aria-label="编辑"
-                        title="编辑"
+                        class="book-card-more"
+                        aria-label="更多操作"
+                        title="更多操作"
+                        aria-haspopup="menu"
+                        aria-expanded=move || if menu_open.get() { "true" } else { "false" }
                         style=action_button_style("")
                         on:click=move |ev| {
                             ev.stop_propagation();
-                            editing_id.set(Some(project_for_edit.id.clone()));
-                            f_name.set(project_for_edit.name.clone());
-                            f_pen.set(project_for_edit.pen_name.clone().unwrap_or_default());
-                            f_desc.set(project_for_edit.description.clone().unwrap_or_default());
-                            f_genre.set(project_for_edit.genre.clone().unwrap_or_default());
-                            f_target.set(
-                                project_for_edit
-                                    .target_word_count
-                                    .map(|count| count.to_string())
-                                    .unwrap_or_default(),
-                            );
-                            form_error.set(None);
-                            modal_open.set(true);
+                            menu_open.update(|open| *open = !*open);
                         }
                     >
-                        "编辑"
+                        <Icon name="ellipsis" size=14/>
                     </button>
-                    <button
-                        type="button"
-                        aria-label="删除"
-                        title="删除"
-                        style=action_button_style("hsl(var(--destructive))")
-                        disabled=move || deleting.get().is_some()
-                        on:click=move |ev| {
-                            ev.stop_propagation();
-                            start_delete(project_for_delete.clone(), deleting, refresh, page_error);
-                        }
-                    >
-                        {move || {
-                            if deleting.get().as_deref() == Some(id_for_busy.as_str()) {
-                                "删除中…"
-                            } else {
-                                "删除"
-                            }
-                        }}
-                    </button>
+                    <Show when=move || menu_open.get()>
+                        <div
+                            class="book-card-menu"
+                            role="menu"
+                            aria-label="书籍操作"
+                            on:click=|ev| ev.stop_propagation()
+                        >
+                            <button
+                                type="button"
+                                role="menuitem"
+                                class="book-card-menu-item"
+                                on:click=move |_| {
+                                    menu_open.set(false);
+                                    project_for_edit.with_value(|p| {
+                                        editing_id.set(Some(p.id.clone()));
+                                        f_name.set(p.name.clone());
+                                        f_pen.set(p.pen_name.clone().unwrap_or_default());
+                                        f_desc.set(p.description.clone().unwrap_or_default());
+                                        f_genre.set(p.genre.clone().unwrap_or_default());
+                                        f_target.set(
+                                            p.target_word_count
+                                                .map(|count| count.to_string())
+                                                .unwrap_or_default(),
+                                        );
+                                    });
+                                    form_error.set(None);
+                                    modal_open.set(true);
+                                }
+                            >
+                                <Icon name="pen-line" size=13/>
+                                "编辑"
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                class="book-card-menu-item is-danger"
+                                disabled=move || deleting.get().is_some()
+                                on:click=move |_| {
+                                    menu_open.set(false);
+                                    project_for_delete.with_value(|p| {
+                                        start_delete(p.clone(), deleting, refresh, page_error);
+                                    });
+                                }
+                            >
+                                <Icon name="trash-2" size=13/>
+                                {move || {
+                                    let busy = id_for_busy.with_value(|id| {
+                                        deleting.get().as_deref() == Some(id.as_str())
+                                    });
+                                    if busy {
+                                        "删除中…"
+                                    } else {
+                                        "删除"
+                                    }
+                                }}
+                            </button>
+                        </div>
+                    </Show>
                 </div>
             </div>
 
@@ -1638,6 +1716,14 @@ const BOOKSHELF_CSS: &str = r#"
           height: 40px;
           margin-left: auto;
         }
+        .bs-ov-week-title {
+          align-self: center;
+          margin-right: var(--space-2);
+          font-size: 12px;
+          letter-spacing: 0.08em;
+          color: hsl(var(--muted-foreground));
+          white-space: nowrap;
+        }
         .bs-ov-bar-wrap {
           display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
           gap: 3px; width: 18px; height: 100%;
@@ -1645,13 +1731,17 @@ const BOOKSHELF_CSS: &str = r#"
         .bs-ov-bar {
           width: 8px; min-height: 2px;
           border-radius: var(--r-pill, 999px);
-          background: hsl(var(--primary) / 0.55);
+          background: hsl(var(--primary) / 0.45);
           transition: height 0.35s var(--nm-ease-out-strong, ease-out);
         }
-        .bs-ov-bar-wrap:last-child .bs-ov-bar { background: hsl(var(--primary)); }
+        .bs-ov-bar-wrap.is-today .bs-ov-bar { background: hsl(var(--primary)); }
         .bs-ov-bar-label {
           font-size:12px; color: hsl(var(--muted-foreground));
           font-variant-numeric: tabular-nums;
+        }
+        .bs-ov-bar-wrap.is-today .bs-ov-bar-label {
+          color: hsl(var(--foreground));
+          font-weight: 600;
         }
         @media (max-width: 900px) {
           .bs-overview { gap: var(--space-5); padding: var(--space-4) var(--space-5); }
@@ -1813,10 +1903,13 @@ const BOOKSHELF_CSS: &str = r#"
           color: hsl(var(--muted-foreground));
         }
 
-        /* ---- 书架网格 ---- */
+        /* ---- 书架网格 ----
+           自适应列数 + 上限 300px + 居中：书少时不会在右侧空出两列，
+           多排时每行最多 4 列（1440 视口），窄屏自动收成 2 / 1 列。 */
         .nm-book-grid {
           display: grid;
-          grid-template-columns: repeat(5, 1fr);
+          grid-template-columns: repeat(auto-fit, minmax(220px, 300px));
+          justify-content: center;
           gap: var(--space-6);
         }
 
@@ -1830,27 +1923,53 @@ const BOOKSHELF_CSS: &str = r#"
           box-shadow: var(--card-shadow-hover, 0 20px 50px hsl(var(--glass-shadow) / 0.35), 0 6px 16px hsl(var(--glass-shadow) / 0.20));
         }
         .book-cover-art {
-          transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s ease;
         }
         .book-card-item:hover .book-cover-art { transform: scale(1.08); }
-        .book-card-actions {
-          opacity: 0;
-          transition: opacity 0.25s ease;
+        /* 暗色档压暗程序化封面，避免夜间模式下整页发亮。 */
+        .dark .book-cover-art { filter: brightness(0.72) saturate(0.86); }
+        /* 操作收进常驻「⋯」菜单：不再只在悬停时才出现。 */
+        .book-card-actions { opacity: 1; position: relative; }
+        .book-card-more {
+          width: 26px; height: 26px;
+          padding: 0 !important;
         }
-        .book-card-item:hover .book-card-actions,
-        .book-card-item:focus-within .book-card-actions { opacity: 1; }
-        .book-card-actions button:hover { background: rgba(0, 0, 0, 0.42) !important; }
+        .book-card-actions button:hover { background: rgba(0, 0, 0, 0.46) !important; }
         .book-card-actions button:disabled { opacity: 0.5; cursor: default; }
-        @media (hover: none) {
-          .book-card-actions { opacity: 1; }
+        .book-card-menu {
+          position: absolute;
+          top: calc(100% + 6px);
+          right: 0;
+          z-index: 6;
+          min-width: 108px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          padding: 4px;
+          border: 1px solid hsl(var(--border));
+          border-radius: var(--r-sm);
+          background: hsl(var(--card));
+          box-shadow: 0 12px 32px hsl(var(--glass-shadow) / 0.24);
+          color: hsl(var(--foreground));
         }
-
-        @media (max-width: 1280px) {
-          .nm-book-grid { grid-template-columns: repeat(4, 1fr); gap: var(--space-6); }
+        .book-card-menu-item {
+          display: flex;
+          align-items: center;
+          gap: var(--space-2);
+          width: 100%;
+          padding: 6px 8px;
+          border: 0;
+          border-radius: var(--r-xs);
+          background: transparent;
+          color: inherit;
+          font-family: var(--yz-font-ui);
+          font-size: 12px;
+          text-align: left;
+          cursor: pointer;
         }
-        @media (max-width: 1024px) {
-          .nm-book-grid { grid-template-columns: repeat(3, 1fr); gap: var(--space-6); }
-        }
+        .book-card-menu-item:hover { background: hsl(var(--muted)); }
+        .book-card-menu-item.is-danger { color: hsl(var(--destructive)); }
+        .book-card-menu-item.is-danger:hover { background: hsl(var(--destructive) / 0.1); }
         @media (max-width: 900px) {
           .bs-topbar-inner, .bs-main, .bs-footer { padding-left: var(--space-5); padding-right: var(--space-5); }
           .bs-brand-tag { display: none; }
@@ -1878,7 +1997,7 @@ const BOOKSHELF_CSS: &str = r#"
           .bs-library.is-search-open { visibility: hidden; }
         }
         @media (max-width: 640px) {
-          .nm-book-grid { grid-template-columns: repeat(2, 1fr); gap: var(--space-5); }
+          .nm-book-grid { gap: var(--space-5); }
         }
         /* ≤560px：右上三个按钮的固定宽度已超过两侧列宽度，再排一行会互相压。
            这时让书库切换独占第二行居中，顶栏变成两行，任何宽度都不重叠。 */

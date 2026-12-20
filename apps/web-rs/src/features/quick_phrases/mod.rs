@@ -129,7 +129,6 @@ pub fn QuickPhraseSection(project_id: String) -> impl IntoView {
 
     view! {
         <section class="dock-bottom-section dock-bottom-section--main">
-            <div class="dock-bottom-section-title">"快捷短语"</div>
             <div class="dock-bottom-section-body">
                 <div class="flex flex-col gap-2 p-3">
                     <div class="flex items-center gap-2">

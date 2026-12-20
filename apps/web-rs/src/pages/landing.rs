@@ -121,21 +121,44 @@ pub fn Landing() -> impl IntoView {
 
     view! {
         <div class="landing-page landing-splash">
+            <header class="splash-brand">
+                <span class="splash-seal" aria-hidden="true">"砚"</span>
+                <span class="splash-brand-name">"砚舟"</span>
+                <span class="splash-brand-tag">"本地小说写作台"</span>
+            </header>
+
+            // 淡墨远山：铺在底部，给首屏一点纸面与水墨的记忆点。
+            <svg
+                class="splash-mountains"
+                viewBox="0 0 1440 320"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+            >
+                <path d="M0 250 L150 170 L290 235 L430 140 L590 225 L740 120 L900 220 L1060 155 L1210 230 L1330 185 L1440 240 L1440 320 L0 320 Z" fill="currentColor" opacity="0.06"/>
+                <path d="M0 285 L180 225 L340 270 L520 205 L700 268 L880 215 L1060 275 L1240 230 L1440 285 L1440 320 L0 320 Z" fill="currentColor" opacity="0.08"/>
+            </svg>
+
             <h1 class="landing-hero-title splash-title" aria-label="挥笔方遒书写壮阔篇章">
                 <span class="splash-col">"挥笔方遒"</span>
                 <span class="splash-col">"书写壮阔篇章"</span>
             </h1>
-            <a class="nm-btn-apple-primary splash-enter-btn" href="/bookshelf">"进入"</a>
-            <button
-                type="button"
-                class="splash-more"
-                aria-haspopup="dialog"
-                aria-expanded=move || if show_features.get() { "true" } else { "false" }
-                node_ref=more_btn_ref
-                on:click=move |_| show_features.set(true)
-            >
-                "了解更多"
-            </button>
+            <p class="splash-subtitle">
+                "一方安静的写作台 —— 正文、资料与 AI 同处一屏，数据只留在本机。"
+            </p>
+            <div class="splash-actions">
+                <a class="nm-btn-apple-primary splash-enter-btn" href="/bookshelf">"进入书架"</a>
+                <button
+                    type="button"
+                    class="splash-more"
+                    aria-haspopup="dialog"
+                    aria-expanded=move || if show_features.get() { "true" } else { "false" }
+                    node_ref=more_btn_ref
+                    on:click=move |_| show_features.set(true)
+                >
+                    "了解更多"
+                </button>
+            </div>
+            <p class="splash-footnote">"本地优先 · 无需登录 · 离线可用"</p>
 
             <Show when=move || show_features.get()>
                 <div

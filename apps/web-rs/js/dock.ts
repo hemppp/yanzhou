@@ -15,6 +15,7 @@ import {
   createDockview,
   type DockviewApi,
   type IContentRenderer,
+  type ITabRenderer,
 } from 'dockview-core';
 
 export interface DockPanelSpec {
@@ -90,6 +91,82 @@ function makeRenderer(
   } as IContentRenderer;
 }
 
+/** 文档标签图标（file-text）：正文标签用。 */
+const TAB_DOC_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>' +
+  '<path d="M14 2v4a2 2 0 0 0 2 2h4"/>' +
+  '<path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>';
+/** 工具标签图标（wrench）：角色 / 大纲 / 统计等工具面板用。 */
+const TAB_TOOL_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+const TAB_CLOSE_ICON =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+/**
+ * 自定义标签：正文标签带文档图标 + 石青顶线；工具面板标签用工具图标与弱一档的
+ * 强调线，一眼区分「正在写的小说」和「打开的功能」。
+ */
+function makeTabRenderer(panelId: string): ITabRenderer {
+  const isDoc = panelId === 'editor';
+  const element = document.createElement('div');
+  element.className = `nm-tab ${isDoc ? 'nm-tab-doc' : 'nm-tab-tool'}`;
+  element.dataset.panelId = panelId;
+
+  const icon = document.createElement('span');
+  icon.className = 'nm-tab-icon';
+  icon.innerHTML = isDoc ? TAB_DOC_ICON : TAB_TOOL_ICON;
+
+  const label = document.createElement('span');
+  label.className = 'nm-tab-label';
+
+  const close = document.createElement('span');
+  close.className = 'nm-tab-close';
+  close.setAttribute('role', 'button');
+  close.setAttribute('tabindex', '-1');
+  close.innerHTML = TAB_CLOSE_ICON;
+
+  element.append(icon, label, close);
+
+  let title = '';
+  let disposables: Array<{ dispose: () => void }> = [];
+  const render = () => {
+    if (label.textContent !== title) label.textContent = title;
+    close.setAttribute('aria-label', title ? `关闭 ${title}` : '关闭标签');
+  };
+  render();
+
+  return {
+    element,
+    init(params) {
+      title = params.title ?? '';
+      render();
+      disposables.push(
+        params.api.onDidTitleChange((event) => {
+          title = event.title ?? '';
+          render();
+        }),
+      );
+      close.addEventListener('pointerdown', (event) => event.preventDefault());
+      close.addEventListener('click', (event) => {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        params.api.close();
+      });
+    },
+    dispose() {
+      for (const disposable of disposables) disposable.dispose();
+      disposables = [];
+    },
+  } as ITabRenderer;
+}
+
 export function createDock(container: HTMLElement, options: DockOptions = {}): DockHandle {
   const specs = new Map<string, DockPanelSpec>();
   for (const spec of options.panels ?? []) specs.set(spec.id, spec);
@@ -97,9 +174,145 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
   const api: DockviewApi = createDockview(container, {
     createComponent: ({ name }) =>
       makeRenderer(name, options.init, options.dispose),
+    defaultTabComponent: 'nm-tab',
+    createTabComponent: ({ id }) => makeTabRenderer(id),
     // 默认标签/拖拽/分屏全部由 dockview 负责；主题类沿用旧版。
     className: 'nm-dockview dv-theme-vscode',
   });
+
+  /**
+   * 创作台固定侧栏：章节在左、AI 对话在右。
+   * 侧栏组隐藏 dockview 组头（面板自带 33px 标题条），只在无存档布局时按三栏铺开；
+   * 之后用户拖拽 / 关闭 / 调整宽度都走 dockview 原生布局并持久化。
+   */
+  const SIDEBAR_SPECS: Record<string, { side: 'left' | 'right'; width: number }> = {
+    chapters: { side: 'left', width: 248 },
+    'ai-chat': { side: 'right', width: 340 },
+  };
+
+  /** 给组元素打标记（供 CSS 隐藏侧栏组头 / 专注模式隐藏非正文组），并同步侧栏组头可见性。 */
+  let decorating = false;
+  const decorateGroups = () => {
+    if (decorating) return;
+    decorating = true;
+    try {
+      for (const group of api.groups) {
+        const ids = group.panels.map((panel) => panel.id);
+        const hasEditor = ids.includes('editor');
+        const isSide = !hasEditor && ids.length === 1 && SIDEBAR_SPECS[ids[0]] !== undefined;
+        group.element.classList.toggle('nm-group-editor', hasEditor);
+        group.element.classList.toggle('nm-group-side', isSide);
+        const shouldHideHeader = isSide;
+        if (group.model.header.hidden !== shouldHideHeader) {
+          group.model.header.hidden = shouldHideHeader;
+          group.relayout();
+        }
+      }
+    } catch { /* 装饰失败不影响停靠交互 */ }
+    decorating = false;
+  };
+
+  /** 把面板挂到它该在的位置：侧栏固定左右，工具面板始终进中间编辑组。 */
+  const addPanelAtHome = (spec: DockPanelSpec, activate: boolean): void => {
+    const side = SIDEBAR_SPECS[spec.id];
+    const editor = api.getPanel('editor');
+    if (side && editor) {
+      api.addPanel({
+        id: spec.id,
+        component: spec.id,
+        title: spec.title,
+        position: { referencePanel: editor, direction: side.side },
+        initialWidth: side.width,
+        inactive: !activate,
+      });
+      decorateGroups();
+      return;
+    }
+    if (!side && editor) {
+      // 「within」= 作为中间编辑组的标签打开，不跟着当前焦点跑到侧栏组里。
+      api.addPanel({
+        id: spec.id,
+        component: spec.id,
+        title: spec.title,
+        position: { referencePanel: editor, direction: 'within' },
+        inactive: !activate,
+      });
+      decorateGroups();
+      return;
+    }
+    // 编辑区被关掉时，尽量把正文补回中间：优先贴着现存侧栏，不落到侧栏组里。
+    if (spec.id === 'editor') {
+      const anchor =
+        api.getPanel('chapters') ?? api.getPanel('ai-chat') ?? api.panels[0];
+      if (anchor) {
+        const anchorSide = SIDEBAR_SPECS[anchor.id];
+        api.addPanel({
+          id: spec.id,
+          component: spec.id,
+          title: spec.title,
+          position: {
+            referencePanel: anchor,
+            direction: anchorSide?.side === 'right' ? 'left' : 'right',
+          },
+        });
+        decorateGroups();
+        return;
+      }
+    }
+    api.addPanel({
+      id: spec.id,
+      component: spec.id,
+      title: spec.title,
+      inactive: !activate,
+    });
+    decorateGroups();
+  };
+
+  /** 记录当前各侧栏宽度（关掉/重开侧栏时用来保住另一侧与用户拖过的宽度）。 */
+  const captureSideWidths = (): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const group of api.groups) {
+      const ids = group.panels.map((panel) => panel.id);
+      if (!ids.length || ids.length > 1 || !SIDEBAR_SPECS[ids[0]]) continue;
+      // 注意：group.size 在 dockview 里是面板数量，不是像素宽度，这里必须量 DOM。
+      const width = Math.round(group.element.getBoundingClientRect().width);
+      if (width > 0) out[ids[0]] = width;
+    }
+    return out;
+  };
+
+  /**
+   * 三栏布局下侧栏增删后重排宽度：dockview 默认把空出来的宽度按比例分给
+   * 剩下的组（关掉章节栏后 AI 对话会一下变成半屏），这里把侧栏钉回各自宽度，
+   * 剩余宽度全部还给中间正文。只对「正文组 + 单个侧栏组」的结构生效，
+   * 用户自己拖出的其它分栏布局不干预。
+   */
+  const rebalanceColumns = (preferred: Record<string, number>) => {
+    const editor = api.getPanel('editor');
+    if (!editor) return;
+    const editorGroup = editor.group;
+    const sides: Array<{ group: typeof editorGroup; width: number }> = [];
+    for (const group of api.groups) {
+      if (group === editorGroup) continue;
+      const ids = group.panels.map((panel) => panel.id);
+      if (ids.length === 1 && SIDEBAR_SPECS[ids[0]]) {
+        const id = ids[0];
+        sides.push({
+          group,
+          width: Math.max(160, Math.round(preferred[id] ?? SIDEBAR_SPECS[id].width)),
+        });
+      } else {
+        return;
+      }
+    }
+    if (sides.length === 0) return;
+    const total = container.clientWidth;
+    if (total <= 0) return;
+    const sideTotal = sides.reduce((sum, side) => sum + side.width, 0);
+    const editorWidth = Math.max(320, total - sideTotal - sides.length);
+    for (const side of sides) side.group.api.setSize({ width: side.width });
+    editorGroup.api.setSize({ width: editorWidth });
+  };
 
   /** 真正创建面板；已存在（api 里）则只聚焦。 */
   const createPanel = (spec: DockPanelSpec) => {
@@ -108,12 +321,15 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
       existing.api.setActive();
       return;
     }
+    const preferred = captureSideWidths();
     specs.set(spec.id, spec);
-    api.addPanel({
-      id: spec.id,
-      component: spec.id,
-      title: spec.title,
-    });
+    addPanelAtHome(spec, true);
+    if (SIDEBAR_SPECS[spec.id]) {
+      if (preferred[spec.id] === undefined) {
+        preferred[spec.id] = SIDEBAR_SPECS[spec.id].width;
+      }
+      rebalanceColumns(preferred);
+    }
   };
 
   const addPanel = (spec: DockPanelSpec) => {
@@ -121,18 +337,51 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
   };
 
   // 初始面板：只建 initial 里的，其余按需 openPanel（避免 20 个面板同时拉接口）。
-  for (const id of options.initial ?? []) {
-    const spec = specs.get(id);
-    if (spec) api.addPanel({ id: spec.id, component: spec.id, title: spec.title });
-  }
-
-  if (options.layout) {
+  // 无存档布局时，创作台按「左章节 / 中正文 / 右 AI 对话」三栏铺开。
+  if (!options.layout) {
+    const initial = (options.initial ?? []).filter((id) => specs.has(id));
+    const centerId = initial.find((id) => SIDEBAR_SPECS[id] === undefined) ?? initial[0];
+    const centerSpec = centerId ? specs.get(centerId) : undefined;
+    if (centerSpec) {
+      const centerPanel = api.addPanel({
+        id: centerSpec.id,
+        component: centerSpec.id,
+        title: centerSpec.title,
+      });
+      for (const id of initial) {
+        if (id === centerId) continue;
+        const spec = specs.get(id);
+        if (!spec) continue;
+        const side = SIDEBAR_SPECS[id];
+        if (side) {
+          api.addPanel({
+            id: spec.id,
+            component: spec.id,
+            title: spec.title,
+            position: { referencePanel: centerPanel, direction: side.side },
+            initialWidth: side.width,
+            inactive: true,
+          });
+        } else {
+          api.addPanel({
+            id: spec.id,
+            component: spec.id,
+            title: spec.title,
+            position: { referencePanel: centerPanel, direction: 'within' },
+            inactive: true,
+          });
+        }
+      }
+      centerPanel.api.setActive();
+    }
+  } else {
     try {
       api.fromJSON(options.layout as never);
     } catch (error) {
       console.warn('[nm-dock] 布局恢复失败，使用默认布局', error);
     }
   }
+  decorateGroups();
 
   const emitLayout = () => {
     try {
@@ -150,6 +399,7 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
   };
 
   const layoutSub = api.onDidLayoutChange(() => {
+    decorateGroups();
     emitLayout();
     emitPanels();
     syncHeaderActions();
@@ -169,6 +419,8 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
     hosts.forEach((host, index) => {
       if (host.querySelector('.nm-dock-actions')) return;
       const group = api.groups[index];
+      // 侧栏组头是隐藏的，不需要挂「分屏 / +」。
+      if (group?.model.header.hidden) return;
       const box = document.createElement('div');
       box.className = 'nm-dock-actions';
       box.style.cssText = 'display:flex;align-items:center;gap:4px;padding-right:4px';
@@ -266,7 +518,9 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
       if (spec) createPanel(spec);
     },
     closePanel: (id) => {
+      const preferred = captureSideWidths();
       api.getPanel(id)?.api.close();
+      if (SIDEBAR_SPECS[id]) rebalanceColumns(preferred);
     },
     focusPanel: (id) => {
       api.getPanel(id)?.api.setActive();

@@ -22,7 +22,7 @@ use crate::features::export::ExportPanel;
 use crate::features::graph::RelationGraphPanel;
 use crate::features::map::StoryMapPanel;
 use crate::features::shell::{
-    open_panel, ActivityBar, ActivityItem, BottomPanel, DockHost, PanelSpec, StatusBar,
+    close_panel, open_panel, ActivityBar, ActivityItem, BottomPanel, DockHost, PanelSpec, StatusBar,
 };
 use crate::features::skills::SkillsPanel;
 use crate::features::stats::StatsPanel;
@@ -333,6 +333,8 @@ pub fn Project() -> impl IntoView {
     // 专注模式：隐藏活动栏、标签行与底部面板，只留顶栏 + 正文。
     // 记到 localStorage，刷新后保持（写完一章再退出来，不打断节奏）。
     let focus_mode = RwSignal::new(read_focus_mode());
+    // 顶栏「重写」下拉：重写 / 续写 / 润色。
+    let rewrite_menu = RwSignal::new(false);
 
     let current_chapter_title = Signal::derive(move || {
         let id = selected.get();
@@ -474,6 +476,8 @@ pub fn Project() -> impl IntoView {
         let pid = project_id();
         async move { crate::features::quick_phrases::load_phrases(&pid).await.len() as usize }
     });
+    // 快捷短语条：有短语时常驻；0 条时隐藏底部条，改由状态栏「快捷短语」入口展开添加。
+    let phrases_open = RwSignal::new(false);
 
     // 基础标签标题跟随当前章节（React 版同样显示章节名）。
     Effect::new(move |_| {
@@ -552,30 +556,92 @@ pub fn Project() -> impl IntoView {
                 <div></div>
 
                 <div class="shell-topbar-right">
-                    <button
-                        type="button"
-                        class="shell-topbar-text-btn"
-                        title="重写当前章节（发送给 AI 对话面板）"
-                        aria-label="重写"
-                        on:click={
-                            let content = content;
-                            move |_| {
-                                // 重写 = 把当前正文交给 AI 对话面板（React 的 rewrite 请求）。
-                                let body = content.get_untracked();
-                                if !body.trim().is_empty() {
-                                    let text = format!(
-                                        "请重写下面这一段正文，保持原意、优化表达，直接给出改写后的完整段落：\n\n{}",
-                                        crate::features::ai::html_to_plain(&body)
-                                    );
-                                    crate::features::ai::queue_rewrite(text);
+                    <div class="shell-ai-action">
+                        <button
+                            type="button"
+                            class="shell-topbar-text-btn shell-ai-btn"
+                            title="AI 改写当前正文：重写 / 续写 / 润色"
+                            aria-label="重写"
+                            aria-haspopup="menu"
+                            aria-expanded=move || if rewrite_menu.get() { "true" } else { "false" }
+                            on:click={
+                                let content = content;
+                                move |_| {
+                                    // 主按钮直接执行「重写」；右侧下拉再给续写 / 润色。
+                                    let body = content.get_untracked();
+                                    if !body.trim().is_empty() {
+                                        let text = format!(
+                                            "请重写下面这一段正文，保持原意、优化表达，直接给出改写后的完整段落：\n\n{}",
+                                            crate::features::ai::html_to_plain(&body)
+                                        );
+                                        crate::features::ai::queue_rewrite(text);
+                                    }
+                                    open_panel("ai-chat");
+                                    active_key.set(Some("ai-chat".to_string()));
                                 }
-                                open_panel("ai-chat");
-                                active_key.set(Some("ai-chat".to_string()));
                             }
-                        }
-                    >
-                        "重写"
-                    </button>
+                        >
+                            <Icon name="sparkles" size=13/>
+                            <span>"重写"</span>
+                        </button>
+                        <button
+                            type="button"
+                            class="shell-topbar-text-btn shell-ai-caret"
+                            aria-label="更多 AI 改写方式"
+                            title="续写 / 润色"
+                            aria-haspopup="menu"
+                            aria-expanded=move || if rewrite_menu.get() { "true" } else { "false" }
+                            on:click=move |_| rewrite_menu.update(|open| *open = !*open)
+                        >
+                            <Icon name="chevron-down" size=12/>
+                        </button>
+                        <Show when=move || rewrite_menu.get()>
+                            <div
+                                class="shell-ai-backdrop"
+                                on:click=move |_| rewrite_menu.set(false)
+                            ></div>
+                            <div class="shell-ai-menu" role="menu" aria-label="AI 改写方式">
+                                {[
+                                    ("重写", "保持原意，优化表达", "请重写下面这一段正文，保持原意、优化表达，直接给出改写后的完整段落：\n\n"),
+                                    ("续写", "顺着上文继续写", "请续写下面这段正文，保持文风、人物语气与情节连贯，直接给出续写内容：\n\n"),
+                                    ("润色", "优化用词与节奏", "请润色下面这段正文，保持原意与信息不变，优化用词、节奏与表达，直接给出润色后的完整段落：\n\n"),
+                                ]
+                                .iter()
+                                .map(|(label, hint, prefix)| {
+                                    let label = *label;
+                                    let hint = *hint;
+                                    let prefix = *prefix;
+                                    view! {
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            class="shell-ai-menu-item"
+                                            on:click={
+                                                let content = content;
+                                                move |_| {
+                                                    rewrite_menu.set(false);
+                                                    let body = content.get_untracked();
+                                                    if !body.trim().is_empty() {
+                                                        let text = format!(
+                                                            "{prefix}{}",
+                                                            crate::features::ai::html_to_plain(&body)
+                                                        );
+                                                        crate::features::ai::queue_rewrite(text);
+                                                    }
+                                                    open_panel("ai-chat");
+                                                    active_key.set(Some("ai-chat".to_string()));
+                                                }
+                                            }
+                                        >
+                                            <span>{label}</span>
+                                            <small>{hint}</small>
+                                        </button>
+                                    }
+                                })
+                                .collect_view()}
+                            </div>
+                        </Show>
+                    </div>
                     <button
                         type="button"
                         class="shell-topbar-text-btn"
@@ -584,7 +650,13 @@ pub fn Project() -> impl IntoView {
                         aria-pressed=move || focus_mode.get()
                         on:click=move |_| focus_mode.update(|value| *value = !*value)
                     >
-                        {move || if focus_mode.get() { "退出专注" } else { "专注" }}
+                        <Show
+                            when=move || focus_mode.get()
+                            fallback=|| view! { <Icon name="maximize-2" size=13/> }
+                        >
+                            <Icon name="minimize-2" size=13/>
+                        </Show>
+                        <span>{move || if focus_mode.get() { "退出专注" } else { "专注" }}</span>
                     </button>
                     <button
                         type="button"
@@ -631,12 +703,32 @@ pub fn Project() -> impl IntoView {
                         active=Signal::from(active_key)
                         open=Signal::from(open_keys)
                         on_select=Callback::new(move |key: String| {
-                            open_panel(&key);
+                            let is_open = open_keys.get_untracked().iter().any(|item| item == &key);
+                            let is_sidebar = key == "chapters" || key == "ai-chat";
+                            if is_sidebar {
+                                // 固定侧栏是开关：开着就收起（把宽度还给正文），关着就展开。
+                                if is_open {
+                                    close_panel(&key);
+                                } else {
+                                    open_panel(&key);
+                                }
+                            } else {
+                                // 工具面板：已聚焦时再点收起，否则打开/聚焦。
+                                let is_active =
+                                    active_key.get_untracked().as_deref() == Some(key.as_str());
+                                if is_open && is_active {
+                                    close_panel(&key);
+                                } else {
+                                    open_panel(&key);
+                                }
+                            }
                         })
                     />
                     <div class="dock-main">
                         <DockHost
-                            storage_key=format!("project:{}", project_id())
+                            // v2：默认三栏布局（左章节 / 中正文 / 右 AI 对话）。
+                            // 换键让旧版单组标签布局失效一次，之后仍照常持久化。
+                            storage_key=format!("project:v2:{}", project_id())
                             panels=panel_specs
                             initial=vec![
                                 "editor".to_string(),
@@ -666,8 +758,20 @@ pub fn Project() -> impl IntoView {
                             }
                         />
                     </div>
-                    <div class="dock-bottom-area">
-                        <BottomPanel quick_phrase_count=Signal::derive(move || phrase_count.get().unwrap_or(0))>
+                    <div
+                        class="dock-bottom-area"
+                        style=move || {
+                            if phrase_count.get().unwrap_or(0) > 0 || phrases_open.get() {
+                                ""
+                            } else {
+                                "display:none"
+                            }
+                        }
+                    >
+                        <BottomPanel
+                            quick_phrase_count=Signal::derive(move || phrase_count.get().unwrap_or(0))
+                            open=phrases_open
+                        >
                             <crate::features::quick_phrases::QuickPhraseSection project_id=project_id()/>
                         </BottomPanel>
                     </div>
@@ -682,6 +786,8 @@ pub fn Project() -> impl IntoView {
                 daily_goal=Signal::from(daily_goal)
                 session=session
                 last_modified=current_last_modified
+                quick_phrase_count=Signal::derive(move || phrase_count.get().unwrap_or(0))
+                on_open_phrases=Callback::new(move |_| phrases_open.update(|open| *open = !*open))
             />
         </div>
 
@@ -759,7 +865,7 @@ fn render_panel(
         // 章节栏与编辑区共用同一份章节资源：这里新建/删除/重排后，
         // 编辑区那份列表会一起刷新（否则新章节点不开）。
         "chapters" => view! {
-            <div class="h-full min-h-0 overflow-y-auto p-2">
+            <div class="h-full min-h-0 overflow-hidden">
                 <ChaptersPanel project_id=pid selected=selected chapters_shared=chapters/>
             </div>
         }.into_any(),
@@ -811,7 +917,7 @@ fn render_panel(
                             {title.clone()}
                         </h1>
                         <div class="mb-6 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                            <span>{format!("本章 D{order}")}</span>
+                            <span title="章节在全书中的排序">"章序 " {order}</span>
                             <AnnotationCount project_id=project_id chapter_id=chapter_id.clone()/>
                             <crate::features::editor::PageViewToggle enabled=page_view/>
                             <crate::features::editor::ChapterDiffButton open=diff_open/>
