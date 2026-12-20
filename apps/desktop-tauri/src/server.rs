@@ -120,6 +120,11 @@ fn backup_main_db(layout: &Layout) {
 pub async fn start(app: &AppHandle) -> Result<ServerHandle, String> {
     let layout = resolve_layout(app)?;
     ensure_layout(&layout)?;
+    if !layout.dev {
+        if let Ok(resource_dir) = app.path().resource_dir() {
+            seed_plugins(&layout, &resource_dir);
+        }
+    }
     backup_main_db(&layout);
     log_line(&format!(
         "布局：mode={}，userData={}，webDist={}，plugins={}",
@@ -516,6 +521,78 @@ fn ensure_layout(layout: &Layout) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// 递归复制且不覆盖已有文件（首启播种 / 升级补齐缺失文件，保留用户改动）。
+fn copy_dir_no_clobber(src: &Path, dst: &Path) -> (usize, usize) {
+    let mut copied = 0usize;
+    let mut skipped = 0usize;
+    let Ok(entries) = fs::read_dir(src) else {
+        return (copied, skipped);
+    };
+    if fs::create_dir_all(dst).is_err() {
+        return (copied, skipped);
+    }
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        match entry.file_type() {
+            Ok(ft) if ft.is_dir() => {
+                let (c, s) = copy_dir_no_clobber(&from, &to);
+                copied += c;
+                skipped += s;
+            }
+            Ok(ft) if ft.is_file() => {
+                if to.exists() {
+                    skipped += 1;
+                } else if fs::copy(&from, &to).is_ok() {
+                    copied += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    (copied, skipped)
+}
+
+/// 打包态首启播种：把安装包自带的 `seed-plugins/{auto,manual,shared}` 复制到
+/// `<userData>/plugins/`（已存在不覆盖），并让 `<plugins>/node_modules` 指向
+/// sidecar 的依赖目录，供磁盘插件（autowrite / publish / workbench 等）解析依赖。
+/// 缺了这一步，桌面端只剩 20 个内置插件：技能库只有 1 个技能、发布中心 404。
+fn seed_plugins(layout: &Layout, resource_dir: &Path) {
+    let src_root = resource_dir.join("seed-plugins");
+    if !src_root.is_dir() {
+        log_line(&format!(
+            "WARN 安装包缺少 seed-plugins 目录：{}（技能库与磁盘插件将不可用）",
+            src_root.display()
+        ));
+        return;
+    }
+    for mode in ["auto", "manual", "shared"] {
+        let src = src_root.join(mode);
+        if !src.is_dir() {
+            continue;
+        }
+        let dst = layout.plugins_root.join(mode);
+        let (copied, skipped) = copy_dir_no_clobber(&src, &dst);
+        log_line(&format!(
+            "插件播种：seed-plugins/{mode} → {}（复制 {copied} 个文件，跳过 {skipped} 个）",
+            dst.display()
+        ));
+    }
+    let _ = fs::create_dir_all(layout.plugins_root.join("local"));
+
+    let sidecar_modules = resource_dir.join("plugin-host").join("node_modules");
+    let link = layout.plugins_root.join("node_modules");
+    if sidecar_modules.is_dir() {
+        if !crate::updater::fs_util::ensure_junction(&link, &sidecar_modules) {
+            log_line(&format!(
+                "WARN 插件依赖目录 junction 未就位：{} → {}",
+                link.display(),
+                sidecar_modules.display()
+            ));
+        }
+    }
 }
 
 fn resolve_bun(resource_dir: &Path) -> Option<PathBuf> {

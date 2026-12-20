@@ -5,6 +5,7 @@
       "../desktop/payload/server-rs/novel-server-rs.exe": "server-rs/novel-server-rs.exe",
       "../desktop/payload/server-rs/plugin-host": "plugin-host",
       "../desktop/payload/server-rs/bun": "bun",
+      "../desktop/payload/seed-plugins": "seed-plugins",
       "../../packages/db/drizzle": "drizzle",
       "../web-rs/dist": "web-dist"
     }

@@ -704,23 +704,14 @@ pub fn Project() -> impl IntoView {
                         open=Signal::from(open_keys)
                         on_select=Callback::new(move |key: String| {
                             let is_open = open_keys.get_untracked().iter().any(|item| item == &key);
-                            let is_sidebar = key == "chapters" || key == "ai-chat";
-                            if is_sidebar {
-                                // 固定侧栏是开关：开着就收起（把宽度还给正文），关着就展开。
-                                if is_open {
-                                    close_panel(&key);
-                                } else {
-                                    open_panel(&key);
-                                }
+                            let is_active =
+                                active_key.get_untracked().as_deref() == Some(key.as_str());
+                            // 已打开且正聚焦时再点收起；否则打开/聚焦（固定侧栏也一样，
+                            // 否则点「章节」「AI 对话」只会关掉侧栏，永远不会选中高亮）。
+                            if is_open && is_active {
+                                close_panel(&key);
                             } else {
-                                // 工具面板：已聚焦时再点收起，否则打开/聚焦。
-                                let is_active =
-                                    active_key.get_untracked().as_deref() == Some(key.as_str());
-                                if is_open && is_active {
-                                    close_panel(&key);
-                                } else {
-                                    open_panel(&key);
-                                }
+                                open_panel(&key);
                             }
                         })
                     />

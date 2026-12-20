@@ -79,7 +79,7 @@ fn render_activity_item(
             aria-label=label.clone()
             aria-pressed=move || {
                 let key = key_store.get_value();
-                open.get().iter().any(|k| k == &key)
+                if open.get().iter().any(|k| k == &key) { "true" } else { "false" }
             }
             on:mouseenter=move |ev| {
                 let key = key_store.get_value();
