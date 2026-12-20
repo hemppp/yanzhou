@@ -626,7 +626,9 @@ fn resolve_bun(resource_dir: &Path) -> Option<PathBuf> {
 
 fn build_spec(app: &AppHandle, layout: &Layout) -> Result<LaunchSpec, String> {
     let binary = resolve_binary(app, layout)?;
-    let port = pick_free_port()?;
+    // 固定端口优先：localStorage 按 origin（含端口）隔离，每次换随机端口会让
+    // 导览「已看过」、dock 布局、主题等本地状态全部丢失（新手引导每次启动都弹）。
+    let port = pick_preferred_port()?;
     let plugin_port = pick_free_port_excluding(port)?;
 
     let cwd = if layout.dev {
@@ -766,6 +768,26 @@ fn join_paths(paths: &[PathBuf]) -> String {
         .map(|p| p.display().to_string())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// 桌面端优先尝试的固定端口段（低于 Windows 默认临时端口段 49152–65535，
+/// 不易被系统随机分配占用）。窗口 origin 稳定后 localStorage 才能跨启动保留。
+const PREFERRED_PORTS: std::ops::RangeInclusive<u16> = 38401..=38410;
+
+/// 先按顺序尝试固定端口，全部被占用才回退到系统随机空闲端口。
+fn pick_preferred_port() -> Result<u16, String> {
+    for candidate in PREFERRED_PORTS {
+        if let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", candidate)) {
+            drop(listener);
+            return Ok(candidate);
+        }
+    }
+    log_line(&format!(
+        "固定端口 {}-{} 均被占用，回退随机端口（本次本地状态不会跨启动保留）",
+        PREFERRED_PORTS.start(),
+        PREFERRED_PORTS.end()
+    ));
+    pick_free_port()
 }
 
 /// 挑选一个当前空闲的本地 TCP 端口（net-port.ts 同逻辑）。
