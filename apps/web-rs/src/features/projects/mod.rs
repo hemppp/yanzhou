@@ -1260,7 +1260,7 @@ where
                 </div>
             </div>
 
-            <div style="position:absolute;bottom:0;left:0;right:0;z-index:3;padding:var(--space-6);">
+            <div style="position:absolute;bottom:0;left:0;right:0;z-index:3;padding:var(--space-4);">
                 <h3 style=title_style()>{display_name.clone()}</h3>
                 <Show when=move || has_pen_name>
                     <p style=author_style()>{pen_name.clone()}</p>
@@ -1326,7 +1326,7 @@ fn action_button_style(color: &str) -> String {
 
 fn title_style() -> String {
     format!(
-        "font-size:14px;font-weight:600;color:{};margin:0;line-height:1.3;font-family:var(--yz-font-display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:var(--cover-title-shadow,0 1px 2px rgba(0,0,0,0.3));letter-spacing:0.02em;",
+        "font-size:13px;font-weight:600;color:{};margin:0;line-height:1.3;font-family:var(--yz-font-display);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-shadow:var(--cover-title-shadow,0 1px 2px rgba(0,0,0,0.3));letter-spacing:0.02em;",
         cover_fg("--cover-title-alpha")
     )
 }
@@ -1340,7 +1340,7 @@ fn author_style() -> String {
 
 fn stats_style() -> String {
     format!(
-        "display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-4);padding:var(--space-2) var(--space-4);border-radius:var(--r-pill);background:{};backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);border:0.5px solid {};font-size:12px;color:{};font-family:var(--yz-font-display);white-space:nowrap;overflow:hidden;",
+        "display:flex;align-items:center;gap:var(--space-2);margin-top:var(--space-2);padding:var(--space-1) var(--space-3);border-radius:var(--r-pill);background:{};backdrop-filter:blur(14px) saturate(180%);-webkit-backdrop-filter:blur(14px) saturate(180%);border:0.5px solid {};font-size:11px;color:{};font-family:var(--yz-font-display);white-space:nowrap;overflow:hidden;",
         cover_fg("--cover-stats-bg-alpha"),
         cover_fg("--cover-stats-border-alpha"),
         cover_fg("--cover-stats-fg-alpha"),
@@ -1904,13 +1904,13 @@ const BOOKSHELF_CSS: &str = r#"
         }
 
         /* ---- 书架网格 ----
-           自适应列数 + 上限 300px + 居中：书少时不会在右侧空出两列，
-           多排时每行最多 4 列（1440 视口），窄屏自动收成 2 / 1 列。 */
+           自适应列数 + 上限 240px + 靠左上对齐：书少时从左上角开始排，
+           多排时每行最多 5 列（1440 视口），窄屏自动收成 2 / 1 列。 */
         .nm-book-grid {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(220px, 300px));
-          justify-content: center;
-          gap: var(--space-6);
+          grid-template-columns: repeat(auto-fit, minmax(180px, 240px));
+          justify-content: start;
+          gap: var(--space-5);
         }
 
         /* ---- 书卡：hover 上浮 + 封面对齐 ---- */
