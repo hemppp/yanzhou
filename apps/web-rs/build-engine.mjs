@@ -2,8 +2,8 @@
 // 正文编辑器 JS 引擎构建（esbuild）。
 //
 // 用法：
-//   node apps/web-rs/build-engine.mjs
-//   NODE_ENV=production node apps/web-rs/build-engine.mjs
+//   node apps/web-rs/build-engine.mjs                    # 默认生产态（minify，无 sourcemap）
+//   NODE_ENV=development node apps/web-rs/build-engine.mjs  # 本地调试（inline sourcemap）
 //
 // 产物：
 //   apps/web-rs/dist/assets/nm-engine.js      IIFE，加载即挂 window.__nmEngine
@@ -19,7 +19,9 @@ import path from 'node:path';
 const here = import.meta.dirname;
 const outDir = path.join(here, 'dist', 'assets');
 const outfile = path.join(outDir, 'nm-engine.js');
-const production = process.env.NODE_ENV === 'production';
+// 默认生产态：发布构建很容易忘记显式传 NODE_ENV=production，导致 5 MB 的
+// inline-sourcemap 包被带上线。需要可读堆栈时显式 NODE_ENV=development。
+const production = process.env.NODE_ENV !== 'development';
 
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -35,6 +37,9 @@ const result = await esbuild.build({
   minify: production,
   sourcemap: production ? false : 'inline',
   legalComments: 'none',
+  // esbuild 默认把非 ASCII 字符转成 \uXXXX。引擎里有大量中文文案/正则，
+  // 直接输出 UTF-8 可显著缩小体积（产物仍由 HTTP 以 UTF-8 提供）。
+  charset: 'utf8',
   define: {
     'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'),
   },

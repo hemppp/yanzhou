@@ -12,9 +12,10 @@ import path from 'node:path';
 const here = import.meta.dirname;
 const repoRoot = path.resolve(here, '..', '..');
 const dist = path.join(here, 'dist');
-// 生产构建（NODE_ENV=production）会把 JS 引擎压缩掉（5.0 MB → 0.66 MB）；
-// 默认保持开发态，方便本地调试（inline sourcemap + 可读堆栈）。
-const production = process.env.NODE_ENV === 'production';
+// 默认生产态（minify、无 inline sourcemap）；需要可读堆栈时显式
+// NODE_ENV=development。这样 `node apps/web-rs/build.mjs` 产出的 dist
+// 可以直接用于体积验收/发布，避免误把 5 MB 开发包带上线。
+const production = process.env.NODE_ENV !== 'development';
 const isWin = process.platform === 'win32';
 const wasmPath = path.join(
   here,
@@ -105,4 +106,16 @@ try {
   console.warn('[web-rs] Tailwind 生成失败（继续使用旧 app.css）:', error.message);
 }
 
+const wasmBytes = fs.statSync(path.join(dist, 'pkg', 'novel_web_rs_bg.wasm')).size;
+const engineBytes = fs.statSync(path.join(dist, 'assets', 'nm-engine.js')).size;
+const distBytes = fs
+  .readdirSync(dist, { recursive: true })
+  .map((name) => path.join(dist, name.toString()))
+  .filter((file) => fs.statSync(file).isFile())
+  .reduce((sum, file) => sum + fs.statSync(file).size, 0);
+console.log(
+  `[web-rs] 体积：wasm ${(wasmBytes / 1024).toFixed(1)} KiB · ` +
+    `engine ${(engineBytes / 1024).toFixed(1)} KiB · dist ${(distBytes / 1024).toFixed(1)} KiB ` +
+    `(${production ? 'production' : 'development'})`,
+);
 console.log('[web-rs] 构建完成 →', dist);

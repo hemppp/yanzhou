@@ -65,3 +65,18 @@ gloo-net = { version = "0.6", features = ["http"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 console_error_panic_hook = "0.1"
 wasm-logger = "0.2"
+
+# wasm32 体积优化（CSR 前端由浏览器下载，体积优先于编译速度）。
+# 逐项在 wasm32-unknown-unknown + rust 1.100 实测通过：
+# - opt-level="z"：以体积为目标（本机实测比 "s" 更小，代价是少量运行速度）。
+# - lto="fat" + codegen-units=1：跨 crate 内联/死代码消除，二者需配合才有效。
+# - panic="abort"：wasm32 不支持 unwind，显式 abort 避免携带展开表。
+# - strip="debuginfo"：去掉调试信息，但保留 target_features 自定义段；
+#   实测 strip="symbols" 会连该段一起剥掉，wasm-bindgen 会警告无法识别
+#   Wasm 特性。name/producers 段仍由 build.mjs 的两个 --remove-* 参数再剥一遍。
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

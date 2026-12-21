@@ -34,6 +34,216 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // 编辑器引擎（TipTap / dockview）路由级懒加载。
+      //
+      // 背景：引擎 IIFE 生产态 ~0.66 MB、开发态 ~5 MB（含 inline sourcemap），
+      // CSS ~0.13 MB / 0.44 MB。落地页、书架、设置页不需要它，必须在
+      // 进入 /project/... 时再加载，且要赶在 WASM 里的 Project/EditorHost
+      // 挂载（NodeRef::on_load 在下一个 reactive tick 执行）之前就绪。
+      //
+      // 两条加载路径：
+      // 1) 直接访问 /project/...：WASM 启动前 await __nmEnsureEngine()（异步）。
+      // 2) 客户端路由跳转：Leptos 0.8 的 navigate() 先更新内部路由信号、再同步
+      //    history.pushState；on_load 在下一个 tick 才跑。因此在这里拦截
+      //    pushState/replaceState/popstate，用同步 XHR 在同一个 tick 内把引擎
+      //    执行完，保证编辑器初始化时 window.__nmEngine 已存在。
+      (function () {
+        var ENGINE_JS = '/assets/nm-engine.js';
+        var ENGINE_CSS = '/assets/nm-engine.css';
+        var bootPromise = null;
+
+        function isProjectPath(pathname) {
+          return pathname.indexOf('/project/') === 0;
+        }
+
+        function engineReady() {
+          var ns = window.__nmEngine;
+          return !!(
+            ns &&
+            typeof ns.mountEditor === 'function' &&
+            typeof ns.createDock === 'function'
+          );
+        }
+
+        function injectEngineStyle(cssText) {
+          if (document.getElementById('nm-engine-css-inline')) return;
+          var style = document.createElement('style');
+          style.id = 'nm-engine-css-inline';
+          style.textContent = cssText;
+          document.head.appendChild(style);
+        }
+
+        // 同步/异步两条路径可能竞争：后到的一次直接跳过，避免重复注册引擎。
+        function runEngineText(code) {
+          var script = document.createElement('script');
+          script.textContent =
+            'if (!(window.__nmEngine &&' +
+            ' typeof window.__nmEngine.mountEditor === "function" &&' +
+            ' typeof window.__nmEngine.createDock === "function")) {\n' +
+            code +
+            '\n}\n//# sourceURL=' + ENGINE_JS;
+          document.head.appendChild(script);
+          script.remove();
+          return engineReady();
+        }
+
+        function ensureEngine() {
+          if (engineReady()) return Promise.resolve(true);
+          if (bootPromise) return bootPromise;
+
+          bootPromise = new Promise(function (resolve) {
+            var cssDone = false;
+            var jsDone = false;
+            var cssText = null;
+            var jsText = null;
+
+            function finish() {
+              if (!cssDone || !jsDone) return;
+              if (cssText) injectEngineStyle(cssText);
+              var ok = false;
+              if (jsText) {
+                try {
+                  ok = runEngineText(jsText);
+                } catch (err) {
+                  console.error('[nm] 引擎初始化失败', err);
+                }
+              }
+              if (!ok) bootPromise = null; // 允许下次导航重试
+              resolve(ok);
+            }
+
+            // 用 XHR 取文本而不是 <script src>：同步/异步两条路径都走
+            // runEngineText 的同一把锁，避免同步先加载后异步脚本再执行一遍。
+            function fetchText(url, mime, timeout, done) {
+              var xhr = new XMLHttpRequest();
+              xhr.open('GET', url, true);
+              if (xhr.overrideMimeType) xhr.overrideMimeType(mime);
+              xhr.timeout = timeout;
+              xhr.onload = function () {
+                if (xhr.status !== 200 && xhr.status !== 0) {
+                  console.error('[nm] 引擎资源加载失败：' + url + ' HTTP ' + xhr.status);
+                  done(null);
+                  return;
+                }
+                done(xhr.responseText);
+              };
+              xhr.onerror = xhr.ontimeout = function () {
+                console.error('[nm] 引擎资源加载失败：' + url);
+                done(null);
+              };
+              xhr.send(null);
+            }
+
+            fetchText(ENGINE_CSS, 'text/css; charset=utf-8', 8000, function (text) {
+              cssText = text;
+              cssDone = true;
+              finish();
+            });
+            fetchText(ENGINE_JS, 'text/javascript; charset=utf-8', 20000, function (text) {
+              jsText = text;
+              jsDone = true;
+              finish();
+            });
+          });
+          return bootPromise;
+        }
+
+        // 客户端路由切换专用：同一个 tick 内同步取回 CSS/JS 并执行。
+        // 同步 XHR 只在「非项目页 → 项目页」的首次切换发生（约 0.8 MB），
+        // 换来的是编辑器挂载前 window.__nmEngine 必定就绪。
+        function ensureEngineSync() {
+          if (engineReady()) return true;
+          try {
+            if (!document.getElementById('nm-engine-css-inline')) {
+              var css = new XMLHttpRequest();
+              css.open('GET', ENGINE_CSS, false);
+              if (css.overrideMimeType) css.overrideMimeType('text/css; charset=utf-8');
+              css.send(null);
+              if ((css.status === 200 || css.status === 0) && css.responseText) {
+                injectEngineStyle(css.responseText);
+              } else {
+                console.error('[nm] 同步加载编辑器样式失败：HTTP ' + css.status);
+              }
+            }
+            var js = new XMLHttpRequest();
+            js.open('GET', ENGINE_JS, false);
+            if (js.overrideMimeType) js.overrideMimeType('text/javascript; charset=utf-8');
+            js.send(null);
+            if (js.status !== 200 && js.status !== 0) {
+              throw new Error('HTTP ' + js.status);
+            }
+            var ok = runEngineText(js.responseText);
+            if (!ok) console.error('[nm] 同步执行引擎后仍缺少 window.__nmEngine');
+            return ok;
+          } catch (err) {
+            console.error('[nm] 同步加载编辑器引擎失败', err);
+            return false;
+          }
+        }
+
+        function projectTarget(url) {
+          if (url === null || url === undefined) return null;
+          try {
+            var target = new URL(String(url), window.location.href);
+            if (target.origin !== window.location.origin) return null;
+            return isProjectPath(target.pathname) ? target : null;
+          } catch (e) {
+            return null;
+          }
+        }
+
+        function wrapHistory(name) {
+          var original = window.history[name];
+          if (typeof original !== 'function') return;
+          window.history[name] = function (state, title, url) {
+            if (!engineReady() && projectTarget(url)) ensureEngineSync();
+            return original.apply(this, arguments);
+          };
+        }
+        wrapHistory('pushState');
+        wrapHistory('replaceState');
+
+        // 浏览器前进/后退：本监听器先于 Leptos Router 注册，先同步加载再让它读 URL。
+        window.addEventListener('popstate', function () {
+          if (!engineReady() && isProjectPath(window.location.pathname)) {
+            ensureEngineSync();
+          }
+        });
+
+        // /settings 的「本地加密」面板按钮会同步调用 __nmEngine.testEncryption /
+        // clearEncryption。设置页默认不加载引擎；用户真的要点这两个按钮时
+        // 先按需加载，避免功能回归，同时不让设置页首屏背上引擎体积。
+        function securityButton(target) {
+          var el = target;
+          var button = el && el.closest ? el.closest('button') : null;
+          if (!button) return null;
+          var label = (button.textContent || '').replace(/\s+/g, '');
+          if (label !== '测试加密' && label !== '清除') return null;
+          if (!document.querySelector('input[type="password"]')) return null;
+          return button;
+        }
+        document.addEventListener(
+          'pointerdown',
+          function (ev) {
+            if (!engineReady() && securityButton(ev.target)) ensureEngine();
+          },
+          true,
+        );
+        document.addEventListener(
+          'click',
+          function (ev) {
+            if (!engineReady() && securityButton(ev.target)) ensureEngineSync();
+          },
+          true,
+        );
+
+        window.__nmEngineReady = engineReady;
+        window.__nmEnsureEngine = ensureEngine;
+        window.__nmEnsureEngineSync = ensureEngineSync;
+        window.__nmBootNeedsEngine = isProjectPath(window.location.pathname);
+      })();
+    </script>
     <link rel="stylesheet" href="/assets/vendor.css" />
     <link rel="stylesheet" href="/assets/app.css" />
     <link rel="stylesheet" href="/assets/web-rs-tailwind.css" />
@@ -53,17 +263,29 @@
     <div id="root">
       <div class="nm-boot-screen">正在加载砚舟…</div>
     </div>
-    <!-- 编辑器/停靠引擎（TipTap vanilla 等），IIFE 同步挂到 window.__nmEngine -->
-    <link rel="stylesheet" href="/assets/nm-engine.css" />
-    <script src="/assets/nm-engine.js"></script>
     <script type="module">
       // 绝对路径：SPA 深层路由（/project/:id/:chapterId）下相对路径会解析成
       // /project/pkg/...，被 SPA 回退成 HTML，模块 MIME 校验直接失败。
       import init from '/pkg/novel_web_rs.js';
-      init().catch((err) => {
-        console.error('WASM 初始化失败', err);
-        document.getElementById('root').textContent = '应用加载失败：' + err;
-      });
+
+      async function boot() {
+        // 仅项目/编辑器路由需要引擎；落地页/书架/设置页不加载。
+        // 直接访问项目页时，必须在 WASM 挂载 Project 之前等引擎就绪。
+        if (window.__nmBootNeedsEngine) {
+          try {
+            await window.__nmEnsureEngine();
+          } catch (err) {
+            console.error('编辑器引擎加载失败', err);
+          }
+        }
+        try {
+          await init();
+        } catch (err) {
+          console.error('WASM 初始化失败', err);
+          document.getElementById('root').textContent = '应用加载失败：' + err;
+        }
+      }
+      boot();
     </script>
   </body>
 </html>
