@@ -1,17 +1,24 @@
-//! 参考书面板：列表 / 创建 / 编辑 / 删除。
+//! 参考书面板：列表 / 创建 / 上传 / 编辑 / 删除。
 //!
 //! 对照阅读界面由 editor 模块负责；这里管理参考书元数据与正文。
+//! 上传入口对齐旧版 React 参考书阅读器：`.txt` / `.md`、最大 10MB、支持拖拽，
+//! 标题默认取文件名，并按「第X章 / Chapter N / 序章 / 尾声」等标题自动分章。
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::{EmptyState, ErrorBanner, Spinner};
+use crate::components::{push_toast, EmptyState, ErrorBanner, Spinner, ToastKind};
 
 use super::api::{
     create_reference, delete_reference, list_references, update_reference, CreateReferenceBody,
     UpdateReferenceBody,
 };
+use super::models::ReferenceChapter;
 use super::ui::{parse_i64_or, trim_opt, InlineError};
+
+/// 单个上传文件大小上限（与旧版 React `MAX_FILE_SIZE` 一致）。
+const MAX_UPLOAD_BYTES: f64 = 10.0 * 1024.0 * 1024.0;
 
 #[component]
 pub fn ReferencesPanel(project_id: String) -> impl IntoView {
@@ -23,11 +30,70 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
 
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
+    let uploading = RwSignal::new(false);
+    let drag_over = RwSignal::new(false);
 
     let (new_title, set_new_title) = signal(String::new());
     let (new_author, set_new_author) = signal(String::new());
     let (new_source, set_new_source) = signal(String::new());
     let (new_content, set_new_content) = signal(String::new());
+
+    // 上传：读文本 → 自动分章 → POST /references（标题取文件名，去掉扩展名）。
+    let handle_file = move |file: web_sys::File| {
+        if busy.get_untracked() || uploading.get_untracked() {
+            return;
+        }
+        let size = file.size();
+        if size > MAX_UPLOAD_BYTES {
+            error.set(Some(format!(
+                "文件过大：{}，请上传 10MB 以下的文件",
+                format_size(size)
+            )));
+            return;
+        }
+        let raw_name = file.name();
+        let lower = raw_name.to_ascii_lowercase();
+        if !(lower.ends_with(".txt") || lower.ends_with(".md")) {
+            error.set(Some("仅支持上传 .txt 或 .md 文本文件".into()));
+            return;
+        }
+        let title = upload_title(&raw_name);
+        let pid = project_id.get_value();
+        uploading.set(true);
+        error.set(None);
+        let on_done = move |result: Result<String, String>| match result {
+            Ok(text) => {
+                let chapters = split_chapters(&text);
+                let body = CreateReferenceBody {
+                    project_id: pid.clone(),
+                    title,
+                    author: None,
+                    content: text,
+                    chapters,
+                    current_chapter: 0,
+                    source: None,
+                };
+                spawn_local(async move {
+                    match create_reference(&pid, &body).await {
+                        Ok(book) => {
+                            push_toast(
+                                ToastKind::Success,
+                                format!("已添加参考书「{}」（{} 章）", book.title, book.chapters.len()),
+                            );
+                            books.refetch();
+                        }
+                        Err(err) => error.set(Some(err.to_string())),
+                    }
+                    uploading.set(false);
+                });
+            }
+            Err(message) => {
+                error.set(Some(format!("读取文件失败：{message}")));
+                uploading.set(false);
+            }
+        };
+        read_file_text(&file, on_done);
+    };
 
     let submit_create = move |_| {
         let title = new_title.get_untracked().trim().to_string();
@@ -73,7 +139,28 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
     let edit_current_chapter = RwSignal::new(String::new());
 
     view! {
-        <div class="h-full flex flex-col">
+        <div
+            class="h-full flex flex-col"
+            on:dragover=move |ev| {
+                ev.prevent_default();
+                drag_over.set(true);
+            }
+            on:dragleave=move |ev| {
+                ev.prevent_default();
+                drag_over.set(false);
+            }
+            on:drop=move |ev: web_sys::DragEvent| {
+                ev.prevent_default();
+                drag_over.set(false);
+                let file = ev
+                    .data_transfer()
+                    .and_then(|dt| dt.files())
+                    .and_then(|files| files.get(0));
+                if let Some(file) = file {
+                    handle_file(file);
+                }
+            }
+        >
             <div class="nm-panel-head">
                 <span class="nm-panel-title">"参考书"</span>
                 <span class="nm-panel-count">
@@ -88,7 +175,44 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
 
             <div class="flex-1 overflow-y-auto">
                 <div class="max-w-3xl mx-auto px-6 py-5 space-y-4">
-                    <div class="rounded-2xl border border-border bg-card p-4 space-y-2">
+                    <div
+                        class="rounded-2xl border border-border bg-card p-4 space-y-2"
+                        style=move || {
+                            if drag_over.get() {
+                                "border-color: hsl(var(--primary)); background: hsl(var(--primary) / 0.06);"
+                            } else {
+                                ""
+                            }
+                        }
+                    >
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label class="inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-3 py-1.5 text-xs hover:bg-muted">
+                                {move || if uploading.get() { "读取中…" } else { "上传 .txt / .md" }}
+                                <input
+                                    type="file"
+                                    accept=".txt,.md,text/plain,text/markdown"
+                                    class="hidden"
+                                    prop:disabled=move || uploading.get() || busy.get()
+                                    on:change=move |ev| {
+                                        let Some(input) = ev
+                                            .target()
+                                            .and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok())
+                                        else {
+                                            return;
+                                        };
+                                        let file = input.files().and_then(|files| files.get(0));
+                                        // 清空 value，允许再次选择同一个文件。
+                                        input.set_value("");
+                                        if let Some(file) = file {
+                                            handle_file(file);
+                                        }
+                                    }
+                                />
+                            </label>
+                            <span class="text-xs text-muted-foreground">
+                                "也可把文件拖到本面板 · 最大 10MB · 自动按章节标题拆分"
+                            </span>
+                        </div>
                         <div class="flex flex-wrap items-center gap-2">
                             <input
                                 class="flex-1 min-w-[180px] rounded-md border border-input bg-background px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring"
@@ -112,7 +236,7 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                         <textarea
                             class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
                             rows="4"
-                            placeholder="粘贴参考书正文（可留空，后续导入）"
+                            placeholder="或粘贴参考书正文（可留空，后续导入）"
                             prop:value=move || new_content.get()
                             on:input=move |ev| set_new_content.set(event_target_value(&ev))
                         ></textarea>
@@ -315,5 +439,207 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                 </div>
             </div>
         </div>
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 文件上传辅助
+// ---------------------------------------------------------------------------
+
+/// 上传文件的默认书名：去掉 `.txt` / `.md` 扩展名；为空时回落「未命名参考书」。
+fn upload_title(file_name: &str) -> String {
+    let name = file_name.trim();
+    let cut = name
+        .rfind('.')
+        .filter(|&i| matches!(name[i + 1..].to_ascii_lowercase().as_str(), "txt" | "md"))
+        .unwrap_or(name.len());
+    let title = name[..cut].trim();
+    if title.is_empty() {
+        "未命名参考书".to_string()
+    } else {
+        title.to_string()
+    }
+}
+
+fn format_size(bytes: f64) -> String {
+    if bytes >= 1024.0 * 1024.0 {
+        format!("{:.1} MB", bytes / (1024.0 * 1024.0))
+    } else if bytes >= 1024.0 {
+        format!("{:.1} KB", bytes / 1024.0)
+    } else {
+        format!("{} B", bytes as i64)
+    }
+}
+
+/// 与旧版 React `splitChapters` 同口径：按章节标题行切分，找不到标题时整本作为「全文」。
+fn split_chapters(text: &str) -> Vec<ReferenceChapter> {
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect();
+    let mut chapters: Vec<ReferenceChapter> = Vec::new();
+    let mut current: Option<ReferenceChapter> = None;
+    for line in &lines {
+        let trimmed = line.trim();
+        if is_chapter_heading(trimmed) {
+            if let Some(chapter) = current.take() {
+                chapters.push(chapter);
+            }
+            current = Some(ReferenceChapter {
+                title: trimmed.to_string(),
+                content: String::new(),
+            });
+        } else if let Some(chapter) = current.as_mut() {
+            if !chapter.content.is_empty() {
+                chapter.content.push('\n');
+            }
+            chapter.content.push_str(line);
+        }
+    }
+    if let Some(chapter) = current.take() {
+        chapters.push(chapter);
+    }
+    if chapters.is_empty() {
+        chapters.push(ReferenceChapter {
+            title: "全文".to_string(),
+            content: lines.join("\n"),
+        });
+    }
+    chapters
+}
+
+/// 对齐旧版正则 `^(第[一二三四五六七八九十百千\d]+[章节部]|Chapter\s+\d+|Volume\s+\d+|序[章言]|尾声)`，
+/// 且标题行长度 < 50 字。
+fn is_chapter_heading(trimmed: &str) -> bool {
+    if trimmed.is_empty() || trimmed.chars().count() >= 50 {
+        return false;
+    }
+    if trimmed.starts_with("序章") || trimmed.starts_with("序言") || trimmed.starts_with("尾声") {
+        return true;
+    }
+    if let Some(rest) = trimmed.strip_prefix('第') {
+        let mut end = 0usize;
+        for (idx, ch) in rest.char_indices() {
+            if is_cn_numeral_or_digit(ch) {
+                end = idx + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end > 0 {
+            let tail = &rest[end..];
+            if tail.starts_with('章') || tail.starts_with('节') || tail.starts_with('部') {
+                return true;
+            }
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for prefix in ["chapter", "volume"] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let ws_len = rest.len() - rest.trim_start().len();
+            if ws_len > 0 && rest[ws_len..].starts_with(|c: char| c.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_cn_numeral_or_digit(ch: char) -> bool {
+    matches!(
+        ch,
+        '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十' | '百' | '千'
+    ) || ch.is_ascii_digit()
+}
+
+/// 把 `<input type="file">` / 拖拽得到的文件读成 UTF-8 文本（与技能上传同实现）。
+fn read_file_text(file: &web_sys::File, on_done: impl FnOnce(Result<String, String>) + 'static) {
+    let Some(window) = web_sys::window() else {
+        on_done(Err("没有 window".into()));
+        return;
+    };
+    let Ok(ctor) = js_sys::Reflect::get(&window, &"FileReader".into()) else {
+        on_done(Err("浏览器不支持 FileReader".into()));
+        return;
+    };
+    let Ok(ctor) = ctor.dyn_into::<js_sys::Function>() else {
+        on_done(Err("FileReader 不可构造".into()));
+        return;
+    };
+    // FileReader 必须用 `new` 构造；`Function::call0` 等价于普通调用，会抛 Illegal constructor。
+    let Ok(reader) = js_sys::Reflect::construct(&ctor, &js_sys::Array::new()) else {
+        on_done(Err("无法创建 FileReader".into()));
+        return;
+    };
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(Some(on_done)));
+    let slot_load = std::rc::Rc::clone(&slot);
+    let reader_load = reader.clone();
+    let on_load = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        let result = js_sys::Reflect::get(&reader_load, &"result".into())
+            .ok()
+            .and_then(|value| value.as_string());
+        if let Some(callback) = slot_load.borrow_mut().take() {
+            match result {
+                Some(text) => callback(Ok(text)),
+                None => callback(Err("读取文件失败".into())),
+            }
+        }
+    });
+    let _ = js_sys::Reflect::set(&reader, &"onload".into(), on_load.as_ref().unchecked_ref());
+    on_load.forget();
+    let slot_error = std::rc::Rc::clone(&slot);
+    let on_error = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        if let Some(callback) = slot_error.borrow_mut().take() {
+            callback(Err("读取文件失败".into()));
+        }
+    });
+    let _ = js_sys::Reflect::set(&reader, &"onerror".into(), on_error.as_ref().unchecked_ref());
+    on_error.forget();
+    if let Ok(read) = js_sys::Reflect::get(&reader, &"readAsText".into()) {
+        if let Some(read) = read.dyn_ref::<js_sys::Function>() {
+            let _ = read.call1(&reader, file);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_title_strips_known_extension() {
+        assert_eq!(upload_title("诡秘之主.txt"), "诡秘之主");
+        assert_eq!(upload_title("notes.MD"), "notes");
+        assert_eq!(upload_title("a.b.txt"), "a.b");
+        assert_eq!(upload_title(".txt"), "未命名参考书");
+        assert_eq!(upload_title("无扩展名"), "无扩展名");
+    }
+
+    #[test]
+    fn split_chapters_detects_headings_and_fallback() {
+        let text = "前言被丢弃\n第一章 开端\n甲\n乙\n第二章 转折\n丙\nChapter 3 End\n丁\n尾声\n戊";
+        let chapters = split_chapters(text);
+        let titles: Vec<&str> = chapters.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["第一章 开端", "第二章 转折", "Chapter 3 End", "尾声"]
+        );
+        assert_eq!(chapters[0].content, "甲\n乙");
+        assert_eq!(chapters[1].content, "丙");
+        assert_eq!(chapters[3].content, "戊");
+
+        let plain = split_chapters("没有任何标题的\n一整篇文本");
+        assert_eq!(plain.len(), 1);
+        assert_eq!(plain[0].title, "全文");
+        assert_eq!(plain[0].content, "没有任何标题的\n一整篇文本");
+    }
+
+    #[test]
+    fn chapter_heading_length_limit() {
+        let long = format!("第一章 {}", "很长的标题".repeat(10));
+        assert!(!is_chapter_heading(&long));
+        assert!(is_chapter_heading("第12节 小节"));
+        assert!(!is_chapter_heading("第一人称叙述"));
+        assert!(!is_chapter_heading("Chapter One"));
     }
 }

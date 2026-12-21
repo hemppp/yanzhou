@@ -297,7 +297,8 @@ pub fn read_file_as_data_url(
         on_done(Err("FileReader 不可构造".into()));
         return;
     };
-    let Ok(reader) = reader_ctor.call0(&window) else {
+    // FileReader 必须用 `new` 构造；`Function::call0` 等价于普通调用，会抛 Illegal constructor。
+    let Ok(reader) = js_sys::Reflect::construct(&reader_ctor, &js_sys::Array::new()) else {
         on_done(Err("无法创建 FileReader".into()));
         return;
     };
