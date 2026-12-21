@@ -53,3 +53,33 @@ jobs:
         # server / agents 补测试后自动纳入）。注意 packages/core 也在其中 ——
         # 2026-10-09 的 Test 步红就是它缺 @rollup/rollup-linux-x64-gnu 触发的。
         run: pnpm -r test
+
+  rust-test:
+    name: Rust Test (cargo test)
+    # 与 quality-gate 一致固定 24.04，避免 runner 镜像漂移引入无谓噪声
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Rust
+        # 与 apps/server-rs/rust-toolchain.toml 一致（stable / minimal），不依赖 runner 预装版本
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        # 缓存 ~/.cargo 与 target；Rust workspace 在子目录，需显式声明路径
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/server-rs -> target"
+
+      - name: Install native dependencies
+        # Linux 上 reqwest 默认特性仍会启用 native-tls（即使开了 rustls-tls），
+        # openssl-sys 需要系统 OpenSSL 头文件 + pkg-config；SQLite 走 libsqlite3-sys 的
+        # bundled 特性（ring 同样只是 cc 编译），只需 C 编译器，无需 libsqlite3-dev。
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev
+
+      - name: Test
+        # 在 apps/server-rs 下执行，rustup 才会命中 rust-toolchain.toml；
+        # --locked 保证严格按 Cargo.lock 解析依赖（与 README 的测试命令一致）。
+        working-directory: apps/server-rs
+        run: cargo test --workspace --locked
