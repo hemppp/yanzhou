@@ -2249,7 +2249,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "novel-desktop-tauri"
-version = "1.4.8"
+version = "1.4.9"
 dependencies = [
  "chrono",
  "futures-util",
