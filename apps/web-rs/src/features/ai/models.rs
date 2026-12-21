@@ -2,8 +2,8 @@
 //!
 //! 与 React 版 `apps/plugins/manual/workbench/web/ai/AiChatPanel.tsx` 的
 //! `ChatMessage` / `ToolEvent` / `ChatAgentMeta` 同形；只保留 UI 真正消费的字段。
-//! 会话仅存在内存中（按需求不持久化），刷新即丢，与旧版「按项目 + 章节落
-//! localStorage」不同 —— 持久化接线留给后续批次。
+//! 会话持久化见 `chat.rs`：按「项目 + 章节」落 localStorage（与旧 React 版
+//! `chatHistoryCache.ts` 同键同形，剔除 thinking 与 streaming 消息）。
 
 use std::cell::Cell;
 
@@ -22,6 +22,32 @@ pub fn next_id() -> String {
         cell.set(value.wrapping_add(1));
         format!("m-{value}")
     })
+}
+
+/// 恢复持久化历史后调用：把 id 计数器推进到已有 `m-N` 之上。
+///
+/// 页面刷新后 `NEXT_ID` 会从 1 重新计数，而历史里已存在 `m-1`、`m-2`…
+/// 若不清空/推进，新消息会与历史消息撞 id；消息列表 `<For>` 按 id 键控，
+/// 撞 key 会让新发出的消息（用户消息与助手回复）不渲染，表现为「发送没反应」。
+pub fn reserve_ids_from(messages: &[ChatMessage]) {
+    let max = messages
+        .iter()
+        .filter_map(|message| {
+            message
+                .id
+                .strip_prefix("m-")
+                .and_then(|value| value.parse::<u64>().ok())
+        })
+        .max()
+        .unwrap_or(0);
+    if max == 0 {
+        return;
+    }
+    NEXT_ID.with(|cell| {
+        if cell.get() <= max {
+            cell.set(max + 1);
+        }
+    });
 }
 
 /// 消息角色。

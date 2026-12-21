@@ -144,13 +144,26 @@ pub fn Project() -> impl IntoView {
     let selected = RwSignal::new(None::<String>);
     // 当前章节 id 落 localStorage：批注弹窗/选区菜单在编辑器组件内，
     // 拿不到页面信号，需要一个跨组件可读的当前章节。
+    // 同时派发自定义事件，AI 对话面板据此切换会话（换章不串台）。
     Effect::new(move |_| {
+        let chapter_id = selected.get().unwrap_or_default();
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            match selected.get() {
-                Some(id) => { let _ = storage.set_item("nm:web-rs:current-chapter", &id); }
-                None => { let _ = storage.remove_item("nm:web-rs:current-chapter"); }
+            if chapter_id.is_empty() {
+                let _ = storage.remove_item("nm:web-rs:current-chapter");
+            } else {
+                let _ = storage.set_item("nm:web-rs:current-chapter", &chapter_id);
             }
         }
+        let detail = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &detail,
+            &wasm_bindgen::JsValue::from_str("chapterId"),
+            &wasm_bindgen::JsValue::from_str(&chapter_id),
+        );
+        crate::features::editor::dispatch_custom_event(
+            "nm:current-chapter-changed",
+            detail.as_ref(),
+        );
     });
     let content = RwSignal::new(String::new());
     let saving = RwSignal::new(false);
@@ -690,6 +703,7 @@ pub fn Project() -> impl IntoView {
                         aria-label="设置"
                         on:mouseenter=move |_| crate::services::cache::prefetch_settings()
                         on:pointerdown=move |_| crate::services::cache::prefetch_settings()
+                        on:click=move |_| crate::features::settings::remember_settings_return_path()
                     >
                         <Icon name="settings" size=15/>
                     </a>

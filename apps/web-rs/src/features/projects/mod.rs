@@ -274,6 +274,7 @@ pub fn ProjectsPage() -> impl IntoView {
                                 style="text-decoration:none;"
                                 on:mouseenter=move |_| crate::services::cache::prefetch_settings()
                                 on:pointerdown=move |_| crate::services::cache::prefetch_settings()
+                                on:click=move |_| crate::features::settings::remember_settings_return_path()
                             >
                                 <Icon name="settings" size=16/>
                             </a>

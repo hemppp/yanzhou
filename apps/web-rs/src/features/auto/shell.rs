@@ -144,6 +144,7 @@ pub fn AutoWorkbench(project_id: String, project_name: String) -> impl IntoView 
                         class="nm-btn-apple-icon-sm"
                         title="设置"
                         aria-label="设置"
+                        on:click=move |_| crate::features::settings::remember_settings_return_path()
                     >
                         <Icon name="settings" size=15/>
                     </a>

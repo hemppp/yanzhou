@@ -52,14 +52,28 @@ pub struct AiClient {
     pub(crate) config: AiConfig,
 }
 
-impl AiClient {
-    pub fn new(config: AiConfig) -> Self {
+/// 进程级共享 HTTP 客户端：复用连接池，避免每次对话都重新 DNS + TCP + TLS 握手。
+///
+/// 以前每个 `AiClient::new` 都新建一个 `reqwest::Client`，等于每条消息都重新
+/// 建连；到远端模型的 TLS 握手本身就要 1–2 秒，直接叠在首字延迟上。
+fn shared_http() -> reqwest::Client {
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    HTTP.get_or_init(|| {
         // 300s：流式长回复可能远超原 120s；非流式通常几十秒内结束。
-        let http = reqwest::Client::builder()
+        reqwest::Client::builder()
             .timeout(Duration::from_secs(300))
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-        Self { http, config }
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+    .clone()
+}
+
+impl AiClient {
+    pub fn new(config: AiConfig) -> Self {
+        Self {
+            http: shared_http(),
+            config,
+        }
     }
 
     pub fn config(&self) -> &AiConfig {

@@ -474,8 +474,6 @@ pub(crate) fn chat_result_from_parsed(parsed: &Value) -> Value {
 // POST /api/ai/chat-stream
 // ============================================================
 
-const TOOL_MAX_ROUNDS: usize = 5;
-
 pub(crate) fn encode_sse(value: &Value) -> String {
     format!(
         "data: {}\n\n",
@@ -650,7 +648,6 @@ async fn run_simple_stream(
 
 /// 工具调用流式循环（对应 `runChatAgentWithTools` / Agent 模式）。
 struct ToolsStreamOptions {
-    max_rounds: usize,
     /// Agent 模式：执行 SDK 专属的 `web_search` / `read_chapter` / `list_chapters`。
     agent: bool,
     db: Arc<Db>,
@@ -675,8 +672,9 @@ async fn run_tools_stream(
         ..ChatOptions::default()
     };
 
-    let mut rounds = 0usize;
-    while rounds < run_options.max_rounds {
+    // 不设轮数上限：模型持续调用工具就继续执行，直到它给出最终回复
+    // （或用户点「停止」/ 客户端断开，由 cancel 信号中止）。
+    loop {
         let mut emitted = false;
         let outcome = stream_model(
             client,
@@ -825,16 +823,7 @@ async fn run_tools_stream(
 
             messages.push(result.to_message());
         }
-
-        rounds += 1;
     }
-
-    send_value(
-        tx,
-        json!({ "chunk": "\n\n[已达到工具调用最大轮数限制]" }),
-    )
-    .await?;
-    Ok(())
 }
 
 /// Agent 模式的 `web_search`：对齐 TS SDK 工具的 DuckDuckGo Instant Answer 用法。
@@ -1249,8 +1238,6 @@ async fn chat_stream(
                 &task_tx,
                 &mut cancel,
                 ToolsStreamOptions {
-                    // TS Agent SDK 使用 maxTurns: 15。
-                    max_rounds: 15,
                     agent: true,
                     db: state.db.clone(),
                 },
@@ -1289,7 +1276,6 @@ async fn chat_stream(
                 &task_tx,
                 &mut cancel,
                 ToolsStreamOptions {
-                    max_rounds: TOOL_MAX_ROUNDS,
                     agent: false,
                     db: state.db.clone(),
                 },

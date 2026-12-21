@@ -11,6 +11,8 @@
 //! 桌面端布局保持左侧栏目导航 + 右侧内容；窄屏（< md）改上下堆叠。
 
 use leptos::prelude::*;
+use leptos_router::hooks::use_navigate;
+use leptos_router::NavigateOptions;
 
 use crate::components::Icon;
 use crate::features::settings::ai::AiSettingsPanel;
@@ -48,18 +50,42 @@ pub fn Settings() -> impl IntoView {
     // 切过去才发请求。挂载后立刻预取这两条，切换分区不再出现 Spinner。
     crate::services::cache::prefetch_settings();
 
+    // 返回上一页（对齐旧版 SettingsPage.handleBack：优先浏览器历史后退，
+    // 但 SPA 内部跳转不会留下 referrer，所以先读进入设置页时记录下来的来源路径）。
+    let navigate = use_navigate();
+    let on_back = move |_| {
+        if let Some(path) = crate::features::settings::take_settings_return_path() {
+            navigate(&path, NavigateOptions::default());
+            return;
+        }
+        if let Some(path) = crate::features::settings::same_origin_referrer_path() {
+            navigate(&path, NavigateOptions::default());
+            return;
+        }
+        if let Some(window) = web_sys::window() {
+            if let Ok(history) = window.history() {
+                if history.length().unwrap_or(0) > 2 {
+                    let _ = history.back();
+                    return;
+                }
+            }
+        }
+        navigate("/bookshelf", NavigateOptions::default());
+    };
+
     view! {
         <div class="settings-page h-full overflow-y-auto">
             <div class="mx-auto max-w-5xl px-4 py-8 sm:px-8">
                 <div class="mb-6 flex items-center gap-3">
-                    <a
-                        href="/bookshelf"
+                    <button
+                        type="button"
                         class="nm-btn-apple-icon-sm"
-                        title="返回项目页"
-                        aria-label="返回项目页"
+                        title="返回"
+                        aria-label="返回"
+                        on:click=on_back
                     >
                         "←"
-                    </a>
+                    </button>
                     <h1
                         class="font-serif"
                         style="font-size: 1.375rem; font-weight: 600; color: hsl(var(--foreground)); letter-spacing: 0.06em"

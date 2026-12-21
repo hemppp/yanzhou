@@ -175,6 +175,9 @@ fn PaletteRow(entry: Entry, open: RwSignal<bool>) -> impl IntoView {
     let run = move |_| {
         match &entry {
             Entry::Nav { path, .. } => {
+                if *path == "/settings" {
+                    crate::features::settings::remember_settings_return_path();
+                }
                 navigate(path, NavigateOptions::default());
             }
             Entry::Panel { key, .. } => {

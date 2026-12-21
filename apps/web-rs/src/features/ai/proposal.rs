@@ -46,6 +46,8 @@ use leptos::prelude::*;
 use serde_json::Value;
 use wasm_bindgen_futures::spawn_local;
 
+use crate::components::Icon;
+
 /// 提案的写入方式：追加到章节末尾 / 整章覆盖。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalMode {
@@ -177,28 +179,14 @@ pub fn ChapterProposalDialog(
     });
 
     let verb = if is_replace { "替换" } else { "追加" };
-    let accept_label = if is_replace { "确认替换" } else { "确认追加" };
-    let accept_style = if is_replace {
-        "background:hsl(var(--destructive));color:#fff"
-    } else {
-        "background:hsl(var(--primary));color:hsl(var(--primary-foreground))"
-    };
-    let next_style = if is_replace {
-        "color:hsl(var(--destructive))"
-    } else {
-        "color:hsl(var(--foreground))"
-    };
+    let mode_label = if is_replace { "替换整章" } else { "追加到末尾" };
     let mode_hint = if is_replace {
-        "（整章覆盖，原正文将被替换）"
+        "原正文将被整体替换"
     } else {
-        "（追加到末尾，原正文保留）"
+        "原正文保留，新正文追加到末尾"
     };
-    let icon = if is_replace { "⚠" } else { "✓" };
-    let icon_style = if is_replace {
-        "color:hsl(var(--destructive))"
-    } else {
-        "color:hsl(var(--primary))"
-    };
+    // 采纳后先落一枚小印，再交给调用方写库（让确认动作有落点）。
+    let sealed = RwSignal::new(false);
 
     let content_for_grid = content.clone();
     let grid = move || {
@@ -229,23 +217,17 @@ pub fn ChapterProposalDialog(
             <div class="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto px-4 py-3 md:grid-cols-2 md:overflow-hidden">
                 <section class="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="原稿">
                     <div class="flex shrink-0 items-center justify-between text-xs">
-                        <span class="font-medium" style="color:hsl(var(--foreground))">"原稿"</span>
-                        <span class="mc-num flex items-center gap-2" style="color:hsl(var(--muted-foreground))">
+                        <span class="font-medium text-tone">"原稿"</span>
+                        <span class="mc-num flex items-center gap-2 text-tone-3">
                             <span>{format!("{} 字", base.chars().count())}</span>
                             {(removed > 0).then(|| view! {
-                                <span style="color:hsl(var(--destructive))">{format!("−{removed} 字")}</span>
+                                <span class="text-destructive">{format!("−{removed} 字")}</span>
                             })}
                         </span>
                     </div>
-                    <div
-                        class="mc-scrollbar min-h-[160px] flex-1 overflow-y-auto rounded-md border p-3 font-[Inter,sans-serif] text-xs leading-[1.8]"
-                        style="background:hsl(var(--background));border-color:hsl(var(--border));color:hsl(var(--foreground))"
-                    >
+                    <div class="ai-proposal-pane mc-scrollbar min-h-[160px] flex-1 overflow-y-auto p-3">
                         {if left_blocks.is_empty() {
-                            view! {
-                                <span style="color:hsl(var(--muted-foreground))">{left_empty_hint}</span>
-                            }
-                            .into_any()
+                            view! { <span class="text-tone-3">{left_empty_hint}</span> }.into_any()
                         } else {
                             render_side(&left_blocks, true)
                         }}
@@ -253,28 +235,22 @@ pub fn ChapterProposalDialog(
                 </section>
                 <section class="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="修改稿">
                     <div class="flex shrink-0 items-center justify-between gap-2 text-xs">
-                        <span class="flex items-center gap-1.5 font-medium" style="color:hsl(var(--foreground))">
+                        <span class="flex items-center gap-1.5 font-medium text-tone">
                             "修改稿"
                             {(!is_replace).then(|| view! {
-                                <span style="color:hsl(var(--muted-foreground));font-weight:400">"（追加后全文）"</span>
+                                <span class="font-normal text-tone-3">"（追加后全文）"</span>
                             })}
                         </span>
-                        <span class="mc-num flex items-center gap-2" style="color:hsl(var(--muted-foreground))">
+                        <span class="mc-num flex items-center gap-2 text-tone-3">
                             <span>{format!("{} 字", final_text.chars().count())}</span>
                             {(added > 0).then(|| view! {
-                                <span style="color:hsl(var(--state-done, 142 71% 45%))">{format!("+{added} 字")}</span>
+                                <span class="ai-added-count">{format!("+{added} 字")}</span>
                             })}
                         </span>
                     </div>
-                    <div
-                        class="mc-scrollbar min-h-[160px] flex-1 overflow-y-auto rounded-md border p-3 font-[Inter,sans-serif] text-xs leading-[1.8]"
-                        style="background:hsl(var(--background));border-color:hsl(var(--border));color:hsl(var(--foreground))"
-                    >
+                    <div class="ai-proposal-pane mc-scrollbar min-h-[160px] flex-1 overflow-y-auto p-3">
                         {if right_blocks.is_empty() {
-                            view! {
-                                <span style="color:hsl(var(--muted-foreground))">"（空）"</span>
-                            }
-                            .into_any()
+                            view! { <span class="text-tone-3">"（空）"</span> }.into_any()
                         } else {
                             render_side(&right_blocks, false)
                         }}
@@ -288,10 +264,12 @@ pub fn ChapterProposalDialog(
         <div
             role="dialog"
             aria-modal="true"
-            aria-label="章节修改提案确认"
-            class="fixed inset-0 z-[200] flex items-center justify-center p-4"
-            style="background:rgba(0,0,0,0.35)"
+            aria-label="AI 修改提案"
+            class="fixed inset-0 z-[200] flex items-center justify-center bg-black/30 p-4"
             on:click=move |ev: web_sys::MouseEvent| {
+                if sealed.get_untracked() {
+                    return;
+                }
                 // 与 React 版一致：只有点在遮罩本身（而不是卡片内部）才关闭。
                 let target = ev.target().map(wasm_bindgen::JsValue::from);
                 let current = ev.current_target().map(wasm_bindgen::JsValue::from);
@@ -302,72 +280,74 @@ pub fn ChapterProposalDialog(
                 }
             }
         >
-            <div
-                class="flex max-h-[90vh] w-full max-w-[min(1120px,96vw)] flex-col overflow-hidden rounded-window border shadow-xl"
-                style="background:hsl(var(--card));border-color:hsl(var(--border))"
-            >
-                // ---- 标题条 ----
-                <div
-                    class="flex shrink-0 items-center gap-2 px-4 py-3"
-                    style="border-bottom:1px solid hsl(var(--border))"
-                >
-                    <span style=icon_style aria-hidden="true">{icon}</span>
-                    <span class="text-xs font-semibold" style="color:hsl(var(--foreground))">
-                        {format!("AI 想{verb}第 {chapter_order} 章「{chapter_title}」")}
-                    </span>
+            <div class="ai-proposal-sheet flex max-h-[90vh] w-full max-w-[min(1120px,96vw)] flex-col overflow-hidden">
+                // ---- 标题条：待批阅稿笺 ----
+                <div class="flex shrink-0 items-start gap-2 border-b border-border px-4 py-3">
+                    <div class="min-w-0 flex-1">
+                        <div class="ai-proposal-kicker">"AI 修改提案"</div>
+                        <div class="ai-proposal-title mt-0.5">
+                            {format!("{verb}第 {chapter_order} 章「{chapter_title}」")}
+                        </div>
+                        <div class="mt-1 text-xs text-tone-3">
+                            {format!("{mode_label} · {mode_hint}")}
+                        </div>
+                    </div>
+                    <Show when=move || sealed.get()>
+                        <span class="ai-seal shrink-0" role="status" aria-label="已采纳">"采"</span>
+                    </Show>
                     <button
                         type="button"
-                        aria-label="关闭"
-                        class="ml-auto rounded-chip p-1 transition-colors"
-                        style="color:hsl(var(--muted-foreground))"
-                        on:click=move |_| on_close.run(())
+                        aria-label="关闭提案"
+                        class="ai-icon-btn rounded-chip p-1 text-tone-3 hover:text-tone"
+                        on:click=move |_| {
+                            if !sealed.get_untracked() {
+                                on_close.run(());
+                            }
+                        }
                     >
-                        "✕"
+                        <Icon name="x" size=14/>
                     </button>
                 </div>
 
                 // ---- 影响面 ----
-                <div
-                    class="shrink-0 px-4 py-2 text-xs"
-                    style="background:hsl(var(--muted) / 0.4);color:hsl(var(--muted-foreground))"
-                >
+                <div class="shrink-0 border-b border-border px-4 py-2 text-xs text-tone-2">
                     <div class="mc-num">
                         "字数 "
-                        <b style="color:hsl(var(--foreground))">{current_chars}</b>
+                        <b class="text-tone">{current_chars}</b>
                         " → "
-                        <b style=next_style>{next_chars}</b>
-                        {mode_hint}
+                        <b class="text-tone">{next_chars}</b>
                     </div>
                     {(!reason.is_empty()).then(|| {
-                        view! { <div class="mt-1">{format!("AI 说明：{reason}")}</div> }
+                        view! { <div class="mt-1">"AI 说明：" {reason.clone()}</div> }
                     })}
                 </div>
 
                 // ---- 双页修改对比 ----
                 {grid}
 
-                // ---- 动作 ----
-                <div
-                    class="flex shrink-0 items-center gap-2 px-4 py-3"
-                    style="border-top:1px solid hsl(var(--border))"
-                >
-                    <span class="text-xs" style="color:hsl(var(--muted-foreground))">
-                        "不确认则正文保持不变"
-                    </span>
+                // ---- 动作：朱砂只给「采纳」 ----
+                <div class="flex shrink-0 items-center gap-2 border-t border-border px-4 py-3">
+                    <span class="text-xs text-tone-3">"不确认则正文保持不变"</span>
                     <button
                         type="button"
-                        class="ml-auto rounded-chip border px-3 py-1.5 text-xs transition-colors"
-                        style="border-color:hsl(var(--border));color:hsl(var(--muted-foreground))"
-                        on:click=move |_| on_close.run(())
+                        class="ai-quiet-btn ml-auto px-3 py-1.5 text-xs disabled:opacity-40"
+                        disabled=move || sealed.get()
+                        on:click=move |_| {
+                            if !sealed.get_untracked() {
+                                on_close.run(());
+                            }
+                        }
                     >
                         "放弃"
                     </button>
                     <button
                         type="button"
-                        class="rounded-chip px-3 py-1.5 text-xs font-medium disabled:opacity-40"
-                        style=accept_style
-                        disabled=is_empty
+                        class="ai-accept-btn rounded-chip px-3 py-1.5 text-xs font-medium"
+                        disabled=move || sealed.get() || is_empty
                         on:click=move |_| {
+                            if sealed.get_untracked() || is_empty {
+                                return;
+                            }
                             let before = base_text.get_untracked();
                             let body = content_for_snapshot.trim();
                             let after = if is_replace || before.is_empty() {
@@ -383,10 +363,22 @@ pub fn ChapterProposalDialog(
                                 &before,
                                 &after,
                             );
-                            on_accept.run(accepted.clone());
+                            sealed.set(true);
+                            let accepted = accepted.clone();
+                            let cb = wasm_bindgen::closure::Closure::once(move || {
+                                on_accept.run(accepted);
+                            });
+                            if let Some(window) = web_sys::window() {
+                                use wasm_bindgen::JsCast;
+                                let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                                    cb.as_ref().unchecked_ref(),
+                                    420,
+                                );
+                            }
+                            cb.forget();
                         }
                     >
-                        {accept_label}
+                        {if is_replace { "采纳并替换" } else { "采纳并追加" }}
                     </button>
                 </div>
             </div>
@@ -418,15 +410,11 @@ pub(crate) fn render_segments(segments: &[super::diff::DiffSegment]) -> AnyView 
         .map(|seg| match seg.kind {
             SegmentKind::Equal => view! { <span>{seg.text.clone()}</span> }.into_any(),
             SegmentKind::Del => view! {
-                <span style="background:hsl(var(--destructive) / 0.16);color:hsl(var(--destructive));text-decoration:line-through;text-decoration-color:hsl(var(--destructive) / 0.55);border-radius:3px">
-                    {seg.text.clone()}
-                </span>
+                <span class="ai-diff-del">{seg.text.clone()}</span>
             }
             .into_any(),
             SegmentKind::Ins => view! {
-                <span style="background:hsl(var(--state-done, 142 71% 45%) / 0.22);border-radius:3px;box-shadow:inset 0 -1px 0 hsl(var(--state-done, 142 71% 45%) / 0.5)">
-                    {seg.text.clone()}
-                </span>
+                <span class="ai-diff-ins">{seg.text.clone()}</span>
             }
             .into_any(),
         })
