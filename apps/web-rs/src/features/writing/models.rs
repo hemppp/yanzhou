@@ -36,6 +36,9 @@ pub struct Chapter {
     /// 软删除时间戳；`null` 表示未删除。
     #[serde(default)]
     pub deleted_at: Option<i64>,
+    /// 所属卷（`volumes.id`）；`null` = 未分卷。
+    #[serde(default)]
+    pub volume_id: Option<String>,
     #[serde(default)]
     pub created_at: i64,
     #[serde(default)]
@@ -52,6 +55,26 @@ impl Chapter {
             Some(other) => other,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 卷（章节管理的「卷」层：卷 → 章）
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Volume {
+    pub id: String,
+    #[serde(default)]
+    pub project_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub order: i64,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
 }
 
 // ---------------------------------------------------------------------------

@@ -114,7 +114,7 @@ new1.2/                                  # 砚舟 monorepo（pnpm workspace，14
 │  ├─ handover/ · reports/                #   交接 / 验收报告
 │  └─ skills/                             #   技能说明
 │
-├─ .github/workflows/ci.yml       [T]     # CI：pnpm + Node 24，逐包 type-check / lint / test
+├─ .github/workflows/ci.yml       [T]     # CI：pnpm + Node 24 逐包 type-check / lint / test；Rust cargo test --workspace
 ├─ docker-compose.yml · Dockerfile        # 容器化编排与镜像
 ├─ pnpm-workspace.yaml                    # workspace 与包解析边界
 ├─ package.json                           # 根脚本（dev / build / verify:all / e2e:ui …）

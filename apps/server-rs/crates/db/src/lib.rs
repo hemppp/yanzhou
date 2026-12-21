@@ -806,6 +806,31 @@ async fn apply_project_compat_patches(pool: &SqlitePool) {
     // outline_nodes.story_time（大纲节点的故事内时间）。
     ensure_column(pool, "outline_nodes", "story_time", "story_time TEXT").await;
 
+    // 章节管理分卷：chapters.volume_id（NULL = 未分卷）与 volumes 表 / 索引。
+    // 新项目库由 project_tables.sql 建好；旧库在这里补列、补表、补索引。
+    ensure_column(pool, "chapters", "volume_id", "volume_id TEXT").await;
+    safe_exec(
+        pool,
+        "CREATE TABLE IF NOT EXISTS volumes (\
+           id text PRIMARY KEY NOT NULL, \
+           project_id text NOT NULL, \
+           title text NOT NULL, \
+           \"order\" integer NOT NULL, \
+           created_at integer NOT NULL, \
+           updated_at integer NOT NULL)",
+    )
+    .await;
+    safe_exec(
+        pool,
+        "CREATE INDEX IF NOT EXISTS idx_chapters_volume ON chapters (volume_id)",
+    )
+    .await;
+    safe_exec(
+        pool,
+        "CREATE INDEX IF NOT EXISTS idx_volumes_project_order ON volumes (project_id, \"order\")",
+    )
+    .await;
+
     // 旧项目库可能缺少 project_tables.sql 后续补充的索引，统一补一遍。
     safe_exec(
         pool,
@@ -1619,6 +1644,99 @@ mod tests {
         assert_eq!(again.rows_migrated, 0);
 
         main.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 旧项目库（chapters 没有 volume_id 列、也没有 volumes 表）经 `project_pool` 打开后，
+    /// 应自动补列 / 补表 / 补索引，且原有数据保持不变。
+    #[tokio::test]
+    async fn project_pool_upgrades_legacy_db_for_volumes() {
+        let root = std::env::temp_dir().join(format!(
+            "novel-db-legacy-volumes-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let projects_dir = root.join("projects");
+        std::fs::create_dir_all(&projects_dir).unwrap();
+        let main_path = root.join("main.db");
+        let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../packages/db/drizzle");
+        assert!(
+            migrations_dir.join("project_tables.sql").exists(),
+            "测试需要仓库中的 packages/db/drizzle/project_tables.sql: {}",
+            migrations_dir.display()
+        );
+
+        // 造一个旧版项目库：chapters 缺 volume_id，且没有 volumes 表。
+        let legacy_path = projects_dir.join("legacy.db");
+        {
+            let pool = open_pool(&legacy_path).await.unwrap();
+            sqlx::query(
+                "CREATE TABLE chapters (\
+                   id text PRIMARY KEY NOT NULL, project_id text NOT NULL, title text NOT NULL, \
+                   content text DEFAULT '' NOT NULL, \"order\" integer NOT NULL, \
+                   word_count integer DEFAULT 0 NOT NULL, summary text, \
+                   status text DEFAULT 'draft' NOT NULL, label text, pov text, story_time text, \
+                   deleted_at integer, created_at integer NOT NULL, updated_at integer NOT NULL)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO chapters (id, project_id, title, \"order\", created_at, updated_at) \
+                 VALUES ('c1', 'legacy', 'Ch1', 1, 1, 1)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            pool.close().await;
+        }
+
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+
+        let cols = table_columns(&pool, "chapters").await;
+        assert!(
+            cols.iter().any(|c| c == "volume_id"),
+            "旧库应自动补出 chapters.volume_id 列: {cols:?}"
+        );
+        let volumes_exist: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'volumes'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(volumes_exist, 1, "旧库应自动建出 volumes 表");
+        let volume_index: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_chapters_volume'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(volume_index, 1, "旧库应自动建出 idx_chapters_volume 索引");
+
+        let (title, volume_id): (String, Option<String>) =
+            sqlx::query_as("SELECT title, volume_id FROM chapters WHERE id = 'c1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, "Ch1");
+        assert_eq!(volume_id, None, "旧章节应保持未分卷");
+
+        // 迁移可重复执行：关闭后重新打开同一个库不报错。
+        db.close_all().await;
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+        let chapter_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM chapters")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(chapter_count, 1);
+        db.close_all().await;
         let _ = std::fs::remove_dir_all(&root);
     }
 }

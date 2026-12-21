@@ -13,6 +13,7 @@
   做过逐端点对拍（0 DIFF）。
 - **React / Electron 栈保留**：`apps/web`（React SPA，参考实现）、`apps/server`
   （cordis 插件宿主，同时是 Bun sidecar 的插件源码）、`apps/desktop`（Electron 壳）。
+  卷管理（卷 → 章两级结构）仅在 Rust 后端与 `apps/web-rs` 提供；TS 后端与 React 前端不包含卷接口。
 - **本地优先**：无账号体系、无激活码、无每日额度；AI / 联网搜索 / 续写不限次，
   只保留分钟级限流防误触。数据全部落在本机 SQLite。
 - **动态插件保留**：Rust server 启动时拉起 Bun sidecar 运行 cordis 插件宿主，
@@ -23,7 +24,7 @@
 ## 特性
 
 - **沉浸式编辑器** — 类 Typora 的写作体验，自动保存、实时字数、专注模式
-- **章节与大纲** — 章节树 + 左右分栏大纲（含故事时间），跨章引用保持一致
+- **章节与大纲** — 卷 → 章两级章节管理（分卷、跨卷移动、卷排序、折叠）+ 左右分栏大纲（含故事时间），跨章引用保持一致
 - **资料库** — 角色 / 物品 / 地点 / 事件 / 时间线 / 参考书 / 笔记 / 快照
 - **伏笔与批注** — 伏笔状态跟踪、划词标注实体与伏笔、快速导航
 - **AI 伴写** — 侧栏对话、选中续写、ghost 预判、实体提取、一致性检查、风格分析
@@ -111,8 +112,10 @@ pnpm dev:server:rust
 ```
 
 常用环境变量：`PORT` / `HOST`、`DB_PATH`、`MIGRATIONS_DIR`、`PLUGINS_ROOT`、
-`BUN_BIN`、`WEB_DIST_PATH`。设置 `PLUGIN_HOST_URL` 会跳过自动拉起 sidecar
+`BUN_BIN`、`WEB_DIST_PATH`、`CORS_EXTRA_ORIGINS`。设置 `PLUGIN_HOST_URL` 会跳过自动拉起 sidecar
 （指向外部已运行的插件宿主）；`PLUGIN_HOST_DISABLE=1` 则完全关闭插件路由（降级 503）。
+Rust 后端默认只允许回环地址、私有局域网（`10/8`、`172.16/12`、`192.168/16`）与 Tauri 来源跨源访问；
+其他部署来源用 `CORS_EXTRA_ORIGINS`（逗号分隔的完整 Origin，精确匹配）显式追加。
 
 ### React / Electron（旧版）
 

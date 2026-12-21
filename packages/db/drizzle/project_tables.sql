@@ -2,7 +2,7 @@
 -- 项目库 Schema（每本书独立数据库文件）
 --
 -- 与主库 0000_common_lester.sql 的差异：
--- - 只包含项目级表（16 张），不含 users/projects/series/user_settings
+-- - 只包含项目级表（22 张），不含 users/projects/series/user_settings
 -- - 去掉对 projects/users 的外键（跨库无法外键约束）
 -- - 保留项目库内部表之间的外键（如 annotations→chapters）
 -- - project_id 字段保留（冗余但兼容现有 service 层逻辑）
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS `chapters` (
 	`pov` text,
 	`story_time` text,
 	`deleted_at` integer,
+	`volume_id` text,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL
 );
@@ -32,6 +33,21 @@ CREATE INDEX IF NOT EXISTS `idx_chapters_order` ON `chapters` (`order`);
 CREATE INDEX IF NOT EXISTS `idx_chapters_deleted_at` ON `chapters` (`deleted_at`);
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_chapters_project_order` ON `chapters` (`project_id`, `order`);
+--> statement-breakpoint
+-- 注意：chapters.volume_id 的索引不写在这里。旧项目库的 chapters 表还没有 volume_id 列，
+-- 而本脚本在兼容补列之前整段执行（TS 侧包在事务里，报错会整体回滚）；
+-- 索引统一由兼容补丁在补列之后创建（Rust `apply_project_compat_patches` / TS `runProjectMigrations`）。
+-- 分卷：卷只负责「分组 + 排序」，章通过 chapters.volume_id 归入；NULL = 未分卷
+CREATE TABLE IF NOT EXISTS `volumes` (
+	`id` text PRIMARY KEY NOT NULL,
+	`project_id` text NOT NULL,
+	`title` text NOT NULL,
+	`order` integer NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_volumes_project_order` ON `volumes` (`project_id`, `order`);
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `characters` (
 	`id` text PRIMARY KEY NOT NULL,

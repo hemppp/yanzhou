@@ -20,6 +20,7 @@ pub mod search;
 pub mod snapshots;
 pub mod stats;
 pub mod timeline;
+pub mod volumes;
 
 use std::sync::Arc;
 
@@ -40,6 +41,7 @@ pub fn api_router(state: AppState) -> Router {
     Router::new()
         .merge(projects::router())
         .merge(chapters::router())
+        .merge(volumes::router())
         .merge(characters::router())
         .merge(items::router())
         .merge(locations::router())

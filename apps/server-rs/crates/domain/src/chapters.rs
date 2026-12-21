@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
@@ -6,7 +8,7 @@ use novel_core::{AppError, AppResult};
 use novel_db::{db_ts_to_ms, now_sec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{FromRow, SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 use crate::common;
@@ -21,6 +23,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/chapters/{id}/restore", post(restore_chapter))
         .route("/api/chapters/{id}/reorder", put(reorder_chapters))
+        .route("/api/chapters/{id}/move", put(move_chapter))
         .route("/api/chapters/projects/{project_id}", get(list_chapters))
         .route(
             "/api/chapters/projects/{project_id}/count",
@@ -47,6 +50,8 @@ struct ChapterRow {
     pov: Option<String>,
     story_time: Option<String>,
     deleted_at: Option<i64>,
+    /// 所属卷（volumes.id）；NULL = 未分卷。
+    volume_id: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -66,6 +71,7 @@ struct Chapter {
     pov: Option<String>,
     story_time: Option<String>,
     deleted_at: Option<i64>,
+    volume_id: Option<String>,
     created_at: i64,
     updated_at: i64,
 }
@@ -85,6 +91,7 @@ impl From<ChapterRow> for Chapter {
             pov: row.pov,
             story_time: row.story_time,
             deleted_at: row.deleted_at.map(db_ts_to_ms),
+            volume_id: row.volume_id,
             created_at: db_ts_to_ms(row.created_at),
             updated_at: db_ts_to_ms(row.updated_at),
         }
@@ -92,7 +99,7 @@ impl From<ChapterRow> for Chapter {
 }
 
 const SELECT_CHAPTER: &str = "SELECT id, project_id, title, content, \"order\", word_count, \
-     summary, status, label, pov, story_time, deleted_at, created_at, updated_at FROM chapters";
+     summary, status, label, pov, story_time, deleted_at, volume_id, created_at, updated_at FROM chapters";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,6 +114,9 @@ pub struct CreateChapter {
     pub status: Option<String>,
     pub label: Option<String>,
     pub pov: Option<String>,
+    /// 所属卷 id（可空 / 缺省 = 未分卷）。指定卷时新章插到该卷末尾。
+    #[serde(default)]
+    pub volume_id: Option<String>,
     // 注意：TS `createChapterSchema` 不含 storyTime（zod 默认剥离未知键），
     // 因此请求体里的 storyTime 必须被忽略，不能写入数据库。
 }
@@ -184,7 +194,7 @@ async fn sync_project_word_count(state: &AppState, project_id: &str) -> AppResul
     Ok(())
 }
 
-async fn require_project(state: &AppState, project_id: &str) -> AppResult<()> {
+pub(crate) async fn require_project(state: &AppState, project_id: &str) -> AppResult<()> {
     if project_id.is_empty() {
         return Err(AppError::bad_request("缺少 projectId"));
     }
@@ -200,7 +210,7 @@ async fn require_project(state: &AppState, project_id: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn project_from_request(headers: &HeaderMap, body_project_id: &str) -> String {
+pub(crate) fn project_from_request(headers: &HeaderMap, body_project_id: &str) -> String {
     headers
         .get("x-project-id")
         .and_then(|value| value.to_str().ok())
@@ -269,11 +279,14 @@ async fn get_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
-    let row = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_optional(&pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("章节不存在"))?;
+    let row = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("章节不存在"))?;
     // 与 TS 一致：回收站中的章节不通过详情接口返回。
     if row.deleted_at.is_some() {
         return Err(AppError::not_found("章节已在回收站"));
@@ -290,6 +303,62 @@ struct ChapterDraft {
     status: Option<String>,
     label: Option<String>,
     pov: Option<String>,
+    /// 所属卷；`None` = 未分卷（追加到全书末尾）。
+    volume_id: Option<String>,
+}
+
+/// 计算新章节的插入位置（1..=N+1），插入后 `order` 仍等于展示顺序
+/// （卷序 → 卷内章序 → 未分卷）；既有的软删空洞不会被压紧。
+///
+/// - 未指定卷：追加到全书末尾（与原行为一致）；
+/// - 指定卷：插到该卷末尾；卷还是空的就接在「前一个卷的最后一章」之后，
+///   前面没有章节则插到最前。
+async fn compute_insert_order(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    volume_id: Option<&str>,
+) -> AppResult<i64> {
+    let max_order: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(\"order\"), 0) FROM chapters WHERE project_id = ? AND deleted_at IS NULL",
+    )
+    .bind(project_id)
+    .fetch_one(&mut *conn)
+    .await?;
+
+    let Some(volume_id) = volume_id else {
+        return Ok(max_order + 1);
+    };
+
+    let last_in_volume: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(\"order\") FROM chapters WHERE project_id = ? AND deleted_at IS NULL AND volume_id = ?",
+    )
+    .bind(project_id)
+    .bind(volume_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if let Some(order) = last_in_volume {
+        return Ok(order + 1);
+    }
+
+    let volume_order: Option<i64> =
+        sqlx::query_scalar("SELECT \"order\" FROM volumes WHERE id = ? AND project_id = ?")
+            .bind(volume_id)
+            .bind(project_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some(volume_order) = volume_order else {
+        return Ok(max_order + 1);
+    };
+    let last_before: Option<i64> = sqlx::query_scalar(
+        "SELECT MAX(c.\"order\") FROM chapters c JOIN volumes v ON c.volume_id = v.id \
+         WHERE c.project_id = ? AND c.deleted_at IS NULL AND v.project_id = ? AND v.\"order\" < ?",
+    )
+    .bind(project_id)
+    .bind(project_id)
+    .bind(volume_order)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(last_before.map(|order| order + 1).unwrap_or(1))
 }
 
 /// 插入章节（order 由服务端计算），对应 TS `createChapter`。
@@ -301,11 +370,29 @@ async fn insert_chapter(
     let pool = state.db.project_pool(project_id).await.map_err(internal)?;
     let id = draft.id.unwrap_or_else(|| Uuid::new_v4().to_string());
     let now = now_sec();
-    // TS 的 MAX(order) 只统计未删除章节。
-    let order: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(\"order\"), 0) + 1 FROM chapters WHERE deleted_at IS NULL",
+    // 计算插入点、顺延后续章节、写入新章节必须原子完成，避免中途失败留下半截顺序。
+    let mut tx = pool.begin().await?;
+    // 卷存在性校验放在同一事务内，避免校验通过后卷被并发删除、留下悬空的 volume_id。
+    if let Some(volume_id) = draft.volume_id.as_deref() {
+        let found = sqlx::query("SELECT 1 FROM volumes WHERE id = ? AND project_id = ?")
+            .bind(volume_id)
+            .bind(project_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if found.is_none() {
+            return Err(AppError::not_found("卷不存在"));
+        }
+    }
+    // order 只统计未删除章节；指定卷时插到该卷末尾（见 compute_insert_order）。
+    let order = compute_insert_order(&mut *tx, project_id, draft.volume_id.as_deref()).await?;
+    // 插入点之后的章节顺延一位，保持展示顺序（不压紧既有软删空洞）。
+    sqlx::query(
+        "UPDATE chapters SET \"order\" = \"order\" + 1 \
+         WHERE project_id = ? AND deleted_at IS NULL AND \"order\" >= ?",
     )
-    .fetch_one(&pool)
+    .bind(project_id)
+    .bind(order)
+    .execute(&mut *tx)
     .await?;
     // TS createChapter：标题形如「第X章」时按实际 order 重新生成（前十章用中文数字）。
     let title = if is_default_chapter_title(&draft.title) {
@@ -325,8 +412,8 @@ async fn insert_chapter(
 
     sqlx::query(
         "INSERT INTO chapters (id, project_id, title, content, \"order\", word_count, summary, \
-         status, label, pov, deleted_at, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+         status, label, pov, deleted_at, volume_id, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
     )
     .bind(&id)
     .bind(project_id)
@@ -338,15 +425,20 @@ async fn insert_chapter(
     .bind(draft.status.unwrap_or_else(|| "draft".to_string()))
     .bind(&draft.label)
     .bind(&draft.pov)
+    .bind(&draft.volume_id)
     .bind(now)
     .bind(now)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
-    let row = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_one(&pool)
-        .await?;
+    let row = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(project_id)
+    .fetch_one(&pool)
+    .await?;
     Ok(row)
 }
 
@@ -366,9 +458,10 @@ async fn create_chapter(
 
     if let Some(id) = body.id.as_deref() {
         if let Some(existing) = sqlx::query_as::<_, ChapterRow>(&format!(
-            "{SELECT_CHAPTER} WHERE id = ?"
+            "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
         ))
         .bind(id)
+        .bind(&project_id)
         .fetch_optional(&pool)
         .await?
         {
@@ -383,6 +476,8 @@ async fn create_chapter(
     // TS `createChapter` 始终在事务内计算 MAX(order)+1，客户端传的 order 会被覆盖。
     // 请求 DTO 仍保留 `order` 字段以兼容调用方，但不参与写入。
     let _ = body.order;
+    // 指定了卷：卷必须属于当前项目（空串按未分卷处理）。
+    let volume_id = body.volume_id.filter(|value| !value.is_empty());
     let row = insert_chapter(
         &state,
         &project_id,
@@ -395,6 +490,7 @@ async fn create_chapter(
             status: body.status,
             label: body.label,
             pov: body.pov,
+            volume_id,
         },
     )
     .await?;
@@ -427,10 +523,13 @@ async fn update_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
-    let existing = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_optional(&pool)
-        .await?;
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&pool)
+    .await?;
 
     // PUT upsert：不存在则按创建处理并返回 201（TS 路由同语义）。
     let Some(existing) = existing else {
@@ -449,6 +548,7 @@ async fn update_chapter(
                 status: body.status,
                 label: body.label,
                 pov: body.pov,
+                volume_id: None,
             },
         )
         .await?;
@@ -472,13 +572,15 @@ async fn update_chapter(
         }
     }
 
+    // `order` 只由 reorder / move 接口修改：更新标题、正文等字段时忽略请求体里的
+    // `order`，避免绕过 1..N 完整排列校验、破坏「order 等于展示顺序」的不变量。
     sqlx::query(
         "UPDATE chapters SET title = ?, content = ?, \"order\" = ?, word_count = ?, summary = ?, \
-         status = ?, label = ?, pov = ?, updated_at = ? WHERE id = ?",
+         status = ?, label = ?, pov = ?, updated_at = ? WHERE id = ? AND project_id = ?",
     )
     .bind(body.title.unwrap_or(existing.title))
     .bind(body.content.unwrap_or(existing.content))
-    .bind(body.order.unwrap_or(existing.order))
+    .bind(existing.order)
     .bind(body.word_count.unwrap_or(existing.word_count))
     .bind(body.summary.or(existing.summary))
     .bind(body.status.unwrap_or(existing.status))
@@ -486,13 +588,17 @@ async fn update_chapter(
     .bind(body.pov.or(existing.pov))
     .bind(now_sec())
     .bind(&id)
+    .bind(&project_id)
     .execute(&pool)
     .await?;
 
-    let row = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_one(&pool)
-        .await?;
+    let row = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_one(&pool)
+    .await?;
     // TS updateChapter 仅在请求带 wordCount 时同步项目总字数。
     if body.word_count.is_some() {
         sync_project_word_count(&state, &project_id).await?;
@@ -526,11 +632,14 @@ async fn delete_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
-    let existing = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_optional(&pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("章节不存在"))?;
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("章节不存在"))?;
 
     let hard = query.hard.as_deref() == Some("true");
     if hard {
@@ -561,10 +670,13 @@ async fn restore_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
-    let existing = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_optional(&pool)
-        .await?;
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&pool)
+    .await?;
     let Some(existing) = existing else {
         return Err(AppError::bad_request("章节不在回收站中"));
     };
@@ -572,17 +684,28 @@ async fn restore_chapter(
         return Err(AppError::bad_request("章节不在回收站中"));
     }
 
-    sqlx::query("UPDATE chapters SET deleted_at = NULL, updated_at = ? WHERE id = ?")
+    // 软删除期间其它章节可能已重排（新建 / 移动 / 卷排序 / 删卷），回收站里的旧
+    // order 会与活跃章节撞车：还原时把它放到原卷末尾，并把全书 order 重排为 1..N。
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE chapters SET deleted_at = NULL, updated_at = ? WHERE id = ? AND project_id = ?",
+    )
         .bind(now_sec())
         .bind(&id)
-        .execute(&pool)
+        .bind(&project_id)
+        .execute(&mut *tx)
         .await?;
+    renumber_chapters_by_volumes(&mut *tx, &project_id, Some(&id)).await?;
+    tx.commit().await?;
     sync_project_word_count(&state, &project_id).await?;
 
-    let row = sqlx::query_as::<_, ChapterRow>(&format!("{SELECT_CHAPTER} WHERE id = ?"))
-        .bind(&id)
-        .fetch_one(&pool)
-        .await?;
+    let row = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_one(&pool)
+    .await?;
     Ok(Json(json!({ "data": Chapter::from(row) })))
 }
 
@@ -636,8 +759,9 @@ pub async fn cleanup_expired_chapters(state: &AppState) -> AppResult<usize> {
                 return Ok(0);
             }
             for id in &expired {
-                sqlx::query("DELETE FROM chapters WHERE id = ?")
+                sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
                     .bind(id)
+                    .bind(&project_id)
                     .execute(&pool)
                     .await?;
             }
@@ -686,11 +810,15 @@ async fn reorder_chapters(
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
 
+    let now = now_sec();
+    let mut tx = pool.begin().await?;
+    // 校验与写入放在同一事务内，避免校验通过后、写入前有章节被并发增删导致
+    // orderedIds 不再是完整排列，写出重复的 order。
     // 起始章节必须存在且属于当前项目（项目库隔离，仍用 project_id 二次校验）。
     let start_exists = sqlx::query("SELECT 1 FROM chapters WHERE id = ? AND project_id = ?")
         .bind(&id)
         .bind(&project_id)
-        .fetch_optional(&pool)
+        .fetch_optional(&mut *tx)
         .await?;
     if start_exists.is_none() {
         return Err(AppError::not_found("章节不存在"));
@@ -700,15 +828,29 @@ async fn reorder_chapters(
         let found = sqlx::query("SELECT 1 FROM chapters WHERE id = ? AND project_id = ?")
             .bind(ordered_id)
             .bind(&project_id)
-            .fetch_optional(&pool)
+            .fetch_optional(&mut *tx)
             .await?;
         if found.is_none() {
             return Err(AppError::not_found("章节不存在"));
         }
     }
-
-    let now = now_sec();
-    let mut tx = pool.begin().await?;
+    // orderedIds 必须是本项目全部未删除章节的一个完整排列：缺项或重复都会让
+    // 未列出的章节保留旧 order，与重排后的 order 撞车。
+    let active_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM chapters WHERE project_id = ? AND deleted_at IS NULL",
+    )
+    .bind(&project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut seen = HashSet::new();
+    for ordered_id in &ordered_ids_vec {
+        if !seen.insert(ordered_id.as_str()) {
+            return Err(AppError::bad_request("orderedIds 不能包含重复章节"));
+        }
+    }
+    if seen.len() != active_ids.len() || !active_ids.iter().all(|id| seen.contains(id.as_str())) {
+        return Err(AppError::bad_request("orderedIds 必须包含全部未删除章节"));
+    }
     for (index, ordered_id) in ordered_ids_vec.iter().enumerate() {
         sqlx::query(
             "UPDATE chapters SET \"order\" = ?, updated_at = ? WHERE id = ? AND project_id = ?",
@@ -720,9 +862,175 @@ async fn reorder_chapters(
         .execute(&mut *tx)
         .await?;
     }
+    // 有卷时，把顺序再按「卷序 → 卷内章序 → 未分卷」归一化：卷内相对顺序按传入的
+    // orderedIds 生效，但不会让跨卷的旧客户端重排把 order 与分组顺序弄乱。
+    renumber_chapters_by_volumes(&mut *tx, &project_id, None).await?;
     tx.commit().await?;
 
     Ok(Json(json!({ "data": { "success": true } })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MoveChapter {
+    /// 目标卷 id；`null` / 缺省 = 移到「未分卷」末尾。
+    #[serde(default)]
+    volume_id: Option<String>,
+}
+
+/// PUT /api/chapters/{id}/move —— 把章节移到目标卷（null = 未分卷）的末尾，
+/// 随后按「卷序 → 卷内章序 → 未分卷」重排整本书的 `chapters.order`。
+async fn move_chapter(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<MoveChapter>,
+) -> AppResult<Json<Value>> {
+    let project_id = project_from_request(&headers, "");
+    if project_id.is_empty() {
+        return Err(AppError::bad_request(
+            "缺少 projectId（应在 X-Project-Id 头部中提供）",
+        ));
+    }
+    require_project(&state, &project_id).await?;
+    let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
+
+    let target = body.volume_id.filter(|value| !value.is_empty());
+    let mut tx = pool.begin().await?;
+    // 章节与目标卷的存在性校验和写入放在同一事务内：既避免与删卷 / 软删并发留下
+    // 悬空 volume_id 或移动回收站里的章节，也保证校验结果与写入时一致。
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("章节不存在"))?;
+    // 回收站中的章节不参与移动（与详情接口口径一致）。
+    if existing.deleted_at.is_some() {
+        return Err(AppError::not_found("章节已在回收站"));
+    }
+    if let Some(volume_id) = target.as_deref() {
+        let found = sqlx::query("SELECT 1 FROM volumes WHERE id = ? AND project_id = ?")
+            .bind(volume_id)
+            .bind(&project_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if found.is_none() {
+            return Err(AppError::not_found("卷不存在"));
+        }
+    }
+
+    sqlx::query(
+        "UPDATE chapters SET volume_id = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+    )
+    .bind(target.as_deref())
+    .bind(now_sec())
+    .bind(&id)
+    .bind(&project_id)
+    .execute(&mut *tx)
+    .await?;
+    // volume_id 已更新：重排时会把该章放到目标分组的末尾。
+    renumber_chapters_by_volumes(&mut *tx, &project_id, Some(&id)).await?;
+    tx.commit().await?;
+
+    let row = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_one(&pool)
+    .await?;
+    Ok(Json(json!({ "data": Chapter::from(row) })))
+}
+
+/// 按「卷序 → 卷内章序 → 未分卷」扁平化全书未删除章节，并把 `chapters.order`
+/// 重写为 1..N（`order` 始终等于展示顺序）。
+///
+/// - `place_at_end_of_group`：需要强制放到目标分组末尾的章节 id（移动章节后使用；
+///   该章的 `volume_id` 需已更新为目标卷，`None` 表示未分卷）；
+/// - 指向已删除 / 未知卷的章节按「未分卷」处理（排在最后）；
+/// - 软删除（回收站）里的章节不参与重排，保持原 `order`。
+///
+/// 调用方负责开启事务：本函数在传入的连接上执行（失败时随事务一起回滚）。
+pub(crate) async fn renumber_chapters_by_volumes(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    place_at_end_of_group: Option<&str>,
+) -> AppResult<()> {
+    let volume_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM volumes WHERE project_id = ? ORDER BY \"order\" ASC, created_at ASC",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    #[derive(Debug, FromRow)]
+    struct OrderRow {
+        id: String,
+        volume_id: Option<String>,
+    }
+    let rows: Vec<OrderRow> = sqlx::query_as(
+        "SELECT id, volume_id FROM chapters WHERE project_id = ? AND deleted_at IS NULL \
+         ORDER BY \"order\" ASC, created_at ASC",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    // 归组：卷内章节 → Some(volume_id)，未分卷 / 未知卷 → None。
+    let group_of = |volume_id: &Option<String>| -> Option<String> {
+        volume_id
+            .as_ref()
+            .filter(|value| volume_ids.iter().any(|id| id == *value))
+            .cloned()
+    };
+    let moved_group: Option<Option<String>> = place_at_end_of_group.and_then(|moved_id| {
+        rows.iter()
+            .find(|row| row.id == moved_id)
+            .map(|row| group_of(&row.volume_id))
+    });
+
+    // 分组顺序：各卷（按卷序）→ 未分卷。
+    let groups: Vec<Option<String>> = volume_ids
+        .iter()
+        .map(|id| Some(id.clone()))
+        .chain(std::iter::once(None))
+        .collect();
+    let mut ordered_ids: Vec<String> = Vec::with_capacity(rows.len());
+    for group in &groups {
+        for row in &rows {
+            if Some(row.id.as_str()) == place_at_end_of_group {
+                continue;
+            }
+            if group_of(&row.volume_id) == *group {
+                ordered_ids.push(row.id.clone());
+            }
+        }
+        if let (Some(moved_id), Some(moved_group)) = (place_at_end_of_group, &moved_group) {
+            if moved_group == group && rows.iter().any(|row| row.id == moved_id) {
+                ordered_ids.push(moved_id.to_string());
+            }
+        }
+    }
+
+    let now = now_sec();
+    for (index, id) in ordered_ids.iter().enumerate() {
+        let new_order = index as i64 + 1;
+        sqlx::query(
+            "UPDATE chapters SET \"order\" = ?, updated_at = ? \
+             WHERE id = ? AND project_id = ? AND \"order\" != ?",
+        )
+        .bind(new_order)
+        .bind(now)
+        .bind(id)
+        .bind(project_id)
+        .bind(new_order)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
 }
 
 /// 软删除：已软删除则幂等返回；否则先联动清理再标记 deleted_at。
@@ -736,10 +1044,13 @@ async fn soft_delete_chapter_row(
     }
     cascade_clean_chapter_relations(pool, project_id, chapter.order).await?;
     let now = now_sec();
-    sqlx::query("UPDATE chapters SET deleted_at = ?, updated_at = ? WHERE id = ?")
+    sqlx::query(
+        "UPDATE chapters SET deleted_at = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+    )
         .bind(now)
         .bind(now)
         .bind(&chapter.id)
+        .bind(project_id)
         .execute(pool)
         .await?;
     Ok(())
@@ -750,8 +1061,9 @@ async fn hard_delete_chapter_row(pool: &SqlitePool, chapter: &ChapterRow) -> App
     if chapter.deleted_at.is_none() {
         cascade_clean_chapter_relations(pool, &chapter.project_id, chapter.order).await?;
     }
-    sqlx::query("DELETE FROM chapters WHERE id = ?")
+    sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
         .bind(&chapter.id)
+        .bind(&chapter.project_id)
         .execute(pool)
         .await?;
     Ok(())

@@ -74,11 +74,26 @@ export const chapters = sqliteTable('chapters', {
   // 水车的三层时间戳靠它判断"她说'昨天'对不对"。由交付时从定稿官的契约里抽取，抽不到就是 null。
   storyTime: text('story_time'),
   deletedAt: integer('deleted_at', { mode: 'timestamp' }), // 软删除时间戳，null = 未删除
+  // 所属卷（volumes.id）；null = 未分卷。卷只负责分组与排序，章节正文/关联不受影响。
+  volumeId: text('volume_id'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 }, (table) => ({
   projectIdIdx: index('idx_chapters_project_id').on(table.projectId),
   orderIdx: index('idx_chapters_order').on(table.order),
+}));
+
+// ---- 分卷（章节管理的「卷」层） ----
+
+export const volumes = sqliteTable('volumes', {
+  id: text('id').primaryKey(),
+  projectId: text('project_id').notNull(),
+  title: text('title').notNull(),
+  order: integer('order').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+}, (table) => ({
+  projectOrderIdx: index('idx_volumes_project_order').on(table.projectId, table.order),
 }));
 
 // ---- 角色 ----

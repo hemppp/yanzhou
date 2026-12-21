@@ -5,7 +5,7 @@
 // - 每个项目对应一个独立的 .db 文件：data/projects/{projectId}.db
 // - 使用原生 SQLite（Node=better-sqlite3 / Bun=bun:sqlite，WAL 模式，增量写入）
 // - LRU 缓存最近使用的项目库实例，避免频繁打开/关闭
-// - 项目库的 schema 见 drizzle/project_tables.sql（16 张项目级表，无跨库外键）
+// - 项目库的 schema 见 drizzle/project_tables.sql（22 张项目级表，无跨库外键）
 // - 主库 novelmuse.db 保留全局表：users / user_settings / projects / series
 // ============================================================
 
@@ -238,8 +238,14 @@ async function runProjectMigrations(sqlite: any): Promise<void> {
       console.log('[ProjectDB] chapters 表缺少 story_time 列，正在添加...');
       sqlite.exec('ALTER TABLE chapters ADD COLUMN story_time text');
     }
+    // 章节管理分卷：chapters.volume_id（null = 未分卷）；volumes 表由 project_tables.sql 的 CREATE TABLE IF NOT EXISTS 建好
+    if (!chapterCols.some((c) => c.name === 'volume_id')) {
+      console.log('[ProjectDB] chapters 表缺少 volume_id 列，正在添加...');
+      sqlite.exec('ALTER TABLE chapters ADD COLUMN volume_id text');
+    }
+    sqlite.exec('CREATE INDEX IF NOT EXISTS idx_chapters_volume ON chapters (volume_id)');
   } catch (e) {
-    console.warn('[ProjectDB] 检查 chapters.story_time 列失败:', e);
+    console.warn('[ProjectDB] 检查 chapters.story_time / volume_id 列失败:', e);
   }
 
   // 大纲节点的故事内时间（旧库缺列；新库由 project_tables.sql 建好）

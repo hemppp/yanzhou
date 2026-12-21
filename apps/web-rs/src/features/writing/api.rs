@@ -9,7 +9,7 @@ use crate::services::{api_delete, api_get, api_post, api_put, set_current_projec
 
 use super::models::{
     Chapter, DedupeResult, DeleteResult, Note, OutlineNode, ReferenceBook, ReferenceChapter,
-    Snapshot, TimelineEvent,
+    Snapshot, TimelineEvent, Volume,
 };
 
 fn scope(project_id: &str) {
@@ -48,6 +48,9 @@ pub struct CreateChapterBody {
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pov: Option<String>,
+    /// 所属卷；`None` = 未分卷（追加到全书末尾）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -138,6 +141,90 @@ pub async fn reorder_chapters(
     }
     api_put(
         &format!("/chapters/{}/reorder", seg(anchor_id)),
+        &Body { ordered_ids },
+    )
+    .await
+}
+
+/// 把章节移到目标卷（`None` = 未分卷）的末尾；后端会重排整本书的 `order`。
+pub async fn move_chapter(
+    project_id: &str,
+    id: &str,
+    volume_id: Option<&str>,
+) -> Result<Chapter, ApiError> {
+    scope(project_id);
+    #[derive(Serialize)]
+    struct Body<'a> {
+        #[serde(rename = "volumeId")]
+        volume_id: Option<&'a str>,
+    }
+    api_put(
+        &format!("/chapters/{}/move", seg(id)),
+        &Body { volume_id },
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// 卷（章节管理的「卷」层）
+// ---------------------------------------------------------------------------
+
+pub async fn list_volumes(project_id: &str) -> Result<Vec<Volume>, ApiError> {
+    scope(project_id);
+    api_get(&format!("/volumes/projects/{}", seg(project_id))).await
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateVolumeBody {
+    pub project_id: String,
+    pub title: String,
+}
+
+pub async fn create_volume(
+    project_id: &str,
+    body: &CreateVolumeBody,
+) -> Result<Volume, ApiError> {
+    scope(project_id);
+    api_post("/volumes", body).await
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateVolumeBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+pub async fn update_volume(
+    project_id: &str,
+    id: &str,
+    body: &UpdateVolumeBody,
+) -> Result<Volume, ApiError> {
+    scope(project_id);
+    api_put(&format!("/volumes/{}", seg(id)), body).await
+}
+
+/// 删除卷：卷内章节回到「未分卷」（后端自动重排）。
+pub async fn delete_volume(project_id: &str, id: &str) -> Result<DeleteResult, ApiError> {
+    scope(project_id);
+    api_delete(&format!("/volumes/{}", seg(id))).await
+}
+
+/// 重排卷：后端按 `orderedIds` 重写卷序，并把章节 `order` 按新卷序重排。
+pub async fn reorder_volumes(
+    project_id: &str,
+    anchor_id: &str,
+    ordered_ids: Vec<String>,
+) -> Result<DeleteResult, ApiError> {
+    scope(project_id);
+    #[derive(Serialize)]
+    struct Body {
+        #[serde(rename = "orderedIds")]
+        ordered_ids: Vec<String>,
+    }
+    api_put(
+        &format!("/volumes/{}/reorder", seg(anchor_id)),
         &Body { ordered_ids },
     )
     .await
