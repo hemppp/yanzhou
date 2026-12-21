@@ -30,7 +30,7 @@ pub mod chapter_diff;
 pub mod annotation_layer;
 pub mod earmark_dialog;
 pub mod find_replace;
-pub mod ghost_text;
+pub mod inline_ai;
 #[allow(dead_code)]
 pub mod page_view;
 pub mod selection_menu;
@@ -44,7 +44,7 @@ pub use annotation_layer::AnnotationLayer;
 #[allow(unused_imports)]
 pub use earmark_dialog::EarmarkDialog;
 pub use find_replace::FindReplaceBar;
-pub use ghost_text::GhostText;
+pub use inline_ai::GhostText;
 #[allow(unused_imports)]
 pub use page_view::{use_page_view, PageView, PageViewToggle};
 pub use selection_menu::SelectionMenu;
@@ -147,6 +147,27 @@ pub struct EditorSelectionSnapshot {
     /// `window.getSelection().getRangeAt(0).getBoundingClientRect()`；
     /// 折叠选区 / 不可测量时为 `None`。
     pub rect: Option<SelectionRect>,
+}
+
+/// 内联草稿快照（对应 JS `InlineDraft`）：AI 文本在采纳前只存在于 Decoration。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InlineDraftSnapshot {
+    pub id: String,
+    /// `ghost` | `insert` | `replace`
+    pub kind: String,
+    pub from: u32,
+    pub to: u32,
+    pub text: String,
+    /// `streaming` | `ready`
+    pub status: String,
+}
+
+/// 编辑器按光标 / 选区截取的局部上下文（`getContext`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditorContextSnapshot {
+    pub before: String,
+    pub after: String,
+    pub paragraph: String,
 }
 
 /// 对 JS `EditorHandle` 的轻量封装。
@@ -320,7 +341,94 @@ impl EditorHandle {
             .unwrap_or(false)
     }
 
-    // ---- Ghost Text ----
+    // ---- 内联草稿（Ghost / 内联续写） ----
+
+    /// 设置 / 替换当前草稿。`kind` 为 `ghost` | `insert` | `replace`。
+    pub fn set_inline_draft(
+        &self,
+        id: &str,
+        kind: &str,
+        from: u32,
+        to: u32,
+        text: &str,
+        status: &str,
+    ) {
+        let draft = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("id"), &JsValue::from_str(id));
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("kind"), &JsValue::from_str(kind));
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("from"), &JsValue::from_f64(from as f64));
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("to"), &JsValue::from_f64(to as f64));
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("text"), &JsValue::from_str(text));
+        let _ = js_sys::Reflect::set(&draft, &JsValue::from_str("status"), &JsValue::from_str(status));
+        let _ = self.call1("setInlineDraft", draft.as_ref());
+    }
+
+    pub fn update_inline_draft(&self, id: &str, text: &str, status: &str) -> bool {
+        self.call3(
+            "updateInlineDraft",
+            &JsValue::from_str(id),
+            &JsValue::from_str(text),
+            &JsValue::from_str(status),
+        )
+        .ok()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    }
+
+    pub fn commit_inline_draft(&self, id: Option<&str>) -> bool {
+        match id {
+            Some(id) => self
+                .call1("commitInlineDraft", &JsValue::from_str(id))
+                .ok()
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            None => self.call_bool("commitInlineDraft"),
+        }
+    }
+
+    pub fn clear_inline_draft(&self, id: Option<&str>) {
+        match id {
+            Some(id) => {
+                let _ = self.call1("clearInlineDraft", &JsValue::from_str(id));
+            }
+            None => {
+                let _ = self.call0("clearInlineDraft");
+            }
+        }
+    }
+
+    pub fn get_inline_draft(&self) -> Option<InlineDraftSnapshot> {
+        let value = self.call0("getInlineDraft").ok()?;
+        if value.is_null() || value.is_undefined() {
+            return None;
+        }
+        Some(InlineDraftSnapshot {
+            id: js_get_string(&value, "id"),
+            kind: js_get_string(&value, "kind"),
+            from: js_get_u32(&value, "from"),
+            to: js_get_u32(&value, "to"),
+            text: js_get_string(&value, "text"),
+            status: js_get_string(&value, "status"),
+        })
+    }
+
+    pub fn get_context(&self, max_before: u32, max_after: u32) -> EditorContextSnapshot {
+        let value = match self.call2(
+            "getContext",
+            &JsValue::from_f64(max_before as f64),
+            &JsValue::from_f64(max_after as f64),
+        ) {
+            Ok(value) if !value.is_null() && !value.is_undefined() => value,
+            _ => return EditorContextSnapshot::default(),
+        };
+        EditorContextSnapshot {
+            before: js_get_string(&value, "before"),
+            after: js_get_string(&value, "after"),
+            paragraph: js_get_string(&value, "paragraph"),
+        }
+    }
+
+    // ---- Ghost Text（兼容旧接口，等价于 kind='ghost' 的草稿） ----
 
     pub fn insert_ghost_text(&self, text: &str) {
         let _ = self.call1("insertGhostText", &JsValue::from_str(text));

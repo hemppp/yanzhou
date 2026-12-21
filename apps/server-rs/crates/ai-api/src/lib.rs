@@ -21,7 +21,7 @@ mod creative;
 mod extract;
 mod gateway;
 mod generate;
-mod ghost;
+mod inline_ai;
 mod prompts;
 mod prompts_analysis;
 mod rate_limit;
@@ -53,7 +53,7 @@ pub fn router(state: AiApiState) -> Router {
     Router::new()
         .merge(config::router())
         .merge(skills::router())
-        .merge(ghost::router())
+        .merge(inline_ai::router())
         .merge(chat::router())
         .merge(analysis::router())
         .merge(generate::router())

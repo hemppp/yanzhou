@@ -91,6 +91,28 @@ export interface AnnotationAnchorDrift {
   dropped: number;
 }
 
+/** 内联草稿类型：ghost 灰色占位；insert 光标处插入；replace 覆盖选区（改写）。 */
+export type InlineDraftKind = 'ghost' | 'insert' | 'replace';
+export type InlineDraftStatus = 'streaming' | 'ready';
+
+export interface InlineDraftInput {
+  id: string;
+  kind: InlineDraftKind;
+  from: number;
+  to?: number;
+  text: string;
+  status?: InlineDraftStatus;
+}
+
+export interface InlineDraft {
+  id: string;
+  kind: InlineDraftKind;
+  from: number;
+  to: number;
+  text: string;
+  status: InlineDraftStatus;
+}
+
 export interface EditorMountOptions {
   chapterId?: string;
   content?: string;
@@ -167,8 +189,28 @@ export interface EditorHandle {
   toggleUnderline(): boolean;
   toggleHighlight(color?: string): boolean;
 
-  // ---- Ghost Text（AI 续写建议） ----
-  /** 在文档末尾显示灰色占位（不写入文档、不进 undo 栈、不触发 onChange） */
+  // ---- 内联草稿（Ghost / 内联续写共用；不写入文档、不进 undo 栈、不触发 onChange） ----
+  /** 设置 / 替换当前草稿（锚定在 from，可带替换区间 from..to） */
+  setInlineDraft(draft: InlineDraftInput): void;
+  /** 流式更新草稿文本；id 不匹配返回 false */
+  updateInlineDraft(id: string, text: string, status?: InlineDraftStatus): boolean;
+  /** 采纳草稿（写入文档，单步可撤销）；id 不匹配返回 false */
+  commitInlineDraft(id?: string): boolean;
+  /** 清除草稿；给了 id 时只清除匹配的草稿 */
+  clearInlineDraft(id?: string): void;
+  /** 读取当前草稿（无则 null） */
+  getInlineDraft(): InlineDraft | null;
+  /** 光标 / 选区锚点（与 getSelection 同形，不含 rect） */
+  getAnchor(): { from: number; to: number; empty: boolean; text: string };
+  /** 按光标 / 选区截取上下文：before 取末 maxBefore 字、after 取前 maxAfter 字 */
+  getContext(maxBefore?: number, maxAfter?: number): {
+    before: string;
+    after: string;
+    paragraph: string;
+  };
+
+  // ---- Ghost Text（兼容旧接口，等价于 kind='ghost' 的草稿） ----
+  /** 在光标处（无选区时）显示灰色占位 */
   insertGhostText(text: string): void;
   /** 把当前占位文本写入文档并清除（Tab 也走同一逻辑） */
   acceptGhostText(): boolean;
@@ -250,6 +292,25 @@ const BASE_CSS = `
   color: rgba(127, 127, 127, 0.55);
   pointer-events: none;
   user-select: none;
+}
+.nm-editor-surface .ProseMirror .nm-ai-draft {
+  color: rgba(127, 127, 127, 0.72);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  pointer-events: none;
+  user-select: none;
+}
+.nm-editor-surface .ProseMirror .nm-ai-new {
+  color: inherit;
+  background: rgba(34, 197, 94, 0.12);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  pointer-events: none;
+  user-select: none;
+}
+.nm-editor-surface .ProseMirror .nm-ai-old {
+  text-decoration: line-through;
+  opacity: 0.45;
 }
 .nm-editor-surface .ProseMirror .nm-annotation {
   border-radius: 2px;
@@ -478,99 +539,158 @@ function flatMatchToPm(map: DocTextMap, match: FlatMatch): SearchMatch {
 }
 
 // ---------------------------------------------------------------------------
-// Ghost Text：用 ProseMirror Decoration.widget 渲染灰色续写建议。
+// 内联草稿（Ghost 预判 / 内联续写共用）：用 ProseMirror Decoration 渲染 AI 文本。
 //
 // 为什么用 Decoration 而不是插入文档：
 //   插入文本会进 undo 栈、触发 update / onChange / 自动保存；用户按 Esc 取消
-//   还得再删一遍。Decoration 只影响渲染，文档本身不变。
+//   还得再删一遍。Decoration 只影响渲染，文档本身不变；采纳时一次性写入
+//   文档（单步 undo）。
+//
+// 三种 kind：
+//   ghost   —— 光标处灰色占位（.nm-ghost-text）
+//   insert  —— 光标处流式草稿（.nm-ai-draft）
+//   replace —— 原区间划线变淡（.nm-ai-old）+ 新文绿底（.nm-ai-new）
 //
 // 外部通过 transaction meta 驱动：
-//   tr.setMeta(GHOST_TEXT_META, { pos, text })  // 显示
-//   tr.setMeta(GHOST_TEXT_META, null)           // 清除
+//   tr.setMeta(INLINE_DRAFT_META, draft)  // 设置 / 替换草稿
+//   tr.setMeta(INLINE_DRAFT_META, null)   // 清除
 // ---------------------------------------------------------------------------
-const GHOST_TEXT_META = 'nmGhostText';
+const INLINE_DRAFT_META = 'nmInlineDraft';
 
-interface GhostState {
-  pos: number;
-  text: string;
+const inlineDraftPluginKey = new PluginKey<InlineDraft | null>('nmInlineDraftEngine');
+
+function normalizeDraft(doc: PMNode, raw: InlineDraftInput | null | undefined): InlineDraft | null {
+  if (!raw) return null;
+  const id = typeof raw.id === 'string' ? raw.id : '';
+  const text = typeof raw.text === 'string' ? raw.text : '';
+  if (!id) return null;
+  const max = doc.content.size;
+  const kind: InlineDraftKind =
+    raw.kind === 'insert' || raw.kind === 'replace' ? raw.kind : 'ghost';
+  let from = Number.isFinite(raw.from) ? Math.trunc(raw.from) : 0;
+  from = Math.min(Math.max(from, 0), max);
+  let to = Number.isFinite(raw.to) ? Math.trunc(raw.to as number) : from;
+  to = Math.min(Math.max(to, from), max);
+  if (kind !== 'replace') to = from;
+  if (kind === 'replace' && to <= from) return null;
+  const status: InlineDraftStatus = raw.status === 'streaming' ? 'streaming' : 'ready';
+  return { id, kind, from, to, text, status };
 }
 
-const ghostPluginKey = new PluginKey<GhostState | null>('nmGhostTextEngine');
-
-function buildGhostDecoration(
+function buildInlineDraftDecorations(
   doc: PMNode,
-  ghost: GhostState | null | undefined,
+  draft: InlineDraft | null | undefined,
 ): DecorationSet {
-  if (!ghost || !ghost.text) return DecorationSet.empty;
-  if (!Number.isFinite(ghost.pos) || ghost.pos < 0 || ghost.pos > doc.content.size) {
+  if (!draft) return DecorationSet.empty;
+  const max = doc.content.size;
+  if (!Number.isFinite(draft.from) || draft.from < 0 || draft.from > max) {
     return DecorationSet.empty;
   }
-  return DecorationSet.create(doc, [
-    Decoration.widget(
-      ghost.pos,
-      () => {
-        const span = document.createElement('span');
-        span.className = 'nm-ghost-text';
-        span.setAttribute('data-nm-ghost', '1');
-        span.setAttribute('aria-hidden', 'true');
-        span.textContent = ghost.text;
-        return span;
-      },
-      { side: 1, ignoreSelection: true },
-    ),
-  ]);
+  if (draft.kind === 'replace' && (draft.to <= draft.from || draft.to > max)) {
+    return DecorationSet.empty;
+  }
+  const decorations: Decoration[] = [];
+  if (draft.kind === 'replace') {
+    decorations.push(
+      Decoration.inline(draft.from, draft.to, { class: 'nm-ai-old' }),
+    );
+  }
+  if (draft.text) {
+    const baseClass =
+      draft.kind === 'ghost'
+        ? 'nm-ghost-text'
+        : draft.kind === 'insert'
+          ? 'nm-ai-draft'
+          : 'nm-ai-new';
+    const widgetPos = draft.kind === 'replace' ? draft.to : draft.from;
+    decorations.push(
+      Decoration.widget(
+        widgetPos,
+        () => {
+          const span = document.createElement('span');
+          span.className = baseClass;
+          span.setAttribute('data-nm-draft', draft.kind);
+          span.setAttribute('data-nm-draft-id', draft.id);
+          span.setAttribute('aria-hidden', 'true');
+          span.textContent = draft.text;
+          return span;
+        },
+        { side: 1, ignoreSelection: true },
+      ),
+    );
+  }
+  if (decorations.length === 0) return DecorationSet.empty;
+  return DecorationSet.create(doc, decorations);
 }
 
-/** 接受 ghost：把占位文本写入文档，并把光标移到插入内容之后。 */
-function acceptGhostInEditor(editor: Editor): boolean {
-  const ghost = ghostPluginKey.getState(editor.state);
-  if (!ghost || !ghost.text) return false;
-  const { pos, text } = ghost;
+/** 采纳当前草稿：写入文档、光标移到插入内容之后、清掉草稿（同一事务 = 单步 undo）。 */
+function commitInlineDraftInEditor(editor: Editor, id?: string): boolean {
+  const draft = inlineDraftPluginKey.getState(editor.state);
+  if (!draft || !draft.text) return false;
+  if (id !== undefined && draft.id !== id) return false;
+  const { from, to, text, kind } = draft;
   const tr = editor.state.tr;
-  tr.insertText(text, pos, pos);
-  tr.setSelection(TextSelection.create(tr.doc, pos + text.length));
-  tr.setMeta(GHOST_TEXT_META, null);
+  if (kind === 'replace') {
+    tr.insertText(text, from, to);
+  } else {
+    tr.insertText(text, from, from);
+  }
+  const caret = Math.min(from + text.length, tr.doc.content.size);
+  tr.setSelection(TextSelection.create(tr.doc, caret));
+  tr.setMeta(INLINE_DRAFT_META, null);
   editor.view.dispatch(tr);
   editor.commands.focus();
   return true;
 }
 
-const GhostText = Extension.create({
-  name: 'nmGhostText',
+const InlineDraftExtension = Extension.create({
+  name: 'nmInlineDraft',
 
   addKeyboardShortcuts() {
     return {
-      // Tab 接受 ghost：仅当光标正好在占位位置时拦截，否则把 Tab 还给编辑器。
+      // Tab 接受草稿：光标必须正好在草稿锚点（ghost / insert）或选区就是替换区间（replace）。
       Tab: () => {
         const state = this.editor.state;
-        const ghost = ghostPluginKey.getState(state);
-        if (!ghost || !ghost.text) return false;
-        if (!state.selection.empty) return false;
-        if (state.selection.from !== ghost.pos) return false;
-        return acceptGhostInEditor(this.editor);
+        const draft = inlineDraftPluginKey.getState(state);
+        if (!draft || !draft.text) return false;
+        const { selection } = state;
+        if (draft.kind === 'replace') {
+          if (selection.from !== draft.from || selection.to !== draft.to) return false;
+        } else {
+          if (!selection.empty) return false;
+          if (selection.from !== draft.from) return false;
+        }
+        return commitInlineDraftInEditor(this.editor, draft.id);
       },
     };
   },
 
   addProseMirrorPlugins() {
     return [
-      new Plugin<GhostState | null>({
-        key: ghostPluginKey,
+      new Plugin<InlineDraft | null>({
+        key: inlineDraftPluginKey,
         state: {
           init: () => null,
           apply(tr, previous) {
-            const meta = tr.getMeta(GHOST_TEXT_META) as GhostState | null | undefined;
+            const meta = tr.getMeta(INLINE_DRAFT_META) as
+              | InlineDraftInput
+              | null
+              | undefined;
             if (meta === null) return null;
-            if (meta) return { pos: meta.pos, text: meta.text };
-            // 用户一动文档 ghost 立即失效（「动笔就消失」）。
-            if (tr.docChanged) return null;
+            if (meta) return normalizeDraft(tr.doc, meta);
             if (!previous) return null;
+            // 用户一动文档草稿立即失效（「动笔就消失」）。
+            if (tr.docChanged) return null;
+            // 选区/光标变化同样失效（点击别处、方向键移动）。
             return tr.selectionSet ? null : previous;
           },
         },
         props: {
           decorations(state) {
-            return buildGhostDecoration(state.doc, ghostPluginKey.getState(state));
+            return buildInlineDraftDecorations(
+              state.doc,
+              inlineDraftPluginKey.getState(state),
+            );
           },
         },
       }),
@@ -982,7 +1102,7 @@ export function mountEditor(
       CustomHighlight.configure({ multicolor: true }),
       Underline,
       CharacterCount,
-      GhostText,
+      InlineDraftExtension,
       AnnotationHighlights,
     ],
     content: ensureHtmlContent(options.content ?? ''),
@@ -1201,31 +1321,118 @@ export function mountEditor(
     toggleHighlight: (color = 'rgba(245, 158, 11, 0.12)') =>
       destroyed ? false : editor.chain().focus().toggleHighlight({ color }).run(),
 
-    // ---- Ghost Text ----
+    // ---- 内联草稿（Ghost / 内联续写） ----
+    setInlineDraft: (draft) => {
+      if (destroyed) return;
+      const normalized = normalizeDraft(editor.state.doc, draft);
+      editor.view.dispatch(
+        editor.state.tr.setMeta(INLINE_DRAFT_META, normalized),
+      );
+    },
+
+    updateInlineDraft: (id, text, status) => {
+      if (destroyed) return false;
+      const current = inlineDraftPluginKey.getState(editor.state);
+      if (!current || current.id !== id) return false;
+      const next: InlineDraft = {
+        ...current,
+        text: typeof text === 'string' ? text : current.text,
+        status: status === 'streaming' || status === 'ready' ? status : current.status,
+      };
+      editor.view.dispatch(editor.state.tr.setMeta(INLINE_DRAFT_META, next));
+      return true;
+    },
+
+    commitInlineDraft: (id) =>
+      destroyed ? false : commitInlineDraftInEditor(editor, id),
+
+    clearInlineDraft: (id) => {
+      if (destroyed) return;
+      const current = inlineDraftPluginKey.getState(editor.state);
+      if (!current) return;
+      if (id !== undefined && current.id !== id) return;
+      editor.view.dispatch(editor.state.tr.setMeta(INLINE_DRAFT_META, null));
+    },
+
+    getInlineDraft: () => {
+      if (destroyed) return null;
+      const draft = inlineDraftPluginKey.getState(editor.state);
+      return draft ? { ...draft } : null;
+    },
+
+    getAnchor: () => {
+      const sel = readSelection(editor);
+      return { from: sel.from, to: sel.to, empty: sel.empty, text: sel.text };
+    },
+
+    getContext: (maxBefore = 800, maxAfter = 400) => {
+      if (destroyed) return { before: '', after: '', paragraph: '' };
+      const state = editor.state;
+      const doc = state.doc;
+      const { from, to } = state.selection;
+      const beforeAll = doc.textBetween(0, from, '\n', '\n');
+      const afterAll = doc.textBetween(to, doc.content.size, '\n', '\n');
+      const beforeChars = Array.from(beforeAll);
+      const beforeLimit = Math.max(0, Math.trunc(Number(maxBefore) || 0));
+      const before = beforeChars
+        .slice(Math.max(0, beforeChars.length - beforeLimit))
+        .join('');
+      const afterChars = Array.from(afterAll);
+      const afterLimit = Math.max(0, Math.trunc(Number(maxAfter) || 0));
+      const after = afterChars.slice(0, afterLimit).join('');
+      let paragraph = '';
+      try {
+        const $from = doc.resolve(from);
+        const parent = $from.parent;
+        if (parent && parent.isTextblock) {
+          paragraph = doc.textBetween($from.start(), $from.end(), '\n', '\n');
+        }
+      } catch {
+        /* 位置越界时忽略，只返回 before/after */
+      }
+      return { before, after, paragraph };
+    },
+
+    // ---- Ghost Text（兼容旧接口，等价于 kind='ghost' 的草稿） ----
     insertGhostText: (text) => {
       if (destroyed) return;
       const value = (text ?? '').trim();
       if (!value) {
-        editor.view.dispatch(editor.state.tr.setMeta(GHOST_TEXT_META, null));
+        const current = inlineDraftPluginKey.getState(editor.state);
+        if (current && current.kind === 'ghost') {
+          editor.view.dispatch(editor.state.tr.setMeta(INLINE_DRAFT_META, null));
+        }
         return;
       }
-      // 附着在文档末尾：doc.content.size 是文档结束位置，-1 落在最后一个
-      // 文本块内部，让灰色占位紧贴最后一段文字，而不是单独占一行。
-      const pos = Math.max(1, editor.state.doc.content.size - 1);
+      const selection = editor.state.selection;
+      const from = selection.empty
+        ? Math.min(selection.from, editor.state.doc.content.size)
+        : Math.max(1, editor.state.doc.content.size - 1);
       editor.view.dispatch(
-        editor.state.tr.setMeta(GHOST_TEXT_META, { pos, text: value }),
+        editor.state.tr.setMeta(INLINE_DRAFT_META, {
+          id: 'legacy-ghost',
+          kind: 'ghost',
+          from,
+          to: from,
+          text: value,
+          status: 'ready',
+        }),
       );
     },
 
-    acceptGhostText: () => (destroyed ? false : acceptGhostInEditor(editor)),
+    acceptGhostText: () => (destroyed ? false : commitInlineDraftInEditor(editor)),
 
     clearGhostText: () => {
       if (destroyed) return;
-      if (!ghostPluginKey.getState(editor.state)) return;
-      editor.view.dispatch(editor.state.tr.setMeta(GHOST_TEXT_META, null));
+      const current = inlineDraftPluginKey.getState(editor.state);
+      if (!current || current.kind !== 'ghost') return;
+      editor.view.dispatch(editor.state.tr.setMeta(INLINE_DRAFT_META, null));
     },
 
-    hasGhostText: () => !!ghostPluginKey.getState(editor.state)?.text,
+    hasGhostText: () => {
+      const draft = inlineDraftPluginKey.getState(editor.state);
+      return !!draft && draft.kind === 'ghost' && !!draft.text;
+    },
 
     flush: () => {
       if (!destroyed) dispatch(editor);

@@ -3,6 +3,7 @@
 use leptos::prelude::*;
 
 use crate::components::Icon;
+use crate::features::editor::inline_ai::{self, GhostLength};
 use crate::features::settings::storage;
 
 const SHORTCUTS: &[(&str, &str)] = &[
@@ -12,12 +13,17 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Esc", "关闭"),
     ("Alt+1~6", "切换侧栏"),
     ("Alt+0", "隐藏面板"),
+    ("Tab", "采纳 Ghost 预判（光标处出现灰色建议时）"),
+    ("Alt+]", "换一条 Ghost 建议"),
+    ("Esc", "忽略 Ghost 预判"),
 ];
 
 #[component]
 pub fn GeneralPanel() -> impl IntoView {
     let daily_goal = RwSignal::new(storage::load_daily_goal());
     let auto_save = RwSignal::new(storage::load_auto_save_secs());
+    let ghost_enabled = RwSignal::new(inline_ai::ghost_enabled());
+    let ghost_length = RwSignal::new(inline_ai::ghost_length().key().to_string());
 
     view! {
         <section class="nm-card p-6">
@@ -50,6 +56,55 @@ pub fn GeneralPanel() -> impl IntoView {
                     </div>
                     <p class="mt-2 text-xs" style="color: hsl(var(--muted-foreground))">
                         "每日目标与今日字数同存于 novelmuse:stats；自动保存间隔存于 novelmuse:autoSaveInterval。"
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section class="nm-card p-6">
+            <h2 class="nm-section-title flex items-center gap-2">
+                <Icon name="sparkles" size=16/>
+                "写作辅助"
+            </h2>
+            <div class="space-y-5">
+                <label class="flex items-center gap-2.5 text-sm cursor-pointer">
+                    <input
+                        type="checkbox"
+                        prop:checked=move || ghost_enabled.get()
+                        on:change=move |event| {
+                            let checked = event_target_checked(&event);
+                            ghost_enabled.set(checked);
+                            inline_ai::set_ghost_enabled(checked);
+                        }
+                    />
+                    <span>"AI 续写预判（Ghost）"</span>
+                    <span class="text-xs" style="color: hsl(var(--muted-foreground))">
+                        "停笔 1.2 秒后光标处出现灰色建议；Tab 采纳、Alt+] 换一条、Esc 忽略"
+                    </span>
+                </label>
+                <div>
+                    <label class="nm-label">"预判长度"</label>
+                    <select
+                        class="mt-1.5 nm-input-sm px-3 py-1.5 text-sm"
+                        prop:value=move || ghost_length.get()
+                        on:change=move |event| {
+                            let value = event_target_value(&event);
+                            let length = GhostLength::from_key(&value);
+                            ghost_length.set(length.key().to_string());
+                            inline_ai::set_ghost_length(length);
+                        }
+                    >
+                        {GhostLength::ALL
+                            .into_iter()
+                            .map(|length| {
+                                view! {
+                                    <option value=length.key()>{length.label()}</option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                    <p class="mt-2 text-xs" style="color: hsl(var(--muted-foreground))">
+                        "存于 nm:web-rs:ghost-enabled / nm:web-rs:ghost-length。"
                     </p>
                 </div>
             </div>
@@ -125,6 +180,15 @@ pub fn GeneralPanel() -> impl IntoView {
             </div>
         </section>
     }
+}
+
+fn event_target_checked(event: &web_sys::Event) -> bool {
+    use wasm_bindgen::JsCast;
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::HtmlInputElement>().ok())
+        .map(|input| input.checked())
+        .unwrap_or(false)
 }
 
 /// 受控数字输入：输入过程中允许暂时为空/非法，失焦时回落到当前有效值。

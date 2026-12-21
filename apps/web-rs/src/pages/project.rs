@@ -925,7 +925,8 @@ fn render_panel(
                         />
                         <crate::features::editor::GhostText
                             project_id=pid.clone()
-                            chapter_title=String::new()
+                            chapter_id=chapter_id.clone()
+                            chapter_title=title.clone()
                         />
                         <Show when=move || save_error.get().is_some()>
                             <div class="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
