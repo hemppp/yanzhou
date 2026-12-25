@@ -171,11 +171,12 @@ pub fn ChapterProposalDialog(
         if !pid.is_empty() && !chapter_id.is_empty() {
             if let Ok(chapters) = crate::features::writing::api::list_chapters(&pid).await {
                 if let Some(chapter) = chapters.into_iter().find(|c| c.id == chapter_id) {
-                    base_text.set(super::html_to_paragraph_text(&chapter.content));
+                    // 弹窗可能在请求返回前已关闭、信号已释放：用 try_set 守卫。
+                    let _ = base_text.try_set(super::html_to_paragraph_text(&chapter.content));
                 }
             }
         }
-        base_loaded.set(true);
+        let _ = base_loaded.try_set(true);
     });
 
     let verb = if is_replace { "替换" } else { "追加" };

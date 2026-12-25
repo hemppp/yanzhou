@@ -1,5 +1,7 @@
 # VSCode 式分页工作区 + 气泡看板 · 设计
 
+> **状态：历史交互规格（2026-09-13）；TS 侧现行、React 前端为 legacy。** 文中 `apps/web/src/**` 为旧 React 实现（部分被 `workspaceStore.ts`、`AutoWriteWorkbench.tsx` 等引用）；现行前端为 `apps/web-rs`（Leptos），对应标签/停靠实现见 `apps/web-rs/src/features/shell` 与 `js/dock.ts`。
+>
 > 需求原文要点：①各功能面板以**分页（Tab）**方式打开、切换、关闭，支持多标签并行；
 > ②功能看板做成**圆形气泡**，放在 **AI 交流区旁边**、**竖直漂浮排列**，点击后以**类似 VSCode 打开分页**的方式展示，
 > 用于查看**当前实时运转的数据**；③**书写正文区域始终保持打开**，不随分页切换或数据查看而被关闭或替换。

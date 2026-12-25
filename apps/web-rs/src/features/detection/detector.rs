@@ -430,6 +430,7 @@ impl EntityDetector {
         let detector = *self;
         let project_id = self.project_id.get_untracked();
         let mut character_ids = snapshot.character_ids.clone();
+        let chapter_id = snapshot.chapter_id.clone();
         detector.state.update(|state| {
             state.status = ScanStatus::Saving;
             state.error = None;
@@ -442,7 +443,12 @@ impl EntityDetector {
             let mut succeeded: HashSet<String> = HashSet::new();
 
             for candidate in selected {
-                let body = create_body(&project_id, &candidate, &character_ids);
+                let body = create_body(
+                    &project_id,
+                    &candidate,
+                    &character_ids,
+                    chapter_id.as_deref(),
+                );
                 match crate::features::entities::repository::create(
                     candidate.kind.entity_kind(),
                     &project_id,
@@ -634,6 +640,7 @@ fn create_body(
     project_id: &str,
     candidate: &Candidate,
     character_ids: &HashMap<String, String>,
+    chapter_id: Option<&str>,
 ) -> Value {
     match &candidate.payload {
         CandidatePayload::Character {
@@ -645,7 +652,7 @@ fn create_body(
             project_id,
             &candidate.name,
             &candidate.description,
-            candidate.chapter_order,
+            chapter_id,
             role.as_deref(),
             appearance.as_deref(),
             personality.as_deref(),

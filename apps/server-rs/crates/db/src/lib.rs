@@ -830,6 +830,9 @@ async fn apply_project_compat_patches(pool: &SqlitePool) {
         "CREATE INDEX IF NOT EXISTS idx_volumes_project_order ON volumes (project_id, \"order\")",
     )
     .await;
+    if let Err(err) = migrate_character_json_references(pool).await {
+        warn!(error = %err, "角色 JSON 数据迁移失败，已保留原值");
+    }
 
     // 旧项目库可能缺少 project_tables.sql 后续补充的索引，统一补一遍。
     safe_exec(
@@ -872,6 +875,261 @@ async fn apply_project_compat_patches(pool: &SqlitePool) {
         "CREATE INDEX IF NOT EXISTS idx_timeline_events_project_chapter ON timeline_events (project_id, chapter)",
     )
     .await;
+}
+
+const MIGRATION_MAX_RELATIONS: usize = 200;
+const MIGRATION_MAX_RELATION_TYPE_CHARS: usize = 64;
+const MIGRATION_MAX_RELATION_DESCRIPTION_CHARS: usize = 1000;
+
+fn migration_disallowed_type_char(value: char) -> bool {
+    value.is_control()
+        || matches!(
+            value,
+            '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
+fn migration_normalize_type(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.chars().count() > MIGRATION_MAX_RELATION_TYPE_CHARS
+        || value.chars().any(migration_disallowed_type_char)
+    {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+fn migration_normalize_direction(value: Option<&str>) -> String {
+    match value.map(|value| value.trim().to_ascii_lowercase()).as_deref() {
+        Some("from") => "from",
+        Some("to") => "to",
+        _ => "mutual",
+    }
+    .to_string()
+}
+
+fn migration_json_array(raw: &Option<String>) -> Vec<Value> {
+    raw.as_deref()
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(text).ok())
+        .unwrap_or_default()
+}
+
+fn migration_sanitize_relations(
+    owner_id: &str,
+    raw: &Option<String>,
+    valid_targets: &HashSet<String>,
+) -> Vec<Value> {
+    let mut entries: Vec<(String, Value)> = Vec::new();
+    for relation in migration_json_array(raw) {
+        if relation.get("mirror").and_then(Value::as_bool) == Some(true)
+            || relation.get("sourceId").is_some()
+        {
+            continue;
+        }
+        let Some(target_id) = relation
+            .get("targetId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && *value != owner_id)
+        else {
+            continue;
+        };
+        if !valid_targets.contains(target_id) {
+            continue;
+        }
+        let Some(relation_type) = relation
+            .get("type")
+            .and_then(Value::as_str)
+            .and_then(migration_normalize_type)
+        else {
+            continue;
+        };
+        let mut sanitized = serde_json::Map::new();
+        sanitized.insert(
+            "targetId".to_string(),
+            Value::String(target_id.to_string()),
+        );
+        sanitized.insert(
+            "type".to_string(),
+            Value::String(relation_type.clone()),
+        );
+        sanitized.insert(
+            "direction".to_string(),
+            Value::String(migration_normalize_direction(
+                relation.get("direction").and_then(Value::as_str),
+            )),
+        );
+        if let Some(description) = relation.get("description").and_then(Value::as_str) {
+            sanitized.insert(
+                "description".to_string(),
+                Value::String(
+                    description
+                        .trim()
+                        .chars()
+                        .take(MIGRATION_MAX_RELATION_DESCRIPTION_CHARS)
+                        .collect(),
+                ),
+            );
+        }
+        if let Some(chapter) = relation.get("chapter").filter(|value| value.is_number()) {
+            sanitized.insert("chapter".to_string(), chapter.clone());
+        }
+        entries.push((
+            format!("{target_id}\u{0}{relation_type}"),
+            Value::Object(sanitized),
+        ));
+    }
+
+    let mut last_positions: HashMap<String, usize> = HashMap::new();
+    for (index, (key, _)) in entries.iter().enumerate() {
+        last_positions.insert(key.clone(), index);
+    }
+    let mut relations: Vec<Value> = entries
+        .into_iter()
+        .enumerate()
+        .filter(|(index, (key, _))| last_positions.get(key) == Some(index))
+        .map(|(_, (_, relation))| relation)
+        .collect();
+    if relations.len() > MIGRATION_MAX_RELATIONS {
+        relations.drain(0..relations.len() - MIGRATION_MAX_RELATIONS);
+    }
+    relations
+}
+
+fn migration_sanitize_chapters(
+    raw: &Option<String>,
+    order_to_id: &HashMap<i64, String>,
+    valid_chapters: &HashSet<String>,
+) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    migration_json_array(raw)
+        .into_iter()
+        .filter_map(|value| {
+            if let Some(chapter_id) = value.as_str().map(str::trim) {
+                if valid_chapters.contains(chapter_id) {
+                    return Some(chapter_id.to_string());
+                }
+                return None;
+            }
+            value
+                .as_i64()
+                .and_then(|order| order_to_id.get(&order))
+                .filter(|chapter_id| valid_chapters.contains(*chapter_id))
+                .cloned()
+        })
+        .filter(|chapter_id| seen.insert(chapter_id.clone()))
+        .map(Value::String)
+        .collect()
+}
+
+async fn migrate_character_json_references(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let chapter_rows = sqlx::query(
+        "SELECT id, project_id, \"order\" AS chapter_order FROM chapters \
+         ORDER BY project_id ASC, \"order\" ASC, \
+         CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END ASC, created_at ASC, id ASC",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut order_to_id: HashMap<(String, i64), String> = HashMap::new();
+    let mut valid_chapters: HashMap<String, HashSet<String>> = HashMap::new();
+    for row in chapter_rows {
+        let project_id: String = row.get("project_id");
+        let chapter_id: String = row.get("id");
+        let order: i64 = row.get("chapter_order");
+        order_to_id
+            .entry((project_id.clone(), order))
+            .or_insert_with(|| chapter_id.clone());
+        valid_chapters
+            .entry(project_id)
+            .or_default()
+            .insert(chapter_id);
+    }
+
+    let character_id_rows =
+        sqlx::query("SELECT id, project_id FROM characters").fetch_all(&mut *tx).await?;
+    let mut valid_targets: HashMap<String, HashSet<String>> = HashMap::new();
+    for row in character_id_rows {
+        valid_targets
+            .entry(row.get::<String, _>("project_id"))
+            .or_default()
+            .insert(row.get::<String, _>("id"));
+    }
+
+    let character_rows = sqlx::query(
+        "SELECT id, project_id, relations, chapters FROM characters",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in character_rows {
+        let character_id: String = row.get("id");
+        let project_id: String = row.get("project_id");
+        let raw_relations: Option<String> = row.get("relations");
+        let raw_chapters: Option<String> = row.get("chapters");
+        let targets = valid_targets.get(&project_id).cloned().unwrap_or_default();
+        let chapters = valid_chapters
+            .get(&project_id)
+            .cloned()
+            .unwrap_or_default();
+        let order_ids: HashMap<i64, String> = order_to_id
+            .iter()
+            .filter(|((owner_project, _), _)| owner_project == &project_id)
+            .map(|((_, order), chapter_id)| (*order, chapter_id.clone()))
+            .collect();
+
+        let next_relations =
+            migration_sanitize_relations(&character_id, &raw_relations, &targets);
+        let next_chapters =
+            migration_sanitize_chapters(&raw_chapters, &order_ids, &chapters);
+        let dropped_chapter_refs = migration_json_array(&raw_chapters)
+            .iter()
+            .filter(|value| match value.as_str() {
+                Some(chapter_id) => !chapters.contains(chapter_id.trim()),
+                None => value
+                    .as_i64()
+                    .and_then(|order| order_ids.get(&order))
+                    .is_none_or(|chapter_id| !chapters.contains(chapter_id)),
+            })
+            .count();
+        if dropped_chapter_refs > 0 {
+            warn!(
+                character_id = %character_id,
+                dropped = dropped_chapter_refs,
+                "角色出场章节迁移丢弃无法映射的引用"
+            );
+        }
+        let relations_changed = match raw_relations.as_deref() {
+            None => !next_relations.is_empty(),
+            Some(raw) => serde_json::from_str::<Value>(raw)
+                .map(|value| value != Value::Array(next_relations.clone()))
+                .unwrap_or(true),
+        };
+        let chapters_changed = match raw_chapters.as_deref() {
+            None => !next_chapters.is_empty(),
+            Some(raw) => serde_json::from_str::<Value>(raw)
+                .map(|value| value != Value::Array(next_chapters.clone()))
+                .unwrap_or(true),
+        };
+        if !relations_changed && !chapters_changed {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE characters SET relations = ?, chapters = ? WHERE id = ? AND project_id = ?",
+        )
+        .bind(serde_json::to_string(&Value::Array(next_relations))?)
+        .bind(serde_json::to_string(&Value::Array(next_chapters))?)
+        .bind(&character_id)
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 新增 users.is_admin 后，优先把 username='admin' 提升为管理员；没有则提升第一个用户。
@@ -1644,6 +1902,158 @@ mod tests {
         assert_eq!(again.rows_migrated, 0);
 
         main.close().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn project_pool_migrates_character_chapter_ids_and_relations() {
+        let root = std::env::temp_dir().join(format!(
+            "novel-db-character-migration-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let projects_dir = root.join("projects");
+        std::fs::create_dir_all(&projects_dir).unwrap();
+        let main_path = root.join("main.db");
+        let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../packages/db/drizzle");
+        let legacy_path = projects_dir.join("legacy.db");
+
+        {
+            let pool = open_pool(&legacy_path).await.unwrap();
+            run_project_migrations(&pool, &migrations_dir)
+                .await
+                .unwrap();
+            for (id, order, deleted_at, created_at) in [
+                ("c1", 1_i64, None::<i64>, 10_i64),
+                ("c1-deleted", 1, Some(1), 1),
+                ("c2", 2, None, 20),
+            ] {
+                sqlx::query(
+                    "INSERT INTO chapters \
+                     (id, project_id, title, \"order\", deleted_at, created_at, updated_at) \
+                     VALUES (?, 'legacy', ?, ?, ?, ?, 1)",
+                )
+                .bind(id)
+                .bind(id)
+                .bind(order)
+                .bind(deleted_at)
+                .bind(created_at)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+
+            let long_description = "x".repeat(1005);
+            let bad_relations = serde_json::json!([
+                {
+                    "targetId": "char-a",
+                    "type": " friend ",
+                    "direction": "bogus",
+                    "description": "old"
+                },
+                { "targetId": "char-b", "type": "self" },
+                { "targetId": "missing", "type": "friend" },
+                {
+                    "targetId": "char-a",
+                    "type": "friend",
+                    "description": long_description
+                },
+                { "targetId": "char-a", "type": "ghost", "mirror": true },
+                {
+                    "targetId": "char-a",
+                    "type": "source",
+                    "sourceId": "char-b"
+                },
+                { "targetId": "char-a", "type": "   " },
+                { "targetId": "char-a", "type": "enemy", "direction": "to" }
+            ]);
+            for (id, relations, chapters) in [
+                (
+                    "char-a",
+                    serde_json::json!([]),
+                    serde_json::json!([1, 2, 1, "c2", "missing", { "x": 1 }]),
+                ),
+                ("char-b", bad_relations, serde_json::json!(["c2"])),
+            ] {
+                sqlx::query(
+                    "INSERT INTO characters \
+                     (id, project_id, name, aliases, states, relations, chapters, tags, \
+                      created_at, updated_at) \
+                     VALUES (?, 'legacy', ?, '[]', '[]', ?, ?, '[]', 1, 1)",
+                )
+                .bind(id)
+                .bind(id)
+                .bind(relations.to_string())
+                .bind(chapters.to_string())
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            pool.close().await;
+        }
+
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+        let (chapters, relations, updated_at): (String, String, i64) =
+            sqlx::query_as("SELECT chapters, relations, updated_at FROM characters WHERE id = 'char-a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&chapters).unwrap(),
+            serde_json::json!(["c1", "c2"])
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&relations).unwrap(),
+            serde_json::json!([])
+        );
+        assert_eq!(updated_at, 1, "迁移不应改写用户更新时间");
+
+        let (relations, chapters): (String, String) =
+            sqlx::query_as("SELECT relations, chapters FROM characters WHERE id = 'char-b'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let relations = serde_json::from_str::<Value>(&relations).unwrap();
+        let relations = relations.as_array().unwrap();
+        assert_eq!(relations.len(), 2, "relations={relations:?}");
+        assert_eq!(relations[0]["targetId"], "char-a");
+        assert_eq!(relations[0]["type"], "friend");
+        assert_eq!(relations[0]["direction"], "mutual");
+        assert_eq!(
+            relations[0]["description"]
+                .as_str()
+                .unwrap()
+                .chars()
+                .count(),
+            1000
+        );
+        assert_eq!(relations[1]["type"], "enemy");
+        assert_eq!(relations[1]["direction"], "to");
+        assert_eq!(
+            serde_json::from_str::<Value>(&chapters).unwrap(),
+            serde_json::json!(["c2"])
+        );
+
+        db.close_all().await;
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+        let (chapters_again, relations_again): (String, String) =
+            sqlx::query_as("SELECT chapters, relations FROM characters WHERE id = 'char-b'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(chapters_again, chapters);
+        assert_eq!(
+            serde_json::from_str::<Value>(&relations_again).unwrap(),
+            Value::Array(relations.to_vec())
+        );
+        db.close_all().await;
         let _ = std::fs::remove_dir_all(&root);
     }
 

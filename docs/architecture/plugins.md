@@ -1,6 +1,8 @@
 # 砚舟 插件化开发指南
 
-> F:\new1.2 采用 DeepSeek Harness 风格的插件模块化架构。本文档说明如何添加、开发、验证插件。
+> **状态：旧版开发指南（历史，React/TS 时代；2026-12-24 标注）**。现行安装/挂载契约见 [`plugin-standard.md`](./plugin-standard.md)，插件清单与计数见 [`plugins-inventory.md`](./plugins-inventory.md)。本文保留作旧版开发流程参考，文中 React 前端路径与 `apps/server` 模块结构为历史实现（现行前端为 `apps/web-rs`，`apps/server` 仅插件宿主仍被 sidecar 复用）。
+>
+> 砚舟采用 DeepSeek Harness 风格的插件模块化架构。本文档说明如何添加、开发、验证插件。
 > **安装/挂载必须遵守的标准见 [`docs/architecture/plugin-standard.md`](./plugin-standard.md)（novel-plugin-standard/1.0）。**
 > 核心内核：`packages/core`（零业务依赖，仅 zod）；宿主：`apps/server`（Server 面）、`apps/web`（Web 面）。
 
@@ -196,7 +198,7 @@ pnpm --filter @novel/web build    # 插件 Web 面进入 bundle
 
 ## 6. 示例插件：worldbuilding（世界观建造师）
 
-`apps/plugins/worldbuilding/` 展示了完整契约：
+`apps/plugins/manual/worldbuilding/` 展示了完整契约（历史路径 `apps/plugins/worldbuilding/` 已迁移到 `manual/`）：
 - Server：`/api/plugins/worldbuilding` 势力 CRUD（KV 存储）+ 2 个 AI 工具（create_faction / list_factions）+「世界观顾问」技能 + 章节保存事件自动累计势力出场。
 - Web：项目面板「势力」（列表 + 新增）+ 命令「新增势力」。
 
@@ -213,7 +215,7 @@ curl -X POST http://localhost:3774/api/plugins/worldbuilding \
 
 | 能力 | 说明 |
 | --- | --- |
-| 插件列表 | 全部插件（当前 22 个：19 路由内置 + worldbuilding + plugin-manager + 本地 typography）的名称/ID/状态/权限/依赖/被依赖/来源（builtin/local/npm） |
+| 插件列表 | 全部插件（当前 26 个口径：18 核心业务模块 + 1 宿主管理插件 + worldbuilding 示例插件 + 6 个目录插件；口径见 `plugins-inventory.md`）的名称/ID/状态/权限/依赖/被依赖/来源（builtin/local/npm） |
 | 运行时开关 | 启用 = 重新 apply；禁用 = 逆序清理 disposers（AI 工具/技能/事件/定时任务/KV 即时生效） |
 | 状态持久化 | 禁用清单存主库 `plugin_kv`（`novel.host:disabled-plugins`），重启后仍保持禁用 |
 | 依赖保护 | 依赖的插件未启用时，启用被拒（HTTP 409 DEPENDENCY_UNMET）；禁用前提示受影响的依赖方 |

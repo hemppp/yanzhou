@@ -1,6 +1,6 @@
 # 前端富文本编辑器与停靠布局桥接设计
 
-> 状态：设计稿（未实施）
+> 状态：已实施（dockview-core 桥接 + Rust DockHost）
 > 日期：2026-12-09
 > 关联：`docs/architecture/frontend-rust-rewrite.md`（F1 壳层 / F3 编辑器）
 > 范围：`apps/web-rs`（Leptos 0.8 CSR）接入 TipTap 与 dockview-core

@@ -29,6 +29,11 @@ data/*.db.bak*
 data-backup-*/
 /release/
 
+# Pachat 本地下载/发件箱与插件动态安装区（运行时产物，不入库）
+pachat-downloads/
+pachat-outbox/
+apps/plugins/local/
+
 # 开发环境持久化的 JWT 签名密钥（敏感，严禁提交）
 data/.jwt-secret
 .jwt-secret

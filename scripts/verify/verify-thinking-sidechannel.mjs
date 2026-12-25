@@ -17,9 +17,13 @@
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 // ★ 每次跑用**新账号**：宿主按 userId 缓存 AI 配置，同一个账号复用会拿到上一次的
 //   （哪怕已经在库里补了配置，缓存也不会失效）→ 表现为「模型不对，思维链一条都没有」。

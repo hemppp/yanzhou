@@ -14,10 +14,14 @@
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
 const P = '/api/plugins/autowrite/pipeline';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 const USERNAME = `pilot_${Date.now().toString(36)}`;
 const HERO = '陈默';
@@ -156,7 +160,7 @@ check('报告含《前三章跨章审阅》（格式契约）', /前三章跨章
 check('报告写了交付情况（报告要能独立看懂）', /已交付/.test(pilot.artifact ?? ''));
 
 // ---- 落库判据：直接查项目库（不看报告怎么写）----
-const PDB = `F:/new1.2/data/projects/${pid}.db`;
+const PDB = path.join(ROOT, 'data', 'projects', `${pid}.db`);
 let chapters = [];
 try {
   const pdb = new DatabaseSync(PDB, { readOnly: true });

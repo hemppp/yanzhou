@@ -5,7 +5,7 @@
  *
  * ADR-0008（`docs/architecture/desktop-packaging-adr.md`）**D14 / D17 冻结**的发布工具。
  *
- * 用法（在仓库根 `F:\new1.2` 执行）：
+ * 用法（在仓库根执行）：
  *     node apps/desktop/scripts/build-update.mjs
  *
  * 产出（D17.2 冻结；`/release/` 已在 `.gitignore:28`，不入库）：
@@ -23,7 +23,7 @@
  * 输入（D17.1）：
  *   apps/web/dist/                        已构建前端（D16.2 extraResources → resources/web-dist）
  *   apps/desktop/payload/app-server/      已生成 server 负载（build-server-payload.mjs 产出）
- *   apps/plugins/**\/plugin.json          6 个磁盘插件（全部 0.1.0）
+ *   apps/plugins/**\/plugin.json          6 个磁盘插件（番茄藏书已迁入 Rust 内置模块）
  *   apps/desktop/package.json#version     应用版本（zip 名与 manifest.version）
  *
  * 冻结要求 → 实现点对照：
@@ -56,7 +56,7 @@ import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(__dirname, '..', '..', '..'); // F:\new1.2
+const REPO = path.resolve(__dirname, '..', '..', '..'); // 仓库根
 const DESKTOP = path.resolve(REPO, 'apps', 'desktop');
 const OUT_DIR = path.join(REPO, 'release', 'updates');
 const APP_SERVER_DIR = path.join(DESKTOP, 'payload', 'app-server');
@@ -80,10 +80,9 @@ function resolveEntryTime() {
 const ENTRY_TIME = resolveEntryTime();
 
 /**
- * D17.2 冻结的 6 个磁盘插件：`id`（= zip 文件名 + manifest.plugins[].id）
- * 与**所在目录**（目录名与 id 不一致：`auto/workbench` ⇒ `novel.auto.workbench`，
- * `manual/workbench` ⇒ `novel.manual.workbench`）。
- * 顺序与 D17.2 的清单逐字一致。
+ * 磁盘插件清单（`id` = zip 文件名 + manifest.plugins[].id）与所在目录。
+ * 目录名与 id 不一致：`auto/workbench` ⇒ `novel.auto.workbench`，
+ * `manual/workbench` ⇒ `novel.manual.workbench`。
  */
 const PLUGIN_SOURCES = [
   { id: 'novel.bookscan', relDir: ['manual', 'novel.bookscan'] },

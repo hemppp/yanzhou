@@ -1,6 +1,6 @@
 # ADR-0007 · DOCK 协议与 VS Code Dark Modern 主题契约（P0 契约冻结）
 
-- 状态：**已冻结（Frozen）**
+- 状态：**已冻结（Frozen）**；**历史/降级说明（2026-12-24）**：本文为 React 版停靠契约的冻结记录；§5 的 `--vscode-*` 已由「主题真源」降级为**别名层**，色值真源为 `apps/plugins/shared/ui-kit/src/styles/identity.css` 的 `--yz-*`（见 `docs/design/yanzhou-visual-identity.md` §0.2）。现行停靠实现见 `apps/web-rs/src/features/shell` 与 `js/dock.ts`。
 - 日期：2026-09-29
 - 决策者：architect（P0 任务 t1）
 - 范围声明：本 ADR **只定义契约**，不修改 `apps/` / `packages/` 下任何代码。
@@ -465,7 +465,9 @@ toggle:  next.length > MAX_OPEN_PANELS ? next.slice(next.length - MAX_OPEN_PANEL
 
 ### 5.1 定义位置与作用域（冻结）
 
-**唯一真源文件：`apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`**
+> **口径更新（2026-12-17）**：本节为历史契约。`--vscode-*` 现为**别名层**；色值真源为 `apps/plugins/shared/ui-kit/src/styles/identity.css` 的 `--yz-*`（见 `docs/design/yanzhou-visual-identity.md` §0.2）。
+
+**`--vscode-*` 别名层文件：`apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`**
 （t2 负责创建；`apps/plugins/shared/ui-kit/` 在 t2 的 inScope 内）
 
 作用域要求（**t2 验收项**）：
@@ -792,12 +794,12 @@ return meta ? { theme: meta.id, mode: meta.lockedMode ?? normalizeMode(p.mode) }
 | `styles/shuimo.css`（127 处水墨引用） | `apps/web/src/styles/` | t2 删除；t7 复核零残留 |
 | `components/shuimo/`（13 处） | `apps/web/src/components/shuimo/` | t2 删除；t7 复核 |
 | `components/effects/` 下水墨特效（`BambooLeafFollow.tsx`、`AmbientBackdrop.tsx` 等 7 处） | `apps/web/src/components/effects/` | t2 删除；t7 复核 |
-| `dev/shuimoPreview.tsx` | `apps/web/src/dev/` | t2 删除（`docs/design/ink-wash-migration.md` 由 t7 标注归档） |
+| `dev/shuimoPreview.tsx` | `apps/web/src/dev/` | t2 删除（`docs/design/ink-wash-migration.md` 已删除，见 visual-identity §0.2） |
 | `dev/primitivesPreview.tsx` 中 `'soot'` 分支 | `apps/web/src/dev/` | t2 收敛为单主题 |
 | `styles/themes.css` 中 `html[data-theme="soot"]` 块 | `apps/web/src/styles/` | t7（`styles/` 在 t7 inScope） |
 | `styles/globals.css` 中 `--ink*` / `--cover-ink` / 水墨注释与 `nm-ink-*` 类 | `apps/web/src/styles/` | t7 |
 | `tailwind.config.js` 的 `CHROMATIC_PALETTES → INK_SCALE` 重映射 | `apps/web/tailwind.config.js` | **t2**（在 t2 inScope）；改为真实 VS Code 语义色类 |
-| `docs/design/ink-wash-migration.md` 等水墨文档 | `docs/` | t7 标注废弃/归档（**不删除**历史评审报告） |
+| `docs/design/ink-wash-migration.md` 等水墨文档 | `docs/` | 已删除（见 visual-identity §0.2）；当时要求 t7 标注废弃/归档（**不删除**历史评审报告） |
 
 > ⚠️ **t2 与 t7 的重叠区已在本表显式划清**，二者不得互相等待：
 > **t2 先删**（含 import 与样式引用一并清理，保证 `type-check` 通过），**t7 后复核并清理残余选择器**。

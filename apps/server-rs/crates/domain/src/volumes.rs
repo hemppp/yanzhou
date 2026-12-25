@@ -1,8 +1,9 @@
 //! 分卷（章节管理的「卷」层）：列表 / 新建 / 重命名 / 删除 / 排序。
 //!
 //! 卷只负责「分组 + 排序」：章节通过 `chapters.volume_id` 归入某个卷（NULL = 未分卷）。
-//! 任何改变卷结构的操作都会调用 [`renumber_chapters_by_volumes`]，把全书未删除章节的
-//! `order` 重写为 1..N，保证 `order` 始终等于展示顺序（卷序 → 卷内章序 → 未分卷）。
+//! 会改变展示顺序的操作（删除卷、卷排序、章节移动/重排）会调用
+//! [`renumber_chapters_by_volumes`]，把全书未删除章节的 `order` 重写为 1..N，
+//! 保证 `order` 始终等于展示顺序（卷序 → 卷内章序 → 未分卷）；新建 / 重命名卷不改变顺序，无需重排。
 //!
 //! 设计稿：`docs/design/chapter-volume-management-design.md`。
 

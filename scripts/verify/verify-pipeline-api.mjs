@@ -3,7 +3,7 @@
 // 验证多智能体流水线的状态机与路由
 //
 // 用法（server 必须先以 Node 24 起在 3774）：
-//   "D:/ruanjian/node.24/node.exe" scripts/verify/verify-pipeline-api.mjs
+//   node scripts/verify/verify-pipeline-api.mjs
 //
 // **默认零模型成本**：只跑不需要模型的那部分（start / brief 段 / 各种守卫）。
 // 若项目里已有某个阶段停在「等确认」（例如你手动跑过一轮），脚本会自动多验一段：

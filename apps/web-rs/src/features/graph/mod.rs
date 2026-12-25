@@ -4,9 +4,9 @@
 //! 力导向迭代（斥力 + 弹簧 + 向心）在浏览器里算。规模是单项目角色量级
 //! （几十个），一次迭代 O(n²) 完全够用。
 //!
-//! 交互：拖拽节点、点击选中、缩放按钮、图例。
+//! 交互：拖拽节点、点击选中、邻接高亮、平移/滚轮缩放/适配、重置布局、图例。
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use leptos::prelude::*;
 use serde::Deserialize;
@@ -22,6 +22,8 @@ struct Character {
     #[serde(default)]
     name: String,
     #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
     role: Option<String>,
     #[serde(default)]
     relations: Vec<Relation>,
@@ -34,6 +36,9 @@ struct Relation {
     target_id: String,
     #[serde(default, rename = "type")]
     kind: String,
+    /// `mutual`（对称）/ `from`（owner → target）/ `to`（target → owner）。
+    #[serde(default)]
+    direction: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +46,7 @@ struct Node {
     id: String,
     label: String,
     role: Option<String>,
+    aliases: Vec<String>,
     x: f64,
     y: f64,
     vx: f64,
@@ -52,6 +58,15 @@ struct Edge {
     source: usize,
     target: usize,
     label: String,
+    arrow_source: bool,
+    arrow_target: bool,
+}
+
+#[derive(Default)]
+struct EdgeAccum {
+    labels: Vec<String>,
+    arrow_source: bool,
+    arrow_target: bool,
 }
 
 const WIDTH: f64 = 900.0;
@@ -62,49 +77,109 @@ async fn load(project_id: &str) -> Result<Vec<Character>, ApiError> {
     api_get(&format!("/characters/projects/{project_id}")).await
 }
 
-fn build_graph(characters: &[Character]) -> (Vec<Node>, Vec<Edge>) {
+/// 内容签名：角色数量不变但改名、改定位或改关系时也要刷新关系图。
+fn signature(characters: &[Character]) -> String {
+    let mut out = String::new();
+    for c in characters {
+        out.push_str(&c.id);
+        out.push('|');
+        out.push_str(&c.name);
+        out.push('|');
+        out.push_str(c.role.as_deref().unwrap_or(""));
+        out.push('|');
+        for r in &c.relations {
+            out.push_str(&r.target_id);
+            out.push(':');
+            out.push_str(&r.kind);
+            out.push(':');
+            out.push_str(&r.direction);
+            out.push(',');
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn build_graph(
+    characters: &[Character],
+    prev_positions: &HashMap<String, (f64, f64)>,
+) -> (Vec<Node>, Vec<Edge>) {
     let mut nodes: Vec<Node> = characters
         .iter()
         .enumerate()
         .map(|(index, c)| {
             let angle = (index as f64) / (characters.len().max(1) as f64) * std::f64::consts::TAU;
+            let (x, y) = prev_positions
+                .get(&c.id)
+                .copied()
+                .unwrap_or_else(|| (WIDTH / 2.0 + angle.cos() * 160.0, HEIGHT / 2.0 + angle.sin() * 160.0));
             Node {
                 id: c.id.clone(),
-                label: if c.name.is_empty() { "未命名".into() } else { c.name.clone() },
+                label: if c.name.trim().is_empty() { "未命名".into() } else { c.name.clone() },
                 role: c.role.clone(),
-                x: WIDTH / 2.0 + angle.cos() * 160.0,
-                y: HEIGHT / 2.0 + angle.sin() * 160.0,
+                aliases: c.aliases.clone(),
+                x,
+                y,
                 vx: 0.0,
                 vy: 0.0,
             }
         })
         .collect();
 
-    let index_of: std::collections::HashMap<&str, usize> = nodes
+    let index_of: HashMap<&str, usize> = nodes
         .iter()
         .enumerate()
         .map(|(i, n)| (n.id.as_str(), i))
         .collect();
 
-    let mut seen = HashSet::new();
-    let mut edges = Vec::new();
+    // 同一对角色可能有多条关系（如师徒 + 敌对），按无序 pair 聚合为一条边，
+    // 标签合并展示；有向关系按方向在对应端加箭头，互向/对称关系不加箭头。
+    let mut pairs: HashMap<(usize, usize), EdgeAccum> = HashMap::new();
     for (i, c) in characters.iter().enumerate() {
         for rel in &c.relations {
             let Some(&j) = index_of.get(rel.target_id.as_str()) else { continue };
             if i == j {
                 continue;
             }
-            let key = if i < j {
-                format!("{i}-{j}-{}", rel.kind)
-            } else {
-                format!("{j}-{i}-{}", rel.kind)
-            };
-            if !seen.insert(key) {
-                continue;
+            let kind = if rel.kind.trim().is_empty() { "关系".to_string() } else { rel.kind.trim().to_string() };
+            let key = if i < j { (i, j) } else { (j, i) };
+            let acc = pairs.entry(key).or_default();
+            if !acc.labels.iter().any(|label| label == &kind) {
+                acc.labels.push(kind);
             }
-            edges.push(Edge { source: i, target: j, label: rel.kind.clone() });
+            match rel.direction.as_str() {
+                "from" => {
+                    // owner(i) → target(j)
+                    if i < j {
+                        acc.arrow_target = true;
+                    } else {
+                        acc.arrow_source = true;
+                    }
+                }
+                "to" => {
+                    // target(j) → owner(i)
+                    if i < j {
+                        acc.arrow_source = true;
+                    } else {
+                        acc.arrow_target = true;
+                    }
+                }
+                _ => {}
+            }
         }
     }
+    let mut edges: Vec<Edge> = pairs
+        .into_iter()
+        .map(|((source, target), acc)| Edge {
+            source,
+            target,
+            label: acc.labels.join(" / "),
+            arrow_source: acc.arrow_source,
+            arrow_target: acc.arrow_target,
+        })
+        .collect();
+    edges.sort_by_key(|edge| (edge.source, edge.target));
+
     nodes.shrink_to_fit();
     (nodes, edges)
 }
@@ -161,10 +236,146 @@ fn step(nodes: &mut [Node], edges: &[Edge]) {
     }
 }
 
+/// 角色定位 → 展示名（与后端 / 角色面板枚举一致）。
+fn role_label(role: Option<&str>) -> &'static str {
+    match role {
+        Some("protagonist") => "主角",
+        Some("femaleLead") => "女主",
+        Some("supporting") => "配角",
+        Some("minor") => "路人甲",
+        _ => "未设定",
+    }
+}
+
+/// 角色定位 → 视觉 token 颜色（绢本设色：石青 + 墨阶，不用彩虹色）。
+fn role_color(role: Option<&str>) -> &'static str {
+    match role {
+        Some("protagonist") => "hsl(var(--yz-azurite))",
+        Some("femaleLead") => "hsl(var(--yz-azurite-500))",
+        Some("supporting") => "hsl(var(--yz-ink-2))",
+        Some("minor") => "hsl(var(--yz-ink-3))",
+        _ => "hsl(var(--yz-line-strong))",
+    }
+}
+
+/// 角色定位 → 节点半径（主角更大，配角/路人更小，辅助区分层级）。
+fn role_radius(role: Option<&str>) -> f64 {
+    match role {
+        Some("protagonist") => 17.0,
+        Some("femaleLead") => 15.0,
+        Some("supporting") => 13.0,
+        Some("minor") => 11.0,
+        _ => 12.0,
+    }
+}
+
+/// 屏幕坐标 → SVG viewBox 坐标（经 getScreenCTM 逆矩阵，兼容缩放/平移）。
+fn client_to_svg(svg: &web_sys::Element, client_x: f64, client_y: f64) -> Option<(f64, f64)> {
+    let ctm_fn = js_sys::Reflect::get(svg, &JsValue::from_str("getScreenCTM")).ok()?;
+    let ctm_fn = ctm_fn.dyn_ref::<js_sys::Function>()?;
+    let ctm = ctm_fn.call0(svg).ok()?;
+    if ctm.is_null() || ctm.is_undefined() {
+        return None;
+    }
+    let inv_fn = js_sys::Reflect::get(&ctm, &JsValue::from_str("inverse")).ok()?;
+    let inv_fn = inv_fn.dyn_ref::<js_sys::Function>()?;
+    let inv = inv_fn.call0(&ctm).ok()?;
+    let num = |key: &str| {
+        js_sys::Reflect::get(&inv, &JsValue::from_str(key))
+            .ok()
+            .and_then(|value| value.as_f64())
+    };
+    let (a, b, c, d, e, f) = (
+        num("a")?,
+        num("b")?,
+        num("c")?,
+        num("d")?,
+        num("e")?,
+        num("f")?,
+    );
+    Some((a * client_x + c * client_y + e, b * client_x + d * client_y + f))
+}
+
+/// 拖拽过程中直接改 DOM（只动被拖节点与相连边），不触发整张图的响应式重渲染。
+fn update_drag_dom(svg: &web_sys::Element, index: usize, x: f64, y: f64, snapshot: &[Node]) {
+    let node_sel = format!("[data-node-index='{index}']");
+    if let Ok(Some(group)) = svg.query_selector(&node_sel) {
+        if let Ok(Some(circle)) = group.query_selector("circle") {
+            let _ = circle.set_attribute("cx", &x.to_string());
+            let _ = circle.set_attribute("cy", &y.to_string());
+        }
+        if let Ok(Some(text)) = group.query_selector("text") {
+            let _ = text.set_attribute("x", &x.to_string());
+            let _ = text.set_attribute("y", &(y + 30.0).to_string());
+        }
+    }
+
+    let edge_sel = format!(
+        "[data-edge-group][data-edge-source='{index}'], [data-edge-group][data-edge-target='{index}']"
+    );
+    if let Ok(list) = svg.query_selector_all(&edge_sel) {
+        for i in 0..list.length() {
+            let Some(node) = list.item(i) else { continue };
+            let Ok(group) = node.dyn_into::<web_sys::Element>() else { continue };
+            let parse = |name: &str| {
+                group
+                    .get_attribute(name)
+                    .and_then(|value| value.parse::<usize>().ok())
+            };
+            let (Some(source), Some(target)) = (parse("data-edge-source"), parse("data-edge-target")) else {
+                continue;
+            };
+            let point = |idx: usize| -> Option<(f64, f64)> {
+                if idx == index {
+                    Some((x, y))
+                } else {
+                    snapshot.get(idx).map(|n| (n.x, n.y))
+                }
+            };
+            let (Some((x1, y1)), Some((x2, y2))) = (point(source), point(target)) else {
+                continue;
+            };
+            if let Ok(Some(line)) = group.query_selector("line") {
+                let _ = line.set_attribute("x1", &x1.to_string());
+                let _ = line.set_attribute("y1", &y1.to_string());
+                let _ = line.set_attribute("x2", &x2.to_string());
+                let _ = line.set_attribute("y2", &y2.to_string());
+            }
+            if let Ok(Some(text)) = group.query_selector("text") {
+                let _ = text.set_attribute("x", &((x1 + x2) / 2.0).to_string());
+                let _ = text.set_attribute("y", &((y1 + y2) / 2.0).to_string());
+            }
+        }
+    }
+}
+
 #[component]
 pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
     let project_id = StoredValue::new(project_id);
+    let refresh = RwSignal::new(0u32);
+
+    // 角色在别处被新建/编辑/合并后，派发 nm:entities-changed 刷新关系图。
+    {
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "nm:entities-changed",
+            move |ev| {
+                let ev: web_sys::CustomEvent = ev.unchecked_into();
+                let changed = js_sys::Reflect::get(
+                    &ev.detail(),
+                    &JsValue::from_str("kind"),
+                )
+                .ok()
+                .and_then(|value| value.as_string());
+                if changed.as_deref().map_or(true, |value| value == "characters") {
+                    refresh.update(|n| *n += 1);
+                }
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
+
     let characters = LocalResource::new(move || {
+        let _ = refresh.get();
         let pid = project_id.get_value();
         async move { load(&pid).await }
     });
@@ -172,55 +383,183 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
     let nodes = RwSignal::new(Vec::<Node>::new());
     let edges = RwSignal::new(Vec::<Edge>::new());
     let selected = RwSignal::new(None::<String>);
+    let hovered = RwSignal::new(None::<String>);
     let zoom = RwSignal::new(1.0f64);
-    // 拖拽状态用 StoredValue（视图闭包要求 Send + Sync，不能放 Rc<RefCell>）。
+    let pan_x = RwSignal::new(0.0f64);
+    let pan_y = RwSignal::new(0.0f64);
+    let last_signature = StoredValue::new(String::new());
+    // 拖拽 / 平移状态用 StoredValue（视图闭包要求 Send + Sync，不能放 Rc<RefCell>）。
     let dragging = StoredValue::new(None::<usize>);
+    let drag_pos = StoredValue::new(None::<(f64, f64)>);
+    // (起始 SVG 坐标, 起始 pan_x, 起始 pan_y)
+    let panning = StoredValue::new(None::<(f64, f64, f64, f64)>);
 
-    // 数据到达后初始化并跑若干次迭代。
+    // 数据到达或内容变化后重建图；同 id 节点保留原位置，避免刷新时布局跳动。
     Effect::new(move |_| {
         if let Some(Ok(list)) = characters.get() {
-            if nodes.get_untracked().len() == list.len() {
+            let sig = signature(&list);
+            if last_signature.get_value() == sig {
                 return;
             }
-            let (mut ns, es) = build_graph(&list);
-            for _ in 0..220 {
-                step(&mut ns, &es);
+            last_signature.set_value(sig);
+            let prev = nodes.get_untracked();
+            let prev_positions: HashMap<String, (f64, f64)> = prev
+                .iter()
+                .map(|node| (node.id.clone(), (node.x, node.y)))
+                .collect();
+            let same_nodes = prev.len() == list.len()
+                && list.iter().all(|c| prev_positions.contains_key(&c.id));
+            let (mut next_nodes, next_edges) = build_graph(&list, &prev_positions);
+            if !same_nodes {
+                for _ in 0..220 {
+                    step(&mut next_nodes, &next_edges);
+                }
             }
-            nodes.set(ns);
-            edges.set(es);
+            let alive: Vec<&str> = next_nodes.iter().map(|n| n.id.as_str()).collect();
+            if let Some(id) = selected.get_untracked() {
+                if !alive.contains(&id.as_str()) {
+                    selected.set(None);
+                }
+            }
+            if let Some(id) = hovered.get_untracked() {
+                if !alive.contains(&id.as_str()) {
+                    hovered.set(None);
+                }
+            }
+            nodes.set(next_nodes);
+            edges.set(next_edges);
         }
     });
 
-    let on_down = move |index: usize| {
+    let on_node_down = move |ev: web_sys::MouseEvent, index: usize| {
+        ev.stop_propagation();
         dragging.set_value(Some(index));
+        drag_pos.set_value(None);
     };
+
     let on_move = move |ev: web_sys::MouseEvent| {
-            let Some(index) = dragging.get_value() else { return };
-            let Some(target) = ev.current_target() else { return };
-            // 直接调用 DOM 的 getBoundingClientRect（web-sys 未开 Element::getBoundingClientRect
-            // 之外还依赖 DomRect feature；用 Reflect 调用最省特性）。
-            let Ok(rect_fn) =
-                js_sys::Reflect::get(&target, &JsValue::from_str("getBoundingClientRect"))
-            else {
-                return;
-            };
-            let Some(rect_fn) = rect_fn.dyn_ref::<js_sys::Function>() else { return };
-            let Ok(rect) = rect_fn.call0(&target) else { return };
-            let (left, top, width) = read_rect(&rect);
-            let scale = WIDTH / width.max(1.0);
-            let x = (ev.client_x() as f64 - left) * scale;
-            let y = (ev.client_y() as f64 - top) * scale;
-            nodes.update(|list| {
-                if let Some(node) = list.get_mut(index) {
-                    node.x = x.clamp(40.0, WIDTH - 40.0);
-                    node.y = y.clamp(40.0, HEIGHT - 40.0);
-                    node.vx = 0.0;
-                    node.vy = 0.0;
-                }
-            });
+        let Some(target) = ev.current_target() else { return };
+        let Some(svg) = target.dyn_ref::<web_sys::Element>() else { return };
+        let Some((sx, sy)) = client_to_svg(svg, ev.client_x() as f64, ev.client_y() as f64) else {
+            return;
+        };
+
+        if let Some(index) = dragging.get_value() {
+            // 指针坐标是 SVG viewBox 坐标，需要先反算到 <g transform> 内的世界坐标，
+            // 这样缩放/平移后拖拽仍能跟手（节点中心贴合指针）。
+            let scale = zoom.get_untracked();
+            let tx = pan_x.get_untracked() + WIDTH / 2.0 * (1.0 - scale);
+            let ty = pan_y.get_untracked() + HEIGHT / 2.0 * (1.0 - scale);
+            let x = ((sx - tx) / scale).clamp(40.0, WIDTH - 40.0);
+            let y = ((sy - ty) / scale).clamp(40.0, HEIGHT - 40.0);
+            drag_pos.set_value(Some((x, y)));
+            let snapshot = nodes.get_untracked();
+            update_drag_dom(svg, index, x, y, &snapshot);
+            return;
+        }
+        if let Some((start_x, start_y, start_pan_x, start_pan_y)) = panning.get_value() {
+            pan_x.set(start_pan_x + (sx - start_x));
+            pan_y.set(start_pan_y + (sy - start_y));
+        }
     };
+
     let on_up = move |_| {
+        if let Some(index) = dragging.get_value() {
+            if let Some((x, y)) = drag_pos.get_value() {
+                nodes.update(|list| {
+                    if let Some(node) = list.get_mut(index) {
+                        node.x = x;
+                        node.y = y;
+                        node.vx = 0.0;
+                        node.vy = 0.0;
+                    }
+                });
+            }
+        }
         dragging.set_value(None);
+        drag_pos.set_value(None);
+        panning.set_value(None);
+    };
+
+    let on_background_down = move |ev: web_sys::MouseEvent| {
+        if dragging.get_value().is_some() {
+            return;
+        }
+        let Some(target) = ev.current_target() else { return };
+        let Some(svg) = target.dyn_ref::<web_sys::Element>() else { return };
+        let Some((sx, sy)) = client_to_svg(svg, ev.client_x() as f64, ev.client_y() as f64) else {
+            return;
+        };
+        panning.set_value(Some((sx, sy, pan_x.get_untracked(), pan_y.get_untracked())));
+    };
+
+    let on_wheel = move |ev: web_sys::WheelEvent| {
+        ev.prevent_default();
+        let Some(target) = ev.current_target() else { return };
+        let Some(svg) = target.dyn_ref::<web_sys::Element>() else { return };
+        let Some((sx, sy)) = client_to_svg(svg, ev.client_x() as f64, ev.client_y() as f64) else {
+            return;
+        };
+        let old_scale = zoom.get_untracked();
+        let factor = if ev.delta_y() < 0.0 { 1.1 } else { 0.9 };
+        let new_scale = (old_scale * factor).clamp(0.5, 3.0);
+        if (new_scale - old_scale).abs() < f64::EPSILON {
+            return;
+        }
+        let old_pan_x = pan_x.get_untracked();
+        let old_pan_y = pan_y.get_untracked();
+        let old_tx = old_pan_x + WIDTH / 2.0 * (1.0 - old_scale);
+        let old_ty = old_pan_y + HEIGHT / 2.0 * (1.0 - old_scale);
+        let world_x = (sx - old_tx) / old_scale;
+        let world_y = (sy - old_ty) / old_scale;
+        let new_tx = sx - new_scale * world_x;
+        let new_ty = sy - new_scale * world_y;
+        zoom.set(new_scale);
+        pan_x.set(new_tx - WIDTH / 2.0 * (1.0 - new_scale));
+        pan_y.set(new_ty - HEIGHT / 2.0 * (1.0 - new_scale));
+    };
+
+    let fit_view = move |_| {
+        let list = nodes.get_untracked();
+        if list.is_empty() {
+            zoom.set(1.0);
+            pan_x.set(0.0);
+            pan_y.set(0.0);
+            return;
+        }
+        let (mut min_x, mut max_x, mut min_y, mut max_y) =
+            (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for node in &list {
+            min_x = min_x.min(node.x - 48.0);
+            max_x = max_x.max(node.x + 48.0);
+            min_y = min_y.min(node.y - 40.0);
+            max_y = max_y.max(node.y + 44.0);
+        }
+        let width = (max_x - min_x).max(1.0);
+        let height = (max_y - min_y).max(1.0);
+        let scale = (WIDTH / width).min(HEIGHT / height).clamp(0.5, 3.0);
+        let center_x = (min_x + max_x) / 2.0;
+        let center_y = (min_y + max_y) / 2.0;
+        let tx = WIDTH / 2.0 - scale * center_x;
+        let ty = HEIGHT / 2.0 - scale * center_y;
+        zoom.set(scale);
+        pan_x.set(tx - WIDTH / 2.0 * (1.0 - scale));
+        pan_y.set(ty - HEIGHT / 2.0 * (1.0 - scale));
+    };
+
+    let reset_layout = move |_| {
+        let Some(Ok(list)) = characters.get_untracked() else {
+            return;
+        };
+        let (mut next_nodes, next_edges) = build_graph(&list, &HashMap::new());
+        for _ in 0..220 {
+            step(&mut next_nodes, &next_edges);
+        }
+        nodes.set(next_nodes);
+        edges.set(next_edges);
+        zoom.set(1.0);
+        pan_x.set(0.0);
+        pan_y.set(0.0);
     };
 
     view! {
@@ -232,15 +571,37 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
                 </span>
                 <div class="ml-auto flex items-center gap-1">
                     <button
+                        type="button"
                         class="rounded border border-border px-2 py-1 text-xs"
+                        title="适配画布"
+                        on:click=fit_view
+                    >
+                        "适配"
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded border border-border px-2 py-1 text-xs"
+                        title="重置布局与缩放"
+                        on:click=reset_layout
+                    >
+                        "重置布局"
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded border border-border px-2 py-1 text-xs"
+                        aria-label="缩小"
                         on:click=move |_| zoom.update(|z| *z = (*z - 0.1).max(0.5))
                     >
                         "－"
                     </button>
-                    <span class="w-10 text-center text-xs">{move || format!("{:.0}%", zoom.get() * 100.0)}</span>
+                    <span class="w-10 text-center text-xs tabular-nums">
+                        {move || format!("{:.0}%", zoom.get() * 100.0)}
+                    </span>
                     <button
+                        type="button"
                         class="rounded border border-border px-2 py-1 text-xs"
-                        on:click=move |_| zoom.update(|z| *z = (*z + 0.1).min(2.0))
+                        aria-label="放大"
+                        on:click=move |_| zoom.update(|z| *z = (*z + 0.1).min(3.0))
                     >
                         "＋"
                     </button>
@@ -255,35 +616,131 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
                 }.into_any(),
                 Some(Ok(_)) => {
                     let scale = zoom.get();
+                    let tx = pan_x.get() + WIDTH / 2.0 * (1.0 - scale);
+                    let ty = pan_y.get() + HEIGHT / 2.0 * (1.0 - scale);
                     let node_list = nodes.get();
                     let edge_list = edges.get();
                     let selected_id = selected.get();
+                    let hovered_id = hovered.get();
+                    let focus_id = hovered_id.clone().or_else(|| selected_id.clone());
+
+                    // 选中/悬停节点的 1 跳邻居集合，用于邻接高亮。
+                    let mut neighbors = std::collections::HashSet::<String>::new();
+                    if let Some(focus) = focus_id.as_deref() {
+                        neighbors.insert(focus.to_string());
+                        for edge in &edge_list {
+                            let a = &node_list[edge.source];
+                            let b = &node_list[edge.target];
+                            if a.id == focus {
+                                neighbors.insert(b.id.clone());
+                            } else if b.id == focus {
+                                neighbors.insert(a.id.clone());
+                            }
+                        }
+                    }
+                    let has_focus = focus_id.is_some();
+
                     view! {
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-muted-foreground">
+                            {[
+                                ("protagonist", "主角"),
+                                ("femaleLead", "女主"),
+                                ("supporting", "配角"),
+                                ("minor", "路人甲"),
+                            ]
+                            .into_iter()
+                            .map(|(role, label)| {
+                                view! {
+                                    <span class="inline-flex items-center gap-1.5">
+                                        <span
+                                            class="inline-block h-2.5 w-2.5 rounded-full"
+                                            style=format!("background:{}", role_color(Some(role)))
+                                        ></span>
+                                        {label}
+                                    </span>
+                                }
+                            })
+                            .collect_view()}
+                            <span class="inline-flex items-center gap-1.5">
+                                <span>"→ 有向关系；无箭头为互向/对称"</span>
+                            </span>
+                        </div>
+
                         <div class="overflow-hidden rounded-xl border border-border bg-card">
                             <svg
                                 viewBox=format!("0 0 {WIDTH} {HEIGHT}")
-                                class="h-auto w-full select-none"
+                                class="h-auto w-full select-none cursor-grab active:cursor-grabbing"
+                                on:mousedown=on_background_down
                                 on:mousemove=on_move
                                 on:mouseup=on_up
                                 on:mouseleave=on_up
+                                on:wheel=on_wheel
                             >
-                                <g transform=format!("translate({} {}) scale({scale})", WIDTH / 2.0 * (1.0 - scale), HEIGHT / 2.0 * (1.0 - scale))>
+                                <defs>
+                                    <marker
+                                        id="nm-graph-arrow"
+                                        viewBox="0 0 10 10"
+                                        refX="9"
+                                        refY="5"
+                                        markerWidth="6"
+                                        markerHeight="6"
+                                        orient="auto-start-reverse"
+                                    >
+                                        <path d="M0,0 L10,5 L0,10 z" fill="hsl(var(--yz-line-strong))"></path>
+                                    </marker>
+                                </defs>
+                                <rect
+                                    x="0"
+                                    y="0"
+                                    width=WIDTH.to_string()
+                                    height=HEIGHT.to_string()
+                                    fill="transparent"
+                                    data-graph-bg="true"
+                                    on:click=move |_| {
+                                        selected.set(None);
+                                        hovered.set(None);
+                                    }
+                                ></rect>
+                                <g transform=format!("translate({tx} {ty}) scale({scale})")>
                                     {edge_list.iter().map(|edge| {
                                         let a = &node_list[edge.source];
                                         let b = &node_list[edge.target];
                                         let mx = (a.x + b.x) / 2.0;
                                         let my = (a.y + b.y) / 2.0;
+                                        let active = match focus_id.as_deref() {
+                                            Some(focus) => a.id == focus || b.id == focus,
+                                            None => false,
+                                        };
+                                        let dimmed = has_focus && !active;
+                                        let opacity = if dimmed { "0.16" } else { "1" };
+                                        let stroke = if active {
+                                            "hsl(var(--yz-azurite))"
+                                        } else {
+                                            "hsl(var(--yz-line-strong))"
+                                        };
                                         view! {
-                                            <g>
+                                            <g
+                                                data-edge-group="true"
+                                                data-edge-source=edge.source.to_string()
+                                                data-edge-target=edge.target.to_string()
+                                                opacity=opacity
+                                            >
                                                 <line
                                                     x1=a.x.to_string() y1=a.y.to_string()
                                                     x2=b.x.to_string() y2=b.y.to_string()
-                                                    stroke="hsl(var(--border))" stroke-width="1"
+                                                    stroke=stroke
+                                                    stroke-width=if active { "1.6" } else { "1" }
+                                                    marker-start=if edge.arrow_source { "url(#nm-graph-arrow)" } else { "none" }
+                                                    marker-end=if edge.arrow_target { "url(#nm-graph-arrow)" } else { "none" }
                                                 ></line>
                                                 <text
                                                     x=mx.to_string() y=my.to_string()
-                                                    font-size="9" text-anchor="middle"
-                                                    fill="hsl(var(--muted-foreground))"
+                                                    font-size="12" text-anchor="middle"
+                                                    fill="hsl(var(--yz-ink-2))"
+                                                    paint-order="stroke"
+                                                    stroke="hsl(var(--yz-surface))"
+                                                    stroke-width="3"
+                                                    stroke-linejoin="round"
                                                 >
                                                     {edge.label.clone()}
                                                 </text>
@@ -292,30 +749,114 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
                                     }).collect_view()}
                                     {node_list.iter().enumerate().map(|(index, node)| {
                                         let active = selected_id.as_deref() == Some(node.id.as_str());
+                                        let is_hovered = hovered_id.as_deref() == Some(node.id.as_str());
+                                        let focused = focus_id.as_deref() == Some(node.id.as_str());
+                                        let in_neighborhood = !has_focus || neighbors.contains(&node.id);
+                                        let dimmed = has_focus && !in_neighborhood;
+                                        let opacity = if dimmed { "0.22" } else { "1" };
+                                        let radius = role_radius(node.role.as_deref())
+                                            + if active || is_hovered { 2.0 } else { 0.0 };
                                         let color = role_color(node.role.as_deref());
-                                        let on_down = on_down;
+                                        let label = format!(
+                                            "{}（{}）",
+                                            node.label,
+                                            role_label(node.role.as_deref())
+                                        );
+                                        let aria_label = label.clone();
+                                        let node_id = node.id.clone();
+                                        let node_label = node.label.clone();
+                                        let node_x = node.x.to_string();
+                                        let node_y = node.y.to_string();
+                                        let label_y = (node.y + 30.0).to_string();
+                                        let on_down = on_node_down;
                                         view! {
                                             <g
-                                                class="cursor-pointer"
-                                                on:mousedown=move |_| on_down(index)
+                                                data-node-index=index.to_string()
+                                                class="cursor-pointer outline-none"
+                                                opacity=opacity
+                                                tabindex="0"
+                                                role="button"
+                                                aria-label=aria_label
+                                                on:mousedown=move |ev| on_down(ev, index)
+                                                on:mouseenter={
+                                                    let node_id = node_id.clone();
+                                                    move |_| {
+                                                        // 拖拽中不触发响应式重渲染，否则会用未提交的旧坐标覆盖 DOM。
+                                                        if dragging.get_value().is_none() {
+                                                            hovered.set(Some(node_id.clone()));
+                                                        }
+                                                    }
+                                                }
+                                                on:mouseleave={
+                                                    let node_id = node_id.clone();
+                                                    move |_| {
+                                                        if dragging.get_value().is_none()
+                                                            && hovered.get_untracked().as_deref() == Some(node_id.as_str())
+                                                        {
+                                                            hovered.set(None);
+                                                        }
+                                                    }
+                                                }
+                                                on:focus={
+                                                    let node_id = node_id.clone();
+                                                    move |_| {
+                                                        if dragging.get_value().is_none() {
+                                                            hovered.set(Some(node_id.clone()));
+                                                        }
+                                                    }
+                                                }
+                                                on:blur={
+                                                    let node_id = node_id.clone();
+                                                    move |_| {
+                                                        if dragging.get_value().is_none()
+                                                            && hovered.get_untracked().as_deref() == Some(node_id.as_str())
+                                                        {
+                                                            hovered.set(None);
+                                                        }
+                                                    }
+                                                }
                                                 on:click={
-                                                    let id = node.id.clone();
-                                                    move |_| selected.set(Some(id.clone()))
+                                                    let node_id = node_id.clone();
+                                                    move |_| {
+                                                        if selected.get_untracked().as_deref() == Some(node_id.as_str()) {
+                                                            selected.set(None);
+                                                        } else {
+                                                            selected.set(Some(node_id.clone()));
+                                                        }
+                                                    }
+                                                }
+                                                on:keydown={
+                                                    let node_id = node_id.clone();
+                                                    move |ev: web_sys::KeyboardEvent| {
+                                                        if ev.key() == "Enter" || ev.key() == " " {
+                                                            ev.prevent_default();
+                                                            selected.set(Some(node_id.clone()));
+                                                        }
+                                                    }
                                                 }
                                             >
+                                                <title>{label}</title>
                                                 <circle
-                                                    cx=node.x.to_string() cy=node.y.to_string()
-                                                    r=if active { "18" } else { "14" }
+                                                    cx=node_x.clone() cy=node_y.clone()
+                                                    r=radius.to_string()
                                                     fill=color
-                                                    stroke=if active { "hsl(var(--primary))" } else { "hsl(var(--border))" }
+                                                    stroke=if active || focused {
+                                                        "hsl(var(--yz-azurite))"
+                                                    } else {
+                                                        "hsl(var(--yz-line-strong))"
+                                                    }
                                                     stroke-width=if active { "2.5" } else { "1" }
                                                 ></circle>
                                                 <text
-                                                    x=node.x.to_string() y=(node.y + 30.0).to_string()
-                                                    font-size="11" text-anchor="middle"
-                                                    fill="hsl(var(--foreground))"
+                                                    x=node_x y=label_y
+                                                    font-size="12" text-anchor="middle"
+                                                    fill="hsl(var(--yz-ink))"
+                                                    paint-order="stroke"
+                                                    stroke="hsl(var(--yz-surface))"
+                                                    stroke-width="3"
+                                                    stroke-linejoin="round"
                                                 >
-                                                    {node.label.clone()}
+                                                    {node_label}
                                                 </text>
                                             </g>
                                         }
@@ -323,15 +864,46 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
                                 </g>
                             </svg>
                         </div>
+
                         <Show when=move || selected.get().is_some()>
                             <div class="rounded-lg border border-border bg-card px-3 py-2 text-sm">
                                 {move || {
                                     let id = selected.get().unwrap_or_default();
-                                    let node = nodes.get().into_iter().find(|n| n.id == id);
-                                    match node {
-                                        Some(n) => format!("选中：{}（{}）", n.label, n.role.clone().unwrap_or_else(|| "未设定角色".into())),
-                                        None => String::new(),
+                                    let node_list = nodes.get();
+                                    let Some(node) = node_list.iter().find(|n| n.id == id) else {
+                                        return String::new();
+                                    };
+                                    let mut lines = vec![format!(
+                                        "{}（{}）",
+                                        node.label,
+                                        role_label(node.role.as_deref())
+                                    )];
+                                    if !node.aliases.is_empty() {
+                                        lines.push(format!("别名：{}", node.aliases.join("、")));
                                     }
+                                    let mut relations = Vec::new();
+                                    for edge in edges.get() {
+                                        let other = if node_list[edge.source].id == node.id {
+                                            &node_list[edge.target]
+                                        } else if node_list[edge.target].id == node.id {
+                                            &node_list[edge.source]
+                                        } else {
+                                            continue;
+                                        };
+                                        let arrow = match (edge.arrow_source, edge.arrow_target) {
+                                            (true, true) => "↔",
+                                            (false, true) => "→",
+                                            (true, false) => "←",
+                                            _ => "—",
+                                        };
+                                        relations.push(format!("{} {} {}", arrow, other.label, edge.label));
+                                    }
+                                    if relations.is_empty() {
+                                        lines.push("暂无关系".to_string());
+                                    } else {
+                                        lines.push(format!("关系：{}", relations.join("；")));
+                                    }
+                                    lines.join("\n")
                                 }}
                             </div>
                         </Show>
@@ -339,26 +911,5 @@ pub fn RelationGraphPanel(project_id: String) -> impl IntoView {
                 }
             }}
         </div>
-    }
-}
-
-/// 读 `{left, top, width}`；缺失时返回 0。
-fn read_rect(rect: &wasm_bindgen::JsValue) -> (f64, f64, f64) {
-    let get = |key: &str| {
-        js_sys::Reflect::get(rect, &wasm_bindgen::JsValue::from_str(key))
-            .ok()
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0)
-    };
-    (get("left"), get("top"), get("width"))
-}
-
-fn role_color(role: Option<&str>) -> &'static str {
-    match role {
-        Some("protagonist") => "#5B7CFA",
-        Some("antagonist") => "#E05561",
-        Some("supporting") => "#3BA55D",
-        Some("mentor") => "#C9A227",
-        _ => "#8A94A6",
     }
 }

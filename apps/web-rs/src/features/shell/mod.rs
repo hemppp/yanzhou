@@ -1,8 +1,8 @@
-//! 壳层基础件：可拖拽分栏（对应 React 版 dockview 的最小可用替代）。
+//! 壳层基础件：活动栏、底部面板、状态栏与停靠宿主。
 //!
-//! 完整 dockview（标签堆叠/悬浮/分屏拖出）需要 JS 引擎桥接，见
-//! `docs/architecture/frontend-editor-dock-bridge.md`；本模块先提供
-//! **左右可拖拽分栏**，满足创作台「章节栏 | 正文 | AI 对话」的实际使用。
+//! dockview 桥接已由 `dock.rs` + `js/dock.ts` 实现（见
+//! `docs/architecture/frontend-editor-dock-bridge.md`）；本模块提供
+//! 壳层基础件与 `DockHost` 的 Rust 侧封装。
 //!
 //! 宽度持久化到 localStorage，键与 React 版不冲突（`nm:web-rs:shell:*`）。
 

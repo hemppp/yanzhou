@@ -13,9 +13,14 @@
 
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
+const PROJECT_DIR = path.join(ROOT, 'data', 'projects');
 const PASSWORD = 'Probe1234!';
 const USERNAME = process.argv[2];
 const projectId = process.argv[3];
@@ -103,7 +108,7 @@ if (projectId) {
   console.log('项目孤儿行数（有项目库文件但主库无行）:', (() => {
     try {
       const alive = new Set(db.prepare('select id from projects').all().map((r) => r.id));
-      const dir = 'F:/new1.2/data/projects';
+      const dir = PROJECT_DIR;
       if (!fs.existsSync(dir)) return 0;
       return fs.readdirSync(dir).filter((f) => f.endsWith('.db') && !alive.has(f.slice(0, -3))).length;
     } catch { return '未知'; }
@@ -112,7 +117,7 @@ if (projectId) {
 }
 
 if (projectId) {
-  const dir = 'F:/new1.2/data/projects';
+  const dir = PROJECT_DIR;
   const left = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith(projectId)) : [];
   console.log('项目库残留文件:', left.length ? left.join(', ') : '无（清理干净）');
 }

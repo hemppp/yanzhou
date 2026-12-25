@@ -568,7 +568,13 @@ async fn update_chapter(
         let old_empty = existing.word_count <= 20;
         let new_empty = new_word_count <= 20;
         if !old_empty && new_empty {
-            cascade_clean_chapter_relations(&pool, &project_id, existing.order).await?;
+            cascade_clean_chapter_relations(
+                &pool,
+                &project_id,
+                &existing.id,
+                existing.order,
+            )
+            .await?;
         }
     }
 
@@ -1042,7 +1048,7 @@ async fn soft_delete_chapter_row(
     if chapter.deleted_at.is_some() {
         return Ok(());
     }
-    cascade_clean_chapter_relations(pool, project_id, chapter.order).await?;
+    cascade_clean_chapter_relations(pool, project_id, &chapter.id, chapter.order).await?;
     let now = now_sec();
     sqlx::query(
         "UPDATE chapters SET deleted_at = ?, updated_at = ? WHERE id = ? AND project_id = ?",
@@ -1059,7 +1065,13 @@ async fn soft_delete_chapter_row(
 /// 物理删除。异常路径下若章节未经过软删除，先补一次联动清理。
 async fn hard_delete_chapter_row(pool: &SqlitePool, chapter: &ChapterRow) -> AppResult<()> {
     if chapter.deleted_at.is_none() {
-        cascade_clean_chapter_relations(pool, &chapter.project_id, chapter.order).await?;
+        cascade_clean_chapter_relations(
+            pool,
+            &chapter.project_id,
+            &chapter.id,
+            chapter.order,
+        )
+        .await?;
     }
     sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
         .bind(&chapter.id)
@@ -1135,6 +1147,7 @@ fn recompute_current_holders(holders: &[Value]) -> Vec<String> {
 async fn cascade_clean_chapter_relations(
     pool: &SqlitePool,
     project_id: &str,
+    chapter_id: &str,
     chapter_order: i64,
 ) -> AppResult<()> {
     let now = now_sec();
@@ -1208,43 +1221,59 @@ async fn cascade_clean_chapter_relations(
         }
     }
 
-    // 3) characters / locations：移除 chapters 引用；清理后为空且原本非空 → 删除实体。
-    for table in ["characters", "locations"] {
-        let rows = sqlx::query_as::<_, CascadeChaptersRow>(&format!(
-            "SELECT id, chapters FROM {table} WHERE project_id = ?"
-        ))
-        .bind(project_id)
-        .fetch_all(&mut *tx)
-        .await?;
-        for row in rows {
-            let chapters = parse_json_field(&row.chapters);
-            let new_chapters: Vec<Value> = chapters
-                .iter()
-                .filter(|value| json_value_as_i64(value) != Some(chapter_order))
-                .cloned()
-                .collect();
-            if new_chapters.is_empty() && !chapters.is_empty() {
-                sqlx::query(&format!("DELETE FROM {table} WHERE id = ?"))
-                    .bind(&row.id)
-                    .execute(&mut *tx)
-                    .await?;
-                continue;
-            }
-            if new_chapters.len() != chapters.len() {
-                let chapters_json = serde_json::to_string(&new_chapters)?;
-                sqlx::query(&format!(
-                    "UPDATE {table} SET chapters = ?, updated_at = ? WHERE id = ?"
-                ))
-                .bind(chapters_json)
+    // 3) characters：按章节 id 移除引用。即使引用清空也保留角色（AI 识别出的角色
+    //    不因删章而丢失），P0 明确取消孤儿删除。
+    let character_rows = sqlx::query_as::<_, CascadeChaptersRow>(
+        "SELECT id, chapters FROM characters WHERE project_id = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in character_rows {
+        let chapters = parse_json_field(&row.chapters);
+        let new_chapters: Vec<Value> = chapters
+            .iter()
+            .filter(|value| value.as_str() != Some(chapter_id))
+            .cloned()
+            .collect();
+        if new_chapters.len() != chapters.len() {
+            sqlx::query(
+                "UPDATE characters SET chapters = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+            )
+            .bind(serde_json::to_string(&new_chapters)?)
+            .bind(now)
+            .bind(&row.id)
+            .bind(project_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+
+    // 4) locations：旧数据仍按章序号引用；与角色一致，引用清空也保留实体。
+    let location_rows = sqlx::query_as::<_, CascadeChaptersRow>(
+        "SELECT id, chapters FROM locations WHERE project_id = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in location_rows {
+        let chapters = parse_json_field(&row.chapters);
+        let new_chapters: Vec<Value> = chapters
+            .iter()
+            .filter(|value| json_value_as_i64(value) != Some(chapter_order))
+            .cloned()
+            .collect();
+        if new_chapters.len() != chapters.len() {
+            sqlx::query("UPDATE locations SET chapters = ?, updated_at = ? WHERE id = ?")
+                .bind(serde_json::to_string(&new_chapters)?)
                 .bind(now)
                 .bind(&row.id)
                 .execute(&mut *tx)
                 .await?;
-            }
         }
     }
 
-    // 4) foreshadows：seedChapter 命中 → 删除；payoffChapter 命中 → 置空。
+    // 5) foreshadows：seedChapter 命中 → 删除；payoffChapter 命中 → 置空。
     let foreshadows = sqlx::query_as::<_, CascadeForeshadowRow>(
         "SELECT id, seed_chapter, payoff_chapter FROM foreshadows WHERE project_id = ?",
     )

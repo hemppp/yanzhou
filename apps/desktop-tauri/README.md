@@ -1,7 +1,7 @@
 # 砚舟桌面端（Tauri 2）
 
-`apps/desktop`（Electron）的 **Tauri 2 并行实现**，用于替换 Electron 的长期方向。
-**两者并存**：本目录不修改、不影响 Electron 版；Electron 仍是当前默认发布壳。
+**Tauri 2 为当前默认发布壳**；Electron（`apps/desktop`）保留为历史/回退实现。
+本目录实现桌面壳、更新器与打包，不修改、不影响 Electron 版。
 
 - 前端：复用 `apps/web-rs/dist`（Leptos/WASM）。
 - 后端：复用 `apps/server-rs` 的 `novel-server-rs[.exe]`（Rust）。
@@ -219,6 +219,10 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
 资源映射：`server-rs/`、`plugin-host/`、`bun/`、`drizzle/`、`web-dist/`。
 图标直接引用现有 `apps/desktop/build-resources/icon.{ico,png}`（不复制、不改动）。
 
+> 番茄藏书已改为 Rust 内置模块（`/api/fanqie/*`，见
+> [`docs/design/fanqie-rust-module.md`](../../docs/design/fanqie-rust-module.md)）。原 TS 插件目录
+> 及其 seed 条目已移除，无需再随包投递。
+
 ### 打包踩坑（2026-12-13 实测）
 
 - **overlay 配置不能写 `"//"` 注释键**：Tauri 2.13 会按 schema 严格校验
@@ -233,6 +237,8 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
   否则开了全局代理（如 Clash）的环境下 127.0.0.1 探针会走代理并超时。
 
 ### 安装包体积
+
+> 注：以下 1.4.1 打包记录为 **2026-12-13 的历史实测记录**（当时版本 1.4.1）；当前发布版本见 `docs/features-detailed.md` / release notes（v1.4.9）。
 
 2026-12-13 已实际产出完整包（含 Bun）：`target/release/bundle/nsis/砚舟_1.4.1_x64-setup.exe`
 **62.48 MiB**（NSIS, currentUser, 未签名）。以下为 2026-12-10 的测量明细，
@@ -267,7 +273,7 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
 - **实际链接已验证**：`cargo build --manifest-path apps/desktop-tauri/Cargo.toml` 生成
   `target/debug/novel-desktop-tauri.exe`。为绕开 MinGW 的 `export ordinal too large`
   （cdylib 导出表上限），`[lib] crate-type` 已收窄为 `["rlib"]`（桌面端不需要 staticlib/cdylib）。
-- **完整打包已跑通（2026-12-13）**：`npx @tauri-apps/cli@2 build --config tauri.package.conf.json`
+- **完整打包已跑通（2026-12-13，当时版本 1.4.1 的历史记录）**：`npx @tauri-apps/cli@2 build --config tauri.package.conf.json`
   产出 NSIS 安装包 `砚舟_1.4.1_x64-setup.exe`（62.48 MiB）。
 - **打包态冒烟通过**：`target/release/novel-desktop-tauri.exe` 启动后拉起内嵌 server 与
   Bun sidecar（20 个内置插件）；`/api/health` = ok/connected，`/api/license` = 404（会员已移除），

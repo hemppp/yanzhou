@@ -1,5 +1,7 @@
 # 前端 Rust/WASM（Leptos）迁移盘点清单
 
+> **状态：历史快照（2026-12-09），不作为现行清单。** 文中 `apps/web/src/**` 与 `apps/web-rs/src` 的规模/状态均为当时实测；现行迁移状态以 [`frontend-rust-rewrite.md`](./frontend-rust-rewrite.md) 与 [`apps/web-rs/README.md`](../../apps/web-rs/README.md) 为准。本文仍被 `apps/web-rs` 部分代码注释引用，保留兼容引用但不再更新数字。
+>
 > 日期：2026-12-09
 > 范围：`apps/web`（React 19）→ `apps/web-rs`（Leptos 0.8 CSR）；插件 Web 面同步盘点。
 > 性质：**只读盘点**，不含任何代码改动；行数为当前工作区实测（含注释/样式字符串，量级用途）。
@@ -412,6 +414,6 @@
 5. `Stats summary` 已有 Rust 路由与前端 service，但无 UI 调用；是否保留。
 6. `ChatRail` 扩展点在 Dock 重构后无宿主消费点（`auto/workbench/web/index.tsx:23-27` 注释自述），Rust 注册表是否保留。
 7. `PipelinePanel.tsx`（762 行）文件头自述「已停用，仅测试在用」，是否物理删除。
-8. `apps/web/src/plugins` 中 `novel.autowrite` 的 `webEntry` 在 `plugin.json` 中缺失（仅 `web.inject`），当前靠目录 glob 挂载；Rust 清单应以目录为准还是补 manifest。
+8. `apps/web/src/plugins`（历史路径，现不存在；旧 React 插件清单）中 `novel.autowrite` 的 `webEntry` 在 `plugin.json` 中缺失（仅 `web.inject`），当前靠目录 glob 挂载；Rust 清单应以目录为准还是补 manifest。
 9. 第三方动态插件（`apps/plugins/local/`）的 iframe 协议是否在 F8 同期设计，还是先冻结宿主接口。
 10. `react-markdown`/`DOMPurify` 的 Rust 等价物尚未选型（`pulldown-cmark` + `ammonia` 候选，需安全评审）。

@@ -3,7 +3,7 @@
 """
 ADR-0008 D10.2 冻结的图标生成脚本。
 
-用法（在 F:\\new1.2 执行）：
+用法（在仓库根执行）：
     python apps/desktop/scripts/gen-icon.py
 
 输入（唯一源，ADR D10.2 冻结；不得引用不存在的文件）：
@@ -41,7 +41,7 @@ ICO_SIZES = [(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)]
 
 
 def repo_root() -> str:
-    """apps/desktop/scripts/gen-icon.py -> 仓库根 F:\\new1.2"""
+    """apps/desktop/scripts/gen-icon.py -> 仓库根"""
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.abspath(os.path.join(here, "..", "..", ".."))
 

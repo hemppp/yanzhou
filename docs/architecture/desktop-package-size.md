@@ -1,5 +1,7 @@
 # 桌面安装包体积评估（Tauri 2 + Rust 后端 + WASM 前端）
 
+> **状态：测量快照（2026-12-10）。** 当时仅做测量、未产出安装包；后续已实际产出 Tauri NSIS 安装包（见 `apps/desktop-tauri/README.md` 与 `release/release-notes-v1.4.9.md`）。
+>
 > 测量日期：2026-12-10。**仅做测量，未产出安装包**（用户明确要求先不打包）。
 > 全部数字来自本机实际构建产物 + 7-Zip LZMA2 `-mx=9` 压缩，NSIS 的 LZMA 参数与之一致。
 

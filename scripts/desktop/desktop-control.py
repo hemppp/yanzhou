@@ -7,7 +7,7 @@
 # 让 agent 在当次会话里就能真实操控鼠标键盘 —— 而不是只能等下次会话。
 #
 # 用法（解释器用隔离 venv，见 binary_context）：
-#   PY="F:/work buddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
+#   PY="python"
 #   "$PY" scripts/desktop/desktop-control.py open [url]      # 默认浏览器打开（默认 http://localhost:5173/）
 #   "$PY" scripts/desktop/desktop-control.py windows         # 列出可见窗口标题
 #   "$PY" scripts/desktop/desktop-control.py activate <关键词>   # 激活目标窗口 —— **每次操作前必做**
@@ -37,7 +37,7 @@ try:
 except ImportError:  # 给出可操作的自救提示，而不是一句 traceback
     sys.exit(
         "未安装 pyautogui。请先执行：\n"
-        '  "F:/work buddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe" '
+        '  "python" '
         "-m pip install pyautogui pillow\n"
         "（mcp 包只在需要把本能力注册成 MCP server 时才要装）"
     )
@@ -216,8 +216,9 @@ def main(argv: list[str]) -> int:
         import os
         import subprocess
 
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         url = argv[2] if len(argv) > 2 else "http://localhost:5173/"
-        profile = argv[3] if len(argv) > 3 else "F:/new1.2/data/.chrome-profile"
+        profile = argv[3] if len(argv) > 3 else os.path.join(repo_root, "data", ".chrome-profile")
         cands = [
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",

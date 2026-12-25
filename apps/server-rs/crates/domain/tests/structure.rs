@@ -427,3 +427,50 @@ async fn references_crud_upsert_and_scope() {
     let (status, body) = get(&app, &format!("/api/references/projects/{missing}"), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "body={body}");
 }
+
+/// 整本导入会超过 Axum 默认 2 MiB JSON body 上限；references 路由应放宽到 64 MiB。
+#[tokio::test]
+async fn references_accept_body_over_default_limit() {
+    let app = setup().await;
+    let project = app.project_id.clone();
+    let content = "x".repeat(2 * 1024 * 1024 + 1_024);
+    let content_len = content.len();
+
+    let (status, body) = post(
+        &app,
+        "/api/references",
+        Some(&project),
+        json!({
+            "projectId": project,
+            "title": "Large Reference",
+            "content": content,
+            "chapters": [],
+        }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::CREATED, "body={body}");
+    assert_eq!(body["data"]["content"].as_str().map(str::len), Some(content_len));
+}
+
+#[tokio::test]
+async fn references_reject_body_over_64_mib() {
+    let app = setup().await;
+    let project = app.project_id.clone();
+    let content = "x".repeat(64 * 1024 * 1024 + 1_024);
+
+    let (status, body) = post(
+        &app,
+        "/api/references",
+        Some(&project),
+        json!({
+            "projectId": project,
+            "title": "Too Large Reference",
+            "content": content,
+            "chapters": [],
+        }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "body={body}");
+}

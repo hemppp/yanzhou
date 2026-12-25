@@ -16,6 +16,7 @@ novel-ai-api.workspace = true
 novel-core.workspace = true
 novel-db.workspace = true
 novel-domain.workspace = true
+novel-fanqie.workspace = true
 novel-plugin-host.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

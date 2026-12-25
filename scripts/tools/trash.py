@@ -9,7 +9,7 @@
 # 中文路径安全，且行为与「右键 → 删除」完全一致。
 #
 # 用法：
-#   PY="F:/work buddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe"
+#   PY="python"
 #   "$PY" scripts/tools/trash.py <路径1> <路径2> ...          # 送回收站
 #   "$PY" scripts/tools/trash.py --list <路径> ...            # 只看会删什么，不动手
 #

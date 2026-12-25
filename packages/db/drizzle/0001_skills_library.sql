@@ -1,7 +1,7 @@
 -- ============================================================
 -- 集中式 Skills 库（主库，全局）
 --
--- 设计见 docs/skills-library.md。两张表：
+-- 设计见 docs/architecture/skills-library.md。两张表：
 --   · skill_library        —— 一处集中存放所有技能，内部按 assistant / agent 两类分开
 --   · agent_skill_toggles  —— 每个智能体的技能开关（按用户存），左关右开的那对状态
 --

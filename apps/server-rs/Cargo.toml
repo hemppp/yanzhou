@@ -31,4 +31,6 @@ novel-ai-api = { path = "crates/ai-api" }
 novel-core = { path = "crates/core" }
 novel-db = { path = "crates/db" }
 novel-domain = { path = "crates/domain" }
+novel-fanqie = { path = "crates/fanqie" }
+novel-fanqie-protocol = { path = "crates/fanqie-protocol" }
 novel-plugin-host = { path = "crates/plugin-host" }

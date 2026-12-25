@@ -485,6 +485,38 @@ async fn chat_stream_tool_loop_emits_call_and_result() {
 }
 
 #[tokio::test]
+async fn chat_stream_tool_and_agent_upstream_errors_emit_error_frame() {
+    let upstream = start_mock_upstream().await;
+
+    for (flag, expected_mode) in [("enableTools", "tools"), ("enableAgent", "agent")] {
+        let app = start_app("error", &upstream).await;
+        let mut body = json!({
+            "userMessage": "你好",
+            "projectId": "p1"
+        });
+        body[flag] = json!(true);
+
+        let (status, _, text) = post_json(
+            &format!("{}/api/ai/chat-stream", app.base_url),
+            body,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let frames = parse_frames(&text);
+        assert_eq!(frames[0]["agent"]["mode"], expected_mode, "{text}");
+        assert!(
+            frames.iter().any(|frame| frame["error"] == true),
+            "mode={expected_mode} 应发送 error 帧: {text}"
+        );
+        assert!(
+            frames.last().unwrap().get("done").is_none(),
+            "mode={expected_mode} 失败时不应发送 done: {text}"
+        );
+        app.cleanup().await;
+    }
+}
+
+#[tokio::test]
 async fn chat_stream_agent_mode_takes_priority_and_runs_tools() {
     let upstream = start_mock_upstream().await;
     let app = start_app("tool", &upstream).await;

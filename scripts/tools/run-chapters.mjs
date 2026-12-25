@@ -21,9 +21,13 @@
 
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/tools/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 const DEFAULT_MESSAGE = '写第1章：一个普通上班族早高峰在地铁上捡到一部还在响的手机，接起来后对方直接叫出了他的名字。他叫陈默，三年前姐姐失踪后，他把日子过成了一条不能停的流水线。';
 
@@ -54,7 +58,7 @@ if (!isNew && (!USERNAME || !projectId)) {
 
 let cookie = '';
 const stamp = Date.now().toString(36);
-const LOG = `F:/new1.2/data/run-chapters-${stamp}.jsonl`;
+const LOG = path.join(ROOT, 'data', `run-chapters-${stamp}.jsonl`);
 const t0 = Date.now();
 const ts = () => `${((Date.now() - t0) / 1000).toFixed(0)}s`;
 const say = (...a) => console.log(`[${ts()}]`, ...a);
@@ -232,7 +236,7 @@ for (let start = fromChapter; start <= lastOrder; start += batchSize) {
 
 // ---- 汇总 ----
 say(`全部完成：成功 ${done} / 计划 ${count} 章，用时 ${((Date.now() - t0) / 1000 / 60).toFixed(1)} 分钟`);
-const pdb = `F:/new1.2/data/projects/${projectId}.db`;
+const pdb = path.join(ROOT, 'data', 'projects', `${projectId}.db`);
 if (fs.existsSync(pdb)) {
   const d = new Database(pdb, { readonly: true });
   const counts = {};

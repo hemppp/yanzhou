@@ -1,7 +1,7 @@
 // 间距规范度探针 —— 统计三个维度的「野值」数量。
 // 用法: node scripts/tools/spacing-audit.mjs <rootDir> [label]
 //   rootDir 里应有 apps/web/src 与 apps/plugins
-// 野值定义见 docs/design/design-system.md「间距系统」：
+// 野值定义（脚本内置的现行约定）：
 //   合法 px = {0,2,4,6,8,10,12,16,20,24,32}；landing 页整段式页面留白 40/48/56/80/100/120/140 豁免。
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -15,7 +15,7 @@ const PAGE_LEVEL = new Set([40, 48, 56, 80, 100, 120, 140, 400]);
 const TW_LEGAL = new Set(['0', '0.5', '1', '1.5', '2', '2.5', '3', '4', '5', '6', '8', '12']);
 
 const SKIP = /node_modules|[\\/]dist[\\/]|\.git[\\/]/;
-// landing.css 的整段式页面留白由该页自负（design-system.md 明文豁免），
+// landing.css 的整段式页面留白由该页自负（脚本按页面级留白豁免），
 // 且它的 18/22/28/30px 都嵌在 40/80/120px 这类页面节奏的简写里。
 const SKIP_CSS = /landing\.css$/;
 const files = [];

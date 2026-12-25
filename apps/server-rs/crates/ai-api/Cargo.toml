@@ -12,6 +12,7 @@ novel-ai.workspace = true
 novel-core.workspace = true
 novel-db.workspace = true
 novel-ai-tools = { path = "../ai-tools" }
+novel-fanqie-protocol.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -3,7 +3,7 @@
 // 验证「AI 写作开书设定」（projects.brief）的 API 往返与落库
 //
 // 用法（server 必须先以 Node 24 起在 3774）：
-//   "D:/ruanjian/node.24/node.exe" scripts/verify/verify-brief-api.mjs
+//   node scripts/verify/verify-brief-api.mjs
 //
 // 覆盖：
 //   1) 注册临时账号
@@ -17,9 +17,13 @@
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 const USERNAME = `brief_probe_${Date.now().toString(36)}`;
 const DISPLAY = '设定探针';

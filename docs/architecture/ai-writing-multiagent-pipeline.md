@@ -1,5 +1,7 @@
 # 多智能体协作写作流水线 · 设计
 
+> **状态：历史设计（2026-09-13，React/TS 时代）。** 现行实现位于 `apps/plugins/auto/novel.autowrite/server/pipeline/` 与 `apps/web-rs/src/features/auto/`；本文中的 `apps/web/src/**`、`apps/plugins/local/...` 与 `scripts/verify-pipeline-*.mjs`（实际在 `scripts/verify/`）路径为历史记录。
+>
 > 面向需求：「作者填完开书信息 → 角色分析（定节拍节奏）→ 用户确认 → 策划设定世界观/人物/势力 → 用户拍板 →
 > 剧情设计（走向/节奏/节拍/张力）→ 总结 → 用户确认 → 各智能体核查偏离 → 写作智能体派子代理写前三章 →
 > 团队审阅 → 用户确认 → 写作监工 + 每三章回剧情智能体确认」。
@@ -32,7 +34,7 @@ apps/web/src/components/layout/PipelinePanel.tsx 进度步进条 + 闸门审批�
 | 验证 | 命令 | 结果 |
 |---|---|---|
 | 状态机纯逻辑 | `vitest run server/pipeline` | 19 例通过 |
-| HTTP 集成（零模型成本） | `node scripts/verify-pipeline-api.mjs` | 16 项通过 |
+| HTTP 集成（零模型成本） | `node scripts/verify/verify-pipeline-api.mjs` | 16 项通过 |
 | **真机全链路**（走真模型） | `node .workbuddy/ui-checks/reset-and-plan.mjs` + `chrome.mjs` | 2m35s 跑完 cast 段：角色宪章产出 → 闸门 → 批准 → 落库 3 个角色（陈默/主角、苏晚+陆离/女主，与 brief 的多女主名单一致），零控制台报错 |
 
 **M1 期间踩到并已修的坑**（都已写进代码注释/单测）：
@@ -82,7 +84,7 @@ apps/web/src/components/layout/PipelinePanel.tsx 进度步进条 + 闸门审批�
    未实现段禁用、基线变更标过期、收起态、台账渲染、失败不静默）。
 4. **成本提示**：实测一段 ≈ 5 次模型调用 / 1–3 分钟，三段约 15–20 次。启动前与运行按钮上都写出来。
 
-验证：`vitest run server/pipeline` 22 例；**真机** `node scripts/verify-pipeline-stage-lock.mjs`
+验证：`vitest run server/pipeline` 22 例；**真机** `node scripts/verify/verify-pipeline-stage-lock.mjs`
 （★ 会调模型）8 项通过 —— 第二次 advance 被 409「该阶段正在跑」拦住、状态确实落了盘、阶段照样跑完出契约文本。
 基线：server 71 例 / web 95 例 / 三处 tsc 全绿。
 
@@ -497,7 +499,7 @@ interface PipelineState {
 **验证**：
 - 单测 `pipeline/drift.test.ts` 11 例（含设计点名的必测项：**埋一条硬约束能被报出来**、
   认不出的词不算符合、编造的 id 被丢弃、回修段取最靠前）
-- 真机 `scripts/verify-pipeline-drift.mjs`：brief 里埋「白天绝无电 + 严禁枪支」两条硬约束，
+- 真机 `scripts/verify/verify-pipeline-drift.mjs`：brief 里埋「白天绝无电 + 严禁枪支」两条硬约束，
   跑完 cast/bible/plot 审批后再跑 drift，断言逐条统计与游标行为
 
 ---
@@ -515,7 +517,7 @@ interface PipelineState {
 
 这条**任何单章门都不可能发现**（每章自己看完全正常），只有"横着读"才看得见。
 
-**真机结果（`scripts/verify-pipeline-pilot.mjs`，全过，用时 291s）**：
+**真机结果（`scripts/verify/verify-pipeline-pilot.mjs`，全过，用时 291s）**：
 
 | 项 | 结果 |
 |---|---|

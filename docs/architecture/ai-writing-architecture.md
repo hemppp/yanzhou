@@ -1,6 +1,8 @@
 # AI 写作框架 · 完整架构设计
 
-> 状态：设计定稿，实施进行中（第 1 批已落地，见 §9）。
+> **状态：历史设计（2026-09，React/TS 时代）；实现以 `apps/plugins/auto/novel.autowrite/` 为准**（server 侧含 `pipeline/` / `discuss/` / `framework/` / `skills/`）。现行前端为 `apps/web-rs`（`features/auto/`），本文中的 `apps/web/src/**` 与 `apps/plugins/local/...` 路径为历史实现。
+>
+> 原状态：设计定稿，实施进行中（第 1 批已落地，见 §9）。
 > 本文件把「双框架分流 / 三栏工作台 / 智能体阵容 / 三道门 / 灌溉水车记忆」织成一套自洽架构。
 > 所有设计都标注了**落到哪个文件或接口**，不是空想。
 

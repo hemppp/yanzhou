@@ -2,7 +2,7 @@
 /**
  * ADR-0008 D4.2 冻结的 server 负载生成器（Mode B：tsx + 真实 TS 文件）。
  *
- * 用法（在 F:\new1.2 执行）：
+ * 用法（在仓库根执行）：
  *     node apps/desktop/scripts/build-server-payload.mjs
  *
  * 产出（确定性、幂等）：
@@ -19,7 +19,8 @@
  *   app-server/node_modules/<第三方闭包>           运行期依赖闭包（确定性闭包计算，非整目录拷贝）
  *   app-server/node_modules/tsx                     Mode B 的 TS 加载器
  *   app-server/pnpm-workspace.yaml                  仓库根同名文件逐字副本（4 处路径解析依赖该标记）
- *   seed-plugins/{auto,manual,shared}/**            6 个磁盘插件（不含 node_modules）
+ *   seed-plugins/{auto,manual,shared}/**            6 个磁盘插件（不含 node_modules；
+ *                                                   番茄藏书已迁入 Rust 内置模块）
  *
  * 明确排除（D4.2，2026-10-06 方案 A 修订）：
  *   - apps/plugins/**\/node_modules/**
@@ -37,7 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(__dirname, '..', '..', '..');           // F:\new1.2
+const REPO = path.resolve(__dirname, '..', '..', '..');           // 仓库根
 const DESKTOP = path.resolve(REPO, 'apps', 'desktop');
 const PAYLOAD = path.join(DESKTOP, 'payload');
 const APP_SERVER = path.join(PAYLOAD, 'app-server');
@@ -386,7 +387,7 @@ function main() {
   );
   log('pnpm-workspace.yaml → app-server/pnpm-workspace.yaml');
 
-  // ---- 6) seed-plugins：6 个磁盘插件（排除 node_modules）----
+  // ---- 6) seed-plugins：6 个磁盘插件（排除 node_modules；番茄藏书已改为 Rust 内置）----
   for (const rel of [
     ['auto', 'novel.autowrite'],
     ['auto', 'workbench'],

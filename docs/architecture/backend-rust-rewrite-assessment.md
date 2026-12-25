@@ -1,5 +1,8 @@
 # 砚舟后端 Rust 重写评估
 
+> **状态：历史评估（2026-12-09）。结论已被后续决策推翻** —— 后端 Rust 重写已完成并成为现行默认实现。
+> 现行架构与批次进度见 [`rust-rewrite-batches.md`](./rust-rewrite-batches.md) 与 [`apps/server-rs/README.md`](../../apps/server-rs/README.md)；本文仅作决策过程记录保留。
+>
 > 评估日期：2026-12-09 · 基线：`main@a3360bd`（v1.4.1）
 > 范围：`apps/server` + `packages/{core,db,shared}` + `apps/plugins/*/server`
 > 不含：`apps/web`（React 前端）、`apps/desktop`（Electron 壳）、`apps/agents`（Python AI 微服务）

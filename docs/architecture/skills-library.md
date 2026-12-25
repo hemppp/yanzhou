@@ -1,5 +1,7 @@
 # 集中式 Skills 库 + 每个智能体的技能开关
 
+> **状态：历史快照（2026-09-13，React/TS 时代）。** TS 侧 `apps/server/src/services/skill-library.ts` 等仍为运行时实现；前端 React 组件（`apps/web/src/components/ai/*.tsx`）为 legacy，现行对应实现见 `apps/web-rs/src/features/skills/`。文中 `scripts/verify/verify-skill-library.mjs` / `verify-agent-skills-execution.mjs` 现位于 `scripts/verify/`。
+>
 > 落地于 2026-09-13。代码：`apps/server/src/services/skill-library.ts`（业务）、
 > `apps/server/src/ai/agents/skill-targets.ts`（智能体清单）、`modules/ai.ts`（路由）、
 > 前端 `components/ai/{EntrySkillPanel,AgentSkillsPanel,AgentSkillList,SkillSwitch}.tsx` + `services/ai/skillLibrary.ts`。
@@ -117,7 +119,7 @@ SkillSwitch     左关右开；滑块在左=关、在右=开（两个状态都�
 
 - 单测：`apps/server/src/__tests__/skill-library.test.ts` 7 例（隔离规则 + 清单顺序 + 插件声明/撤销）、
   `apps/web/src/components/ai/__tests__/{SkillSwitch,AgentSkillsPanel}.test.tsx` 14 例
-- 真机 API：`scripts/verify-skill-library.mjs`（34 项断言：种子、持久化、越界 400、安装/删除、删后开关记录清空）
+- 真机 API：`scripts/verify/verify-skill-library.mjs`（34 项断言：种子、持久化、越界 400、安装/删除、删后开关记录清空）
 - 真机 GUI：`.workbuddy/ui-checks/gen-skills-ui.mjs` → `plan-skills-ui.json`（含**几何断言**：
   两个入口的 `bottom` 必须 ≤ 输入栏 `top`；以及开关 `aria-checked` 拨动后回读、两页签、下钻与返回）
 
@@ -153,7 +155,7 @@ SkillSwitch     左关右开；滑块在左=关、在右=开（两个状态都�
 **验证**：
 - 单测 `server/framework/agent-skills.test.ts` 13 例（无技能不加、空正文过滤、
   一次运行只查一次库、查库失败降级、appliedIds 供 meta）
-- 真机 `scripts/verify-agent-skills-execution.mjs`：装一条**探针技能**要求模型在章末原样输出
+- 真机 `scripts/verify/verify-agent-skills-execution.mjs`：装一条**探针技能**要求模型在章末原样输出
   `##SKILL-PROBE-OK##`（这个串模型不可能自己编出来），跑一章后断言：
   ① 正文里真出现该标记 → 技能正文确实进了模型；
   ② 写作官的 turn meta 带 `技能 probe-marker`；

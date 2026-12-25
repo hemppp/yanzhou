@@ -12,7 +12,7 @@
 
 - 新前端：`apps/web-rs`（Leptos 0.8 CSR + leptos_router）。
 - 后端：继续使用 `apps/server-rs`（Rust），API 合同不变。
-- 桌面端：后续用 Tauri 2 替换 Electron（`apps/desktop-rs`），复用同一份 `web-rs/dist`。
+- 桌面端：后续用 Tauri 2 替换 Electron（`apps/desktop-tauri`），复用同一份 `web-rs/dist`。
 - 迁移期间 `apps/web` 保留为参考实现，两者可并行构建；Rust server 通过 `WEB_DIST_PATH` 切换。
 
 不在本次范围：Python agents 微服务、TS 插件服务端代码（仍由 Bun sidecar 运行）。
@@ -30,12 +30,12 @@
 | 样式 | `apps/web-rs/tailwind.config.js` 继承 `apps/web` 主题，content 扫描 `apps/web-rs/src/**/*.rs`；`build.mjs` 调用 tailwindcss CLI 生成 `dist/assets/web-rs-tailwind.css` |
 | 测试 | `cargo check --target wasm32-unknown-unknown`；UI 冒烟用 Playwright/浏览器预览（后续） |
 
-> 工具链：`source C:/Users/1/.poc-tools/rust-env.sh`；`wasm32-unknown-unknown` 与 `wasm-bindgen` 已安装在便携目录。
+> 工具链：需已安装 Rust（含 `wasm32-unknown-unknown` target 与 `wasm-bindgen`），并在 shell 中启用对应工具链（例如 `source <你的 rust-env.sh>` 或 `rustup target add wasm32-unknown-unknown`）。当前环境安装步骤见 `apps/web-rs/README.md`。
 
-构建：
+构建（先构建旧前端以提供样式/字体，再构建 web-rs；详见 `apps/web-rs/README.md`）：
 
-```powershell
-source C:/Users/1/.poc-tools/rust-env.sh
+```bash
+pnpm --filter @novel/web build
 node apps/web-rs/build.mjs
 ```
 
@@ -90,6 +90,8 @@ apps/web-rs/
 
 ## 5. 分批计划
 
+> 说明：下表为迁移期批次记录（2026-12-09 起），后续批次追加在 §5 下方。**当前交付状态以 [`apps/web-rs/README.md`](../../apps/web-rs/README.md) 为准**；本表 F7–F9 行已按当前交付对齐。
+
 | 批次 | 内容 | 状态 |
 |---|---|---|
 | **F0 骨架** | Leptos 工程、路由、API 客户端、落地页、书架列表/新建、项目壳、设置骨架 | 已完成（可运行；落地页/书架/新建作品/项目章节列表已实测） |
@@ -99,9 +101,9 @@ apps/web-rs/
 | **F4 面板 A** | 章节、大纲、时间线、笔记、参考书 | 已完成（含快照） |
 | **F5 面板 B** | 角色、地点、物品、事件、伏笔、 earmarks、批注 | 已完成（含角色合并、地点分配坐标） |
 | **F6 AI** | AI 对话、SSE、配置、技能库、插件管理、章节提案 | 已完成（提案确认会写入章节） |
-| **F7 可视化** | 关系图（SVG 自绘力导向）、地图（自绘 SVG）、统计、积分、搜索、导出 | 进行中（第二轮并行） |
-| **F8 插件 UI** | Rust 注册表 + 26 个内置插件 Web 面迁移 + iframe 兼容动态插件 | 骨架完成（注册表/内置描述/iframe 兼容层；面板内容仍待迁移） |
-| **F9 桌面** | Tauri 2 壳、更新器、打包，替换 Electron | 进行中（`apps/desktop-tauri` 骨架，与 Electron 并存） |
+| **F7 可视化** | 关系图（SVG 自绘力导向）、地图（自绘 SVG）、统计、积分、搜索、导出 | 已完成（见 `apps/web-rs/README.md` 与 `features/{graph,map,stats,credits,search,export}`） |
+| **F8 插件 UI** | Rust 注册表 + 内置插件 Web 面迁移 + iframe 兼容动态插件 | 已完成（注册表/7 个 Web 入口描述/iframe 兼容层；插件总数口径 26，见 `plugins-inventory.md`） |
+| **F9 桌面** | Tauri 2 壳、更新器、打包，替换 Electron | 已完成（`apps/desktop-tauri`：Tauri 2 为当前发布壳，更新器/打包已落地；未做项见其 README） |
 
 每批完成标准：`cargo check` 通过；页面可交互；与 React 版关键流程一致；文档更新。
 
@@ -118,7 +120,7 @@ F0 实测：Rust server 托管 `apps/web-rs/dist`，落地页、书架（读取 
 - 创作台：章节栏（新建/切换/重命名/重排/回收站）+ TipTap 编辑器，输入后 120ms 防抖 `PUT /chapters/:id`，实测正文与 43 字字数落库；切章重挂编辑器避免写回旧章。
 - 资料页签：大纲/时间线/笔记/参考书/快照/角色/地点/物品/事件/伏笔/书角/批注。
 - 设置：通用/外观/AI 配置（`GET/POST /ai/config`）/插件管理（`/plugin-manager`，503 可见）/更新探测。
-- 插件：Rust 注册表 + 7 个内置插件描述 + iframe 动态插件兼容层骨架。
+- 插件：Rust 注册表 + 7 个内置插件描述（现为 8 个，见 `builtin.rs`）+ iframe 动态插件兼容层骨架。
 
 当前验证：`cargo check --target wasm32-unknown-unknown` 0 error（仅未接线项的 dead_code 警告）；`verify:web:rs` PASS（含 CSP、`nm-engine.js`、Tailwind 产物检查）。
 
@@ -505,7 +507,7 @@ web-rs 漏了这一段。
 React 版插件通过 `ctx.registerProjectPanel/registerCommand/...` 注册扩展点，宿主用 React 组件渲染。Rust 版：
 
 - 定义 Rust 侧注册表（`features/plugins/registry.rs`）：面板、命令、设置区块、编辑器扩展、选区动作、能力。
-- **仓库内 26 个插件**的 Web 面逐批迁移为 Leptos 组件（F8）。
+- **仓库内 26 个插件**（口径见 `docs/architecture/plugins-inventory.md`；其中 7 个带 Web 入口）的 Web 面逐批迁移为 Leptos 组件（F8）。
 - **运行时第三方插件**无法把 React 组件编译进 WASM：保留一个隔离的 `iframe` 插件宿主，由 TS 侧提供与 `WebPluginContext` 等价的 postMessage 协议；这是兼容层，不影响内置插件全 Rust。
 - 服务端插件仍走 Bun sidecar（见后端文档）。
 

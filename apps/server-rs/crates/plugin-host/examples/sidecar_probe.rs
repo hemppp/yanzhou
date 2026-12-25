@@ -2,7 +2,7 @@
 //!
 //! ```bash
 //! # 运行时若 bun 不在 PATH，用 BUN_BIN 指定绝对路径
-//! BUN_BIN=C:/Users/1/.poc-tools/bun/bun.exe \
+//! BUN_BIN=/path/to/bun \
 //!     cargo run -p novel-plugin-host --example sidecar_probe
 //! ```
 //!

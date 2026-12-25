@@ -8,9 +8,9 @@
 //!   - `/chat-stream`：SSE（`data: {json}\n\n` + 15s `: keepalive` 心跳），
 //!       * 首帧 agent 身份帧；
 //!       * `enableAgent` + projectId → Agent 模式（`build_agent_messages`，
-//!         实体工具 + 章节读取 + `web_search`，15 轮上限）；
+//!         实体工具 + 章节读取 + `web_search`，轮数不设上限）；
 //!       * `enableTools` + projectId → `runChatAgentWithTools` 的完整流式
-//!         tool-calling 循环（工具 allowlist、tool_call/tool_result 帧、5 轮上限）；
+//!         tool-calling 循环（工具 allowlist、tool_call/tool_result 帧，轮数不设上限）；
 //!       * 否则 → `runChatAgentSimpleStream`（空正文自动重试一次）；
 //!       * `__mock__` 前缀消息返回固定的思考/正文演示流；
 //!       * 出错发 `{error:true,message}`，正常结束发 `{done:true}`。
@@ -511,8 +511,74 @@ fn stream_error_message(message: &str) -> String {
     let lower = message.to_ascii_lowercase();
     if lower.contains("abort") || message.contains("取消") {
         "请求已取消".to_string()
+    } else if lower.contains("timeout") || lower.contains("超时") || lower.contains("无响应") {
+        "AI 上游响应超时，请重试".to_string()
     } else {
         "流式对话失败".to_string()
+    }
+}
+
+// 首字/空闲默认 120s，工具执行默认 60s；均可用环境变量覆盖，便于弱网/慢模型调优。
+const DEFAULT_STREAM_IDLE_TIMEOUT_SECS: u64 = 120;
+const DEFAULT_TOOL_EXECUTION_TIMEOUT_SECS: u64 = 60;
+
+fn env_timeout(name: &str, default_secs: u64) -> Duration {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
+        .unwrap_or_else(|| Duration::from_secs(default_secs))
+}
+
+fn stream_idle_timeout() -> Duration {
+    env_timeout(
+        "AI_STREAM_IDLE_TIMEOUT_SECS",
+        DEFAULT_STREAM_IDLE_TIMEOUT_SECS,
+    )
+}
+
+fn tool_execution_timeout() -> Duration {
+    env_timeout(
+        "AI_TOOL_TIMEOUT_SECS",
+        DEFAULT_TOOL_EXECUTION_TIMEOUT_SECS,
+    )
+}
+
+/// 等待上游下一个事件；超过空闲/首字超时返回 `Upstream`，由 SSE 层发 error 帧。
+async fn next_stream_item<S>(
+    stream: &mut S,
+    idle_timeout: Duration,
+) -> Result<Option<S::Item>, StreamFailure>
+where
+    S: Stream + Unpin,
+{
+    match tokio::time::timeout(idle_timeout, stream.next()).await {
+        Ok(item) => Ok(item),
+        Err(_) => Err(StreamFailure::Upstream(format!(
+            "AI 上游 {} 秒无响应（首字/空闲超时）",
+            idle_timeout.as_secs()
+        ))),
+    }
+}
+
+/// 工具执行超时兜底：返回失败 `ToolResult`，让模型继续下一轮而不是整条流挂死。
+async fn execute_tool_with_timeout<F>(
+    future: F,
+    tool_call_id: &str,
+    tool_name: &str,
+    timeout: Duration,
+) -> ToolResult
+where
+    F: std::future::Future<Output = ToolResult>,
+{
+    match tokio::time::timeout(timeout, future).await {
+        Ok(result) => result,
+        Err(_) => ToolResult::failure(
+            tool_call_id,
+            tool_name,
+            format!("错误：工具执行超时（{} 秒）", timeout.as_secs()),
+        ),
     }
 }
 
@@ -530,6 +596,7 @@ async fn stream_model(
 ) -> Result<StreamOutcome, StreamFailure> {
     let max_tokens = options.max_tokens.unwrap_or(8192);
     let mut stream = Box::pin(client.complete_stream_with_options(messages, options));
+    let idle_timeout = stream_idle_timeout();
 
     let mut content = String::new();
     let mut deltas = Vec::new();
@@ -547,7 +614,7 @@ async fn stream_model(
                 }
                 continue;
             }
-            item = stream.next() => item,
+            item = next_stream_item(&mut stream, idle_timeout) => item?,
         };
         let Some(item) = item else {
             break;
@@ -664,6 +731,7 @@ async fn run_tools_stream(
     run_options: ToolsStreamOptions,
 ) -> Result<(), StreamFailure> {
     let allowed = crate::tool_runtime::allowed_names(&tool_definitions);
+    let tool_timeout = tool_execution_timeout();
     let options = || ChatOptions {
         temperature: Some(0.7),
         max_tokens: Some(8192),
@@ -766,49 +834,59 @@ async fn run_tools_stream(
                 continue;
             }
 
-            let result: ToolResult = if run_options.agent {
-                match tool_name.as_str() {
-                    name if name == crate::tool_runtime::WEB_SEARCH_TOOL_NAME => {
-                        let query = parsed
-                            .get("query")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        ToolResult::success(
-                            tool_call.id.clone(),
-                            tool_name.clone(),
-                            run_web_search(query).await,
-                        )
-                    }
-                    name if name == crate::tool_runtime::AGENT_READ_CHAPTER_TOOL_NAME => {
-                        ToolResult::success(
-                            tool_call.id.clone(),
-                            tool_name.clone(),
-                            run_agent_read_chapter(
-                                &run_options.db,
-                                &tool_context.project_id,
-                                &parsed,
+            let tool_future = async {
+                if run_options.agent {
+                    match tool_name.as_str() {
+                        name if name == crate::tool_runtime::WEB_SEARCH_TOOL_NAME => {
+                            let query = parsed
+                                .get("query")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            ToolResult::success(
+                                tool_call.id.clone(),
+                                tool_name.clone(),
+                                run_web_search(query).await,
                             )
-                            .await,
-                        )
+                        }
+                        name if name == crate::tool_runtime::AGENT_READ_CHAPTER_TOOL_NAME => {
+                            ToolResult::success(
+                                tool_call.id.clone(),
+                                tool_name.clone(),
+                                run_agent_read_chapter(
+                                    &run_options.db,
+                                    &tool_context.project_id,
+                                    &parsed,
+                                )
+                                .await,
+                            )
+                        }
+                        name if name == crate::tool_runtime::AGENT_LIST_CHAPTERS_TOOL_NAME => {
+                            ToolResult::success(
+                                tool_call.id.clone(),
+                                tool_name.clone(),
+                                run_agent_list_chapters(&run_options.db, &tool_context.project_id)
+                                    .await,
+                            )
+                        }
+                        _ => {
+                            registry
+                                .execute_for_call(&tool_name, &tool_call.id, parsed, &tool_context)
+                                .await
+                        }
                     }
-                    name if name == crate::tool_runtime::AGENT_LIST_CHAPTERS_TOOL_NAME => {
-                        ToolResult::success(
-                            tool_call.id.clone(),
-                            tool_name.clone(),
-                            run_agent_list_chapters(&run_options.db, &tool_context.project_id).await,
-                        )
-                    }
-                    _ => {
-                        registry
-                            .execute_for_call(&tool_name, &tool_call.id, parsed, &tool_context)
-                            .await
-                    }
+                } else {
+                    registry
+                        .execute_for_call(&tool_name, &tool_call.id, parsed, &tool_context)
+                        .await
                 }
-            } else {
-                registry
-                    .execute_for_call(&tool_name, &tool_call.id, parsed, &tool_context)
-                    .await
             };
+            let result = execute_tool_with_timeout(
+                tool_future,
+                &tool_call.id,
+                &tool_name,
+                tool_timeout,
+            )
+            .await;
 
             let mut event = json!({
                 "id": result.tool_call_id,
@@ -1052,22 +1130,42 @@ pub(crate) async fn heartbeat_loop(tx: mpsc::Sender<String>) {
     }
 }
 
-fn spawn_sse_task<F, Fut>(tx: mpsc::Sender<String>, cancel: watch::Receiver<bool>, task: F)
+fn spawn_sse_task<F, Fut>(
+    tx: mpsc::Sender<String>,
+    cancel: watch::Receiver<bool>,
+    mode: &'static str,
+    task: F,
+)
 where
     F: FnOnce(watch::Receiver<bool>) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<(), StreamFailure>> + Send + 'static,
 {
     tokio::spawn(async move {
+        let started = std::time::Instant::now();
+        tracing::info!(mode, "[chat-stream] 生成任务开始");
         let heartbeat = tokio::spawn(heartbeat_loop(tx.clone()));
         let result = task(cancel).await;
         heartbeat.abort();
+        let duration_ms = started.elapsed().as_millis();
         match result {
             Ok(()) => {
+                tracing::info!(mode, duration_ms, "[chat-stream] 生成完成，发送 done");
                 let _ = tx.send(encode_sse(&json!({ "done": true }))).await;
             }
-            Err(StreamFailure::Closed) => {}
+            Err(StreamFailure::Closed) => {
+                tracing::info!(
+                    mode,
+                    duration_ms,
+                    "[chat-stream] 客户端已断开，静默结束（不发送 error）"
+                );
+            }
             Err(StreamFailure::Upstream(message)) => {
-                tracing::warn!(error = %message, "[chat-stream] 流式对话失败");
+                tracing::warn!(
+                    mode,
+                    duration_ms,
+                    error = %message,
+                    "[chat-stream] 生成失败，发送 error"
+                );
                 let _ = tx
                     .send(encode_sse(&json!({
                         "error": true,
@@ -1137,14 +1235,29 @@ async fn chat_stream(
     body: Bytes,
 ) -> AppResult<Response> {
     let user_id = local_user_id(&state).await?;
+    tracing::info!(
+        user_id = %user_id,
+        body_bytes = body.len(),
+        "[chat-stream] 请求进入"
+    );
     let outcome = match guard_ai_call(&user_id).await {
         Ok(outcome) => outcome,
-        Err(response) => return Ok(response),
+        Err(response) => {
+            tracing::warn!(user_id = %user_id, "[chat-stream] 触发 AI 限流");
+            return Ok(response);
+        }
     };
 
-    let request = parse_chat_request(&body)?;
+    let request = match parse_chat_request(&body) {
+        Ok(request) => request,
+        Err(error) => {
+            tracing::warn!(user_id = %user_id, error = %error, "[chat-stream] 请求解析失败");
+            return Err(error);
+        }
+    };
 
     if feature_frozen(&state, &user_id, "chat").await {
+        tracing::info!(user_id = %user_id, "[chat-stream] 功能已关闭，返回 skipped");
         return Ok(success_json(
             json!({ "skipped": true, "reason": "功能已关闭" }),
             &outcome,
@@ -1166,6 +1279,7 @@ async fn chat_stream(
         .map(|message| message.starts_with("__mock__"))
         .unwrap_or(false)
     {
+        tracing::info!(user_id = %user_id, "[chat-stream] Mock 模式");
         let (tx, rx) = mpsc::channel::<String>(64);
         let (cancel_tx, _cancel_rx) = watch::channel(false);
         spawn_mock_stream(tx);
@@ -1206,11 +1320,34 @@ async fn chat_stream(
     };
 
     let input = request.to_input(enhanced_context, request.previous_chapters.clone());
+    tracing::info!(
+        mode,
+        project_id = %project_id,
+        user_message_chars = input
+            .user_message
+            .as_deref()
+            .map(|message| message.chars().count())
+            .unwrap_or(0),
+        history_len = input
+            .conversation_history
+            .as_ref()
+            .map(Vec::len)
+            .unwrap_or(0),
+        "[chat-stream] 请求开始"
+    );
 
     // 技能正文由插件在 Bun sidecar 中注册；取不到时为空串（与 TS 空表一致）。
     let skill_prompt = crate::skills::system_prompt_for(&state, input.skill_id.as_deref())
         .await
         .unwrap_or_default();
+
+    let client = match build_client(&state, &user_id).await {
+        Ok(client) => client,
+        Err(error) => {
+            tracing::warn!(mode, error = %error, "[chat-stream] 构建 AI 客户端失败");
+            return Err(error);
+        }
+    };
 
     let (tx, rx) = mpsc::channel::<String>(64);
     let (cancel_tx, cancel_rx) = watch::channel(false);
@@ -1218,7 +1355,6 @@ async fn chat_stream(
     let _ = tx.send(encode_sse(&agent_frame(mode))).await;
 
     if use_agent {
-        let client = build_client(&state, &user_id).await?;
         let registry = crate::tool_runtime::registry_for(&state.db, &state.config);
         let tool_definitions = crate::tool_runtime::agent_tool_definitions(&registry);
         let tool_context = ToolContext::new(project_id.clone()).with_user(user_id.clone());
@@ -1228,7 +1364,7 @@ async fn chat_stream(
             "[chat-stream] Agent 模式"
         );
         let task_tx = tx.clone();
-        spawn_sse_task(tx, cancel_rx, move |mut cancel| async move {
+        spawn_sse_task(tx, cancel_rx, "agent", move |mut cancel| async move {
             run_tools_stream(
                 &client,
                 messages,
@@ -1245,7 +1381,6 @@ async fn chat_stream(
             .await
         });
     } else if use_tools {
-        let client = build_client(&state, &user_id).await?;
         let registry = crate::tool_runtime::registry_for(&state.db, &state.config);
         let tool_definitions = crate::tool_runtime::chat_tool_definitions(&registry);
         let tool_context = ToolContext::new(project_id.clone()).with_user(user_id.clone());
@@ -1266,7 +1401,7 @@ async fn chat_stream(
             "[chat-stream] 工具模式"
         );
         let task_tx = tx.clone();
-        spawn_sse_task(tx, cancel_rx, move |mut cancel| async move {
+        spawn_sse_task(tx, cancel_rx, "tools", move |mut cancel| async move {
             run_tools_stream(
                 &client,
                 messages,
@@ -1283,10 +1418,9 @@ async fn chat_stream(
             .await
         });
     } else {
-        let client = build_client(&state, &user_id).await?;
         let messages = prompts::build_chat_messages_with_skill(&input, true, Some(&skill_prompt));
         let task_tx = tx.clone();
-        spawn_sse_task(tx, cancel_rx, move |mut cancel| async move {
+        spawn_sse_task(tx, cancel_rx, "chat", move |mut cancel| async move {
             run_simple_stream(&client, messages, &task_tx, &mut cancel).await
         });
     }
@@ -1370,5 +1504,47 @@ mod tests {
         assert_eq!(stream_error_message("operation aborted"), "请求已取消");
         assert_eq!(stream_error_message("请求已取消"), "请求已取消");
         assert_eq!(stream_error_message("boom"), "流式对话失败");
+    }
+
+    #[test]
+    fn error_frame_recognizes_timeout() {
+        assert_eq!(
+            stream_error_message("AI 上游 120 秒无响应（首字/空闲超时）"),
+            "AI 上游响应超时，请重试"
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_idle_timeout_errors_on_pending_stream() {
+        let mut stream = futures_util::stream::pending::<u8>();
+        let error = next_stream_item(&mut stream, Duration::from_millis(10))
+            .await
+            .unwrap_err();
+        match error {
+            StreamFailure::Upstream(message) => {
+                assert!(message.contains("无响应"), "{message}");
+            }
+            StreamFailure::Closed => panic!("pending stream 不应返回 Closed"),
+        }
+    }
+
+    #[tokio::test]
+    async fn tool_timeout_returns_failure_result() {
+        let result = execute_tool_with_timeout(
+            async {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                ToolResult::success("call", "slow", "ok")
+            },
+            "call",
+            "slow",
+            Duration::from_millis(10),
+        )
+        .await;
+        assert!(!result.success);
+        assert!(
+            result.result.contains("工具执行超时"),
+            "result={}",
+            result.result
+        );
     }
 }

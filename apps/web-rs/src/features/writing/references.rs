@@ -138,6 +138,10 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
     let edit_content = RwSignal::new(String::new());
     let edit_current_chapter = RwSignal::new(String::new());
 
+    // 阅读器：点开某本参考书后展示章节目录与正文（番茄藏书下载的书按章存放）。
+    let reading_id = RwSignal::new(None::<String>);
+    let reading_chapter = RwSignal::new(0usize);
+
     view! {
         <div
             class="h-full flex flex-col"
@@ -273,6 +277,11 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                     let book_content = book.content.clone();
                                     let book_current = book.current_chapter;
                                     let chapter_count = book.chapters.len();
+                                    let id_read = book.id.clone();
+                                    let book_chapters = book.chapters.clone();
+                                    let book_content_full = book.content.clone();
+                                    let has_reader =
+                                        !book.chapters.is_empty() || !book.content.trim().is_empty();
 
                                     view! {
                                         <div class="rounded-2xl border border-border bg-card p-3">
@@ -301,11 +310,38 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                             editing_id.set(Some(id_edit.clone()));
                                                         }
                                                     };
+                                                    if reading_id.get().as_deref() == Some(id_read.as_str()) {
+                                                        return render_reader(
+                                                            book_title.clone(),
+                                                            book_chapters.clone(),
+                                                            book_content_full.clone(),
+                                                            reading_id,
+                                                            reading_chapter,
+                                                        );
+                                                    }
                                                     view! {
                                                         <div class="flex items-start gap-2">
                                                             <div class="min-w-0 flex-1">
                                                                 <div class="flex flex-wrap items-center gap-2">
-                                                                    <span class="truncate text-sm font-semibold text-foreground">{book_title.clone()}</span>
+                                                                    {if has_reader {
+                                                                        let id_open = id_read.clone();
+                                                                        view! {
+                                                                            <button
+                                                                                class="truncate text-left text-sm font-semibold text-foreground hover:underline"
+                                                                                title="打开阅读"
+                                                                                on:click=move |_| {
+                                                                                    reading_chapter.set(0);
+                                                                                    reading_id.set(Some(id_open.clone()));
+                                                                                }
+                                                                            >
+                                                                                {book_title.clone()}
+                                                                            </button>
+                                                                        }
+                                                                            .into_any()
+                                                                    } else {
+                                                                        view! { <span class="truncate text-sm font-semibold text-foreground">{book_title.clone()}</span> }
+                                                                            .into_any()
+                                                                    }}
                                                                     {(!author.is_empty()).then(|| view! { <span class="text-xs text-muted-foreground">{author.clone()}</span> })}
                                                                     {(!source.is_empty()).then(|| view! { <span class="rounded px-1.5 py-0.5 text-xs bg-muted text-muted-foreground">{source.clone()}</span> })}
                                                                 </div>
@@ -319,6 +355,21 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                                 </Show>
                                                             </div>
                                                             <div class="flex shrink-0 items-center gap-1">
+                                                                {has_reader.then(|| {
+                                                                    let id_open = id_read.clone();
+                                                                    view! {
+                                                                        <button
+                                                                            class="rounded px-1.5 py-0.5 text-xs hover:bg-muted"
+                                                                            title="阅读章节"
+                                                                            on:click=move |_| {
+                                                                                reading_chapter.set(0);
+                                                                                reading_id.set(Some(id_open.clone()));
+                                                                            }
+                                                                        >
+                                                                            "阅读"
+                                                                        </button>
+                                                                    }
+                                                                })}
                                                                 <button class="rounded px-1.5 py-0.5 text-xs hover:bg-muted" title="编辑" on:click=start_edit>
                                                                     "编辑"
                                                                 </button>
@@ -347,7 +398,7 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
                                                                 </button>
                                                             </div>
                                                         </div>
-                                                    }
+                                                    }.into_any()
                                                 }
                                             >
                                                 <div class="space-y-2">
@@ -440,6 +491,129 @@ pub fn ReferencesPanel(project_id: String) -> impl IntoView {
             </div>
         </div>
     }
+}
+
+// ---------------------------------------------------------------------------
+// 阅读器
+// ---------------------------------------------------------------------------
+
+/// 参考书阅读器：左侧章节目录，右侧当前章正文；无分章时把整本正文当作「全文」。
+fn render_reader(
+    title: String,
+    chapters: Vec<ReferenceChapter>,
+    fallback_content: String,
+    reading_id: RwSignal<Option<String>>,
+    reading_chapter: RwSignal<usize>,
+) -> AnyView {
+    let mut list = chapters;
+    if list.is_empty() {
+        list.push(ReferenceChapter {
+            title: "全文".to_string(),
+            content: fallback_content,
+        });
+    }
+    let total = list.len().max(1);
+    let chapters_sv = StoredValue::new(list);
+    let title_sv = StoredValue::new(title);
+    let buttons = chapters_sv.with_value(|list| {
+        list.iter()
+            .enumerate()
+            .map(|(idx, chapter)| {
+                let label = if chapter.title.trim().is_empty() {
+                    format!("第 {} 章", idx + 1)
+                } else {
+                    chapter.title.clone()
+                };
+                let label_title = label.clone();
+                view! {
+                    <button
+                        type="button"
+                        class=move || if reading_chapter.get() == idx {
+                            "block w-full truncate rounded px-1.5 py-1 text-left text-xs bg-muted text-foreground"
+                        } else {
+                            "block w-full truncate rounded px-1.5 py-1 text-left text-xs text-muted-foreground hover:bg-muted/60"
+                        }
+                        title=label_title
+                        on:click=move |_| reading_chapter.set(idx)
+                    >
+                        {label}
+                    </button>
+                }
+            })
+            .collect_view()
+    });
+    view! {
+        <div class="space-y-2">
+            <div class="flex items-center gap-2">
+                <button
+                    type="button"
+                    class="rounded border border-border px-2 py-0.5 text-xs hover:bg-muted"
+                    on:click=move |_| reading_id.set(None)
+                >
+                    "← 返回"
+                </button>
+                <span class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                    {title_sv.get_value()}
+                </span>
+                <span class="shrink-0 text-xs text-muted-foreground">{format!("共 {total} 章")}</span>
+            </div>
+            <div class="flex gap-2">
+                <div class="w-40 shrink-0 max-h-80 overflow-y-auto rounded-lg border border-border p-1">
+                    {buttons}
+                </div>
+                <div class="min-w-0 flex-1 max-h-80 overflow-y-auto rounded-lg border border-border p-2">
+                    <div class="mb-1 text-xs font-medium text-foreground">
+                        {move || chapters_sv.with_value(|list| {
+                            list.get(reading_chapter.get())
+                                .map(|c| {
+                                    if c.title.trim().is_empty() {
+                                        format!("第 {} 章", reading_chapter.get() + 1)
+                                    } else {
+                                        c.title.clone()
+                                    }
+                                })
+                                .unwrap_or_default()
+                        })}
+                    </div>
+                    <div class="whitespace-pre-wrap text-xs leading-relaxed text-foreground/80">
+                        {move || chapters_sv.with_value(|list| {
+                            list.get(reading_chapter.get())
+                                .map(|c| c.content.clone())
+                                .unwrap_or_default()
+                        })}
+                    </div>
+                    <div class="mt-2 flex items-center justify-between gap-2">
+                        <button
+                            type="button"
+                            class="rounded border border-border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-40"
+                            disabled=move || reading_chapter.get() == 0
+                            on:click=move |_| reading_chapter.update(|i| *i = i.saturating_sub(1))
+                        >
+                            "上一章"
+                        </button>
+                        <span class="text-xs text-muted-foreground">
+                            {move || format!("{}/{}", reading_chapter.get().min(total - 1) + 1, total)}
+                        </span>
+                        <button
+                            type="button"
+                            class="rounded border border-border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-40"
+                            disabled=move || reading_chapter.get() + 1 >= total
+                            on:click=move |_| {
+                                reading_chapter.update(|i| {
+                                    if *i + 1 < total {
+                                        *i += 1;
+                                    }
+                                })
+                            }
+                        >
+                            "下一章"
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+        .into_any()
 }
 
 // ---------------------------------------------------------------------------

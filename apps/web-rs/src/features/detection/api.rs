@@ -403,12 +403,17 @@ pub fn character_body(
     project_id: &str,
     name: &str,
     description: &str,
-    chapter_order: i64,
+    chapter_id: Option<&str>,
     role: Option<&str>,
     appearance: Option<&str>,
     personality: Option<&str>,
     speech_style: Option<&str>,
 ) -> Value {
+    let chapters = chapter_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| json!([id]))
+        .unwrap_or_else(|| json!([]));
     let mut body = json!({
         "projectId": project_id,
         "name": name,
@@ -416,7 +421,7 @@ pub fn character_body(
         "aliases": [],
         "states": [],
         "relations": [],
-        "chapters": [chapter_order],
+        "chapters": chapters,
         "tags": ["AI识别"],
     });
     if let Some(map) = body.as_object_mut() {
@@ -545,4 +550,27 @@ pub fn html_to_text(html: &str) -> String {
         }
     }
     cleaned.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn character_body_stores_chapter_id_not_order() {
+        let body = character_body(
+            "project",
+            "Alice",
+            "desc",
+            Some(" chapter-1 "),
+            Some("protagonist"),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(body["chapters"], json!(["chapter-1"]));
+
+        let body = character_body("project", "Alice", "desc", None, None, None, None, None);
+        assert_eq!(body["chapters"], json!([]));
+    }
 }

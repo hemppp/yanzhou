@@ -1,12 +1,14 @@
 # 会员 / 创作工具（2026-12-10）
 
+> **状态：功能交付记录（2026-12-10）；§2 为历史记录（2026-12-13 移除）。** 现行用户向功能说明见 [`docs/features-detailed.md`](../features-detailed.md)。
+>
 > **2026-12-13 更新：会员体系已整体移除。** 不再有离线激活码、`/api/license*`
-> 接口与每日免费额度；AI / 联网搜索 / 内联续写均不限次，仅保留分钟级限流
+> 接口与每日免费额度；AI / 联网搜索 / Ghost 预判均不限次，仅保留分钟级限流
 > （AI 20 次/分、ghost 40 次/分）。本文档 §2 保留为历史记录，其余创作工具
 > 功能不受影响。
 >
 > 覆盖一次交付的 11 项功能，全部落在 **Rust 栈**（`apps/server-rs` + `apps/web-rs`）。
-> React 版（`apps/web` / `apps/plugins`）未改动 —— 它仍是 Electron 当前打包的那一套；
+> React 版（`apps/web` / `apps/plugins`）未改动 —— 它属于历史/回退实现（Electron 打包壳为历史/回退，当前默认发布壳为 Tauri 2）；
 > 注意其设置页的会员分区会因接口移除而失效。
 
 ## 1. 功能清单与落点
@@ -30,8 +32,8 @@
 **2026-12-13 按用户要求整体移除**，当前口径：
 
 - 不再有会员 / 激活码 / `/api/license*` / 每日额度；`novel_db::license` 与
-  `novel_db::quota` 模块、`scripts/issue-license.mjs` 一并删除。
-- AI（`/api/ai/*` 业务端点）、联网搜索、内联续写 ghost 全部**不限次**。
+  `novel_db::quota` 模块、`scripts/issue-license.mjs`（已删除）一并移除。
+- AI（`/api/ai/*` 业务端点）、联网搜索、Ghost 预判全部**不限次**。
 - 只保留**分钟级限流**（AI 20 次/分、ghost 40 次/分、搜索 10 次/分），
   用于防误触与滥用，不再有 403 `DAILY_QUOTA_EXCEEDED`。
 - 设置页不再有「会员」分区；主库 `plugin_kv` 里旧的 `novel.license` /
@@ -47,7 +49,7 @@ Rust 侧直接实现（不依赖 Bun sidecar），四个书源：
 | 书源 | 入口 | 备注 |
 |---|---|---|
 | 晋江 | `jjwxc.net/topten.php`（GBK） | 全站积分榜 / VIP 强推榜 |
-| 番茄 | `fanqienovel.com/rank*` | 防爬字体把常用字映射到私用区，解析后剔除 |
+| 番茄 | `fanqienovel.com/rank*` | 防爬字体把常用字映射到私用区，按官方 WOFF2 生成的字体映射解密还原（`apps/server-rs/crates/fanqie-protocol/src/font_map.rs`，362 条映射，扫榜 / 拆书共用） |
 | 七猫 | `qimao.com/paihang/*` | ⚠ 其 istio 网关把两个响应头拼在一行，严格 HTTP 客户端（reqwest）会拒绝整条响应；抓取失败给可读提示，不隐藏书源 |
 | 起点 | `m.qidian.com/rank/*` | 桌面站对非浏览器 UA 返回 JS 探针页；移动站是 SSR，可直接解析（不含作者） |
 

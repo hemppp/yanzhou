@@ -13,8 +13,16 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = 'F:/new1.2';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+if (process.argv.includes('--help') || process.argv.includes('-h')) {
+  console.log('用法: node scripts/verify/verify-all.mjs');
+  console.log('环境变量: VERIFY_NODE 指定用于 server 套件的 Node 24 可执行文件（默认当前 node）。');
+  process.exit(0);
+}
 /**
  * 步骤日志目录。
  * ★ 2026-10-17 修复：原先直接写 `<ROOT>/.workbuddy/`，但该目录是 WorkBuddy 工具时代
@@ -25,8 +33,8 @@ const ROOT = 'F:/new1.2';
  */
 const LOG_DIR = path.join(ROOT, '.workbuddy');
 fs.mkdirSync(LOG_DIR, { recursive: true });
-/** server 套件必须用这个 Node（ABI 137），没有就回退到 PATH 上的 node */
-const NODE24 = 'D:/ruanjian/node.24/node.exe';
+/** server 套件需要 Node 24（ABI 137）；优先 VERIFY_NODE，否则使用当前 node。 */
+const NODE24 = process.env.VERIFY_NODE || process.execPath;
 const NODE = fs.existsSync(NODE24) ? NODE24 : process.execPath;
 const VITEST = path.join(ROOT, 'node_modules', 'vitest', 'vitest.mjs');
 

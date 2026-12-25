@@ -1,5 +1,7 @@
 # AI 工作台「四看板全面图谱化」
 
+> **状态：历史快照（2026-09-15，React 版 AI 工作台改造记录）**。现行前端为 `apps/web-rs`（Leptos），Auto 工作台见 `apps/web-rs/src/features/auto/` 与 `apps/plugins/auto/novel.autowrite/`。本文中的 `apps/web/src/**` 路径为历史 React 实现。
+>
 > 2026-09-15 实施并真机验证。作者口径：「把手写那些可视化的 UI 替换到 AI 自动写作的详细内容上」
 > → 追问范围时选了「**全面改成图谱**」。
 

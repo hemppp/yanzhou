@@ -5,7 +5,7 @@
 //! 与 TS 的已知差异：TS 用 zod 校验，失败时返回 `VALIDATION_ERROR`；本实现统一返回
 //! 400 `BAD_REQUEST` + 中文提示。
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -29,6 +29,8 @@ pub fn router() -> Router<AppState> {
             "/api/references/{id}",
             get(get_book).put(update_book).delete(delete_book),
         )
+        // 整本参考书正文可能超过 Axum 默认 2MB（百万字级 + chapters 副本）。
+        .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
 }
 
 #[derive(Debug, FromRow)]

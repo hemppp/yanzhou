@@ -1,5 +1,7 @@
 # t6 · 对抗式 UI 评审（apps/web 外壳改造）
 
+> **状态：历史快照（2026-09/10，React 版外壳改造评审）。** 文中 `D:\t6work`、`D:\Temp`、`apps/web/src/**` 为本机历史路径/旧 React 实现；现行前端为 `apps/web-rs`，视觉规范以 `docs/design/yanzhou-visual-identity.md` 为准。
+>
 > 对比图：`D:\t6work\sbs-1to1.png`（上=参考图 1489×931，下=实现 1484×925，1:1 无缩放）；
 > 左栏对照 `D:\t6work\left-pair.png`，差值图 `D:\t6work\sbs-diff.png`。
 

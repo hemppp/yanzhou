@@ -4,7 +4,7 @@
 //! 相似角色自动合并（`POST /merge-similar`，移植 `character-merge-service.ts`）、
 //! 手动合并（`POST /:id/merge/:targetId`）。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -14,7 +14,7 @@ use novel_core::{AppError, AppResult};
 use novel_db::{db_ts_to_ms, now_ms, now_sec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::FromRow;
+use sqlx::{FromRow, SqliteConnection};
 
 use crate::common;
 use crate::AppState;
@@ -43,9 +43,17 @@ pub fn router() -> Router<AppState> {
             "/api/characters/{id}/relations/{target_id}",
             delete(remove_relation),
         )
+        .route(
+            "/api/characters/{id}/appearances",
+            get(list_character_appearances),
+        )
 }
 
-#[derive(Debug, FromRow)]
+const MAX_RELATIONS_PER_CHARACTER: usize = 200;
+const MAX_RELATION_TYPE_CHARS: usize = 64;
+const MAX_RELATION_DESCRIPTION_CHARS: usize = 1000;
+
+#[derive(Debug, Clone, FromRow)]
 struct CharacterRow {
     id: String,
     project_id: String,
@@ -90,6 +98,7 @@ struct Character {
     speech_style: Option<String>,
     states: Value,
     relations: Value,
+    back_relations: Value,
     chapters: Value,
     tags: Value,
     created_at: i64,
@@ -116,6 +125,7 @@ impl From<CharacterRow> for Character {
             speech_style: row.speech_style,
             states: common::parse_json_array(&row.states),
             relations: common::parse_json_array(&row.relations),
+            back_relations: json!([]),
             chapters: common::parse_json_array(&row.chapters),
             tags: common::parse_json_array(&row.tags),
             created_at: db_ts_to_ms(row.created_at),
@@ -127,6 +137,223 @@ impl From<CharacterRow> for Character {
 const SELECT_CHARACTER: &str = "SELECT id, project_id, name, aliases, thumbnail, color, role, \
      desire, fear, belief, weakness, appearance, personality, backstory, speech_style, states, \
      relations, chapters, tags, created_at, updated_at FROM characters";
+
+fn is_disallowed_relation_type_char(value: char) -> bool {
+    value.is_control()
+        || matches!(
+            value,
+            '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
+fn normalize_relation_type(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.chars().count() > MAX_RELATION_TYPE_CHARS
+        || value.chars().any(is_disallowed_relation_type_char)
+    {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+fn normalize_relation_direction(value: Option<&str>) -> String {
+    match value.map(|value| value.trim().to_ascii_lowercase()).as_deref() {
+        Some("from") => "from",
+        Some("to") => "to",
+        _ => "mutual",
+    }
+    .to_string()
+}
+
+fn truncated_chars(value: &str, max_chars: usize) -> String {
+    value.chars().take(max_chars).collect()
+}
+
+fn sanitize_relation(
+    owner_id: &str,
+    value: &Value,
+    valid_targets: &HashSet<String>,
+) -> Option<(String, Value)> {
+    if value.get("mirror").and_then(Value::as_bool) == Some(true)
+        || value.get("sourceId").is_some()
+    {
+        return None;
+    }
+
+    let target_id = value
+        .get("targetId")
+        .and_then(Value::as_str)?
+        .trim()
+        .to_string();
+    if target_id.is_empty() || target_id == owner_id || !valid_targets.contains(&target_id) {
+        return None;
+    }
+
+    let relation_type = normalize_relation_type(value.get("type")?.as_str()?)?;
+    let direction = normalize_relation_direction(value.get("direction").and_then(Value::as_str));
+
+    let mut relation = serde_json::Map::new();
+    relation.insert("targetId".to_string(), Value::String(target_id.clone()));
+    relation.insert("type".to_string(), Value::String(relation_type.clone()));
+    relation.insert("direction".to_string(), Value::String(direction));
+
+    if let Some(description) = value.get("description").and_then(Value::as_str) {
+        relation.insert(
+            "description".to_string(),
+            Value::String(truncated_chars(
+                description.trim(),
+                MAX_RELATION_DESCRIPTION_CHARS,
+            )),
+        );
+    }
+    if let Some(chapter) = value.get("chapter").filter(|value| value.is_number()) {
+        relation.insert("chapter".to_string(), chapter.clone());
+    }
+
+    Some((
+        format!("{target_id}\u{0}{relation_type}"),
+        Value::Object(relation),
+    ))
+}
+
+fn finalize_relations(relations: Vec<(String, Value)>) -> Vec<Value> {
+    let mut last_positions: HashMap<String, usize> = HashMap::new();
+    for (index, (key, _)) in relations.iter().enumerate() {
+        last_positions.insert(key.clone(), index);
+    }
+
+    let mut deduplicated: Vec<Value> = relations
+        .into_iter()
+        .enumerate()
+        .filter(|(index, (key, _))| last_positions.get(key) == Some(index))
+        .map(|(_, (_, value))| value)
+        .collect();
+    if deduplicated.len() > MAX_RELATIONS_PER_CHARACTER {
+        deduplicated.drain(0..deduplicated.len() - MAX_RELATIONS_PER_CHARACTER);
+    }
+    deduplicated
+}
+
+fn sanitize_relations(
+    owner_id: &str,
+    values: &[Value],
+    valid_targets: &HashSet<String>,
+) -> Vec<Value> {
+    finalize_relations(
+        values
+            .iter()
+            .filter_map(|value| sanitize_relation(owner_id, value, valid_targets))
+            .collect(),
+    )
+}
+
+fn sanitize_chapters(values: &[Value], valid_chapters: &HashSet<String>) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    values
+        .iter()
+        .filter_map(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| valid_chapters.contains(*value))
+        .filter(|value| seen.insert((*value).to_string()))
+        .map(|value| Value::String(value.to_string()))
+        .collect()
+}
+
+fn rewrite_relations_for_merge(
+    owner_id: &str,
+    values: &[Value],
+    merged_into: &HashMap<String, String>,
+    valid_targets: &HashSet<String>,
+) -> Vec<Value> {
+    let rewritten: Vec<Value> = values
+        .iter()
+        .filter_map(|relation| {
+            let mut relation = relation.as_object()?.clone();
+            let target_id = relation.get("targetId")?.as_str()?.to_string();
+            if let Some(primary_id) = merged_into.get(&target_id) {
+                relation.insert(
+                    "targetId".to_string(),
+                    Value::String(primary_id.clone()),
+                );
+            }
+            Some(Value::Object(relation))
+        })
+        .collect();
+    sanitize_relations(owner_id, &rewritten, valid_targets)
+}
+
+fn flipped_direction(direction: &str) -> &str {
+    match direction {
+        "from" => "to",
+        "to" => "from",
+        _ => "mutual",
+    }
+}
+
+fn back_relations_by_character(rows: &[CharacterRow]) -> HashMap<String, Vec<Value>> {
+    let mut back_relations: HashMap<String, Vec<Value>> = HashMap::new();
+    for row in rows {
+        for relation in json_array(row.relations.as_deref()) {
+            if relation.get("mirror").and_then(Value::as_bool) == Some(true)
+                || relation.get("sourceId").is_some()
+            {
+                continue;
+            }
+            let Some(target_id) = relation.get("targetId").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(relation_type) = relation.get("type").and_then(Value::as_str) else {
+                continue;
+            };
+            let direction = normalize_relation_direction(
+                relation.get("direction").and_then(Value::as_str),
+            );
+            let mut item = serde_json::Map::new();
+            item.insert("sourceId".to_string(), Value::String(row.id.clone()));
+            item.insert(
+                "targetId".to_string(),
+                Value::String(target_id.to_string()),
+            );
+            item.insert(
+                "type".to_string(),
+                Value::String(relation_type.to_string()),
+            );
+            item.insert(
+                "direction".to_string(),
+                Value::String(flipped_direction(&direction).to_string()),
+            );
+            if let Some(description) = relation.get("description") {
+                item.insert("description".to_string(), description.clone());
+            }
+            if let Some(chapter) = relation.get("chapter") {
+                item.insert("chapter".to_string(), chapter.clone());
+            }
+            item.insert("mirror".to_string(), Value::Bool(true));
+            back_relations
+                .entry(target_id.to_string())
+                .or_default()
+                .push(Value::Object(item));
+        }
+    }
+    back_relations
+}
+
+fn character_from_row_with_back_relations(
+    row: CharacterRow,
+    back_relations: &HashMap<String, Vec<Value>>,
+) -> Character {
+    let mut character = Character::from(row);
+    character.back_relations = back_relations
+        .get(&character.id)
+        .cloned()
+        .map(Value::Array)
+        .unwrap_or_else(|| json!([]));
+    character
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,6 +384,12 @@ struct SearchParams {
     q: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct RelationDeleteQuery {
+    #[serde(rename = "type")]
+    relation_type: Option<String>,
+}
+
 async fn list_characters(
     State(state): State<AppState>,
     Path(project_id): Path<String>,
@@ -168,7 +401,11 @@ async fn list_characters(
     .bind(&project_id)
     .fetch_all(&pool)
     .await?;
-    let data: Vec<Character> = rows.into_iter().map(Character::from).collect();
+    let back_relations = back_relations_by_character(&rows);
+    let data: Vec<Character> = rows
+        .into_iter()
+        .map(|row| character_from_row_with_back_relations(row, &back_relations))
+        .collect();
     Ok(Json(json!({ "data": data })))
 }
 
@@ -186,9 +423,10 @@ async fn search_characters(
     .fetch_all(&pool)
     .await?;
     let query = params.q.unwrap_or_default().to_lowercase();
+    let back_relations = back_relations_by_character(&rows);
     let data: Vec<Character> = rows
         .into_iter()
-        .map(Character::from)
+        .map(|row| character_from_row_with_back_relations(row, &back_relations))
         .filter(|character| matches_query(character, &query))
         .collect();
     Ok(Json(json!({ "data": data })))
@@ -221,10 +459,15 @@ async fn get_character(
 ) -> AppResult<Json<Value>> {
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
-    let row = fetch_character(&pool, &id)
-        .await?
+    let rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&rows);
+    let row = rows
+        .into_iter()
+        .find(|row| row.id == id)
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
-    Ok(Json(json!({ "data": Character::from(row) })))
+    Ok(Json(json!({
+        "data": character_from_row_with_back_relations(row, &back_relations)
+    })))
 }
 
 async fn create_character(
@@ -251,13 +494,44 @@ async fn create_character(
 
     let pool = common::open_project(&state, &project_id).await?;
     let id = common::resolve_entity_id(body.id.clone());
-    insert_character(&pool, &id, &project_id, &name, &body).await?;
-    let row = fetch_character(&pool, &id)
+    let valid_targets = project_character_ids(&pool, &project_id).await?;
+    let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+    let relations = sanitize_relations(
+        &id,
+        body.relations
+            .as_ref()
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        &valid_targets,
+    );
+    let chapters = sanitize_chapters(
+        body.chapters
+            .as_ref()
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        &valid_chapters,
+    );
+    insert_character(
+        &pool,
+        &id,
+        &project_id,
+        &name,
+        &body,
+        &relations,
+        &chapters,
+    )
+    .await?;
+    let row = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::internal("角色写入后读取失败"))?;
+    let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&all_rows);
+    let character = character_from_row_with_back_relations(row, &back_relations);
     // TS createCharacter 展开请求 DTO，未提供的可选字段是 undefined → 省略键。
     let data = common::omit_null_keys(
-        &Character::from(row),
+        &character,
         &[
             "thumbnail",
             "color",
@@ -284,7 +558,7 @@ async fn update_character(
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
 
-    let existing = fetch_character(&pool, &id).await?;
+    let existing = fetch_character(&pool, &project_id, &id).await?;
     let Some(existing) = existing else {
         // PUT upsert：不存在则按创建语义新建。
         let name = body
@@ -294,13 +568,45 @@ async fn update_character(
             .filter(|value| !value.is_empty())
             .ok_or_else(|| AppError::bad_request("角色名称不能为空"))?
             .to_string();
-        insert_character(&pool, &id, &project_id, &name, &body).await?;
-        let row = fetch_character(&pool, &id)
+        let valid_targets = project_character_ids(&pool, &project_id).await?;
+        let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+        let relations = sanitize_relations(
+            &id,
+            body.relations
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            &valid_targets,
+        );
+        let chapters = sanitize_chapters(
+            body.chapters
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            &valid_chapters,
+        );
+        insert_character(
+            &pool,
+            &id,
+            &project_id,
+            &name,
+            &body,
+            &relations,
+            &chapters,
+        )
+        .await?;
+        let row = fetch_character(&pool, &project_id, &id)
             .await?
             .ok_or_else(|| AppError::internal("角色写入后读取失败"))?;
+        let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+        let back_relations = back_relations_by_character(&all_rows);
         return Ok((
             StatusCode::CREATED,
-            Json(json!({ "data": Character::from(row) })),
+            Json(json!({
+                "data": character_from_row_with_back_relations(row, &back_relations)
+            })),
         ));
     };
 
@@ -308,15 +614,28 @@ async fn update_character(
         Some(value) if value.trim().is_empty() => {
             return Err(AppError::bad_request("角色名称不能为空"))
         }
-        Some(value) => value.to_string(),
+        Some(value) => value.trim().to_string(),
         None => existing.name,
+    };
+
+    let valid_targets = project_character_ids(&pool, &project_id).await?;
+    let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+    let relations = match body.relations.as_ref() {
+        Some(Value::Array(values)) => sanitize_relations(&id, values, &valid_targets),
+        Some(_) => Vec::new(),
+        None => json_array(existing.relations.as_deref()),
+    };
+    let chapters = match body.chapters.as_ref() {
+        Some(Value::Array(values)) => sanitize_chapters(values, &valid_chapters),
+        Some(_) => Vec::new(),
+        None => json_array(existing.chapters.as_deref()),
     };
 
     sqlx::query(
         "UPDATE characters SET name = ?, aliases = ?, thumbnail = ?, color = ?, role = ?, \
          desire = ?, fear = ?, belief = ?, weakness = ?, appearance = ?, personality = ?, \
          backstory = ?, speech_style = ?, states = ?, relations = ?, chapters = ?, tags = ?, \
-         updated_at = ? WHERE id = ?",
+         updated_at = ? WHERE id = ? AND project_id = ?",
     )
     .bind(&name)
     .bind(common::merge_json_field(&body.aliases, existing.aliases))
@@ -332,23 +651,25 @@ async fn update_character(
     .bind(body.backstory.or(existing.backstory))
     .bind(body.speech_style.or(existing.speech_style))
     .bind(common::merge_json_field(&body.states, existing.states))
-    .bind(common::merge_json_field(
-        &body.relations,
-        existing.relations,
-    ))
-    .bind(common::merge_json_field(&body.chapters, existing.chapters))
+    .bind(serde_json::to_string(&relations)?)
+    .bind(serde_json::to_string(&chapters)?)
     .bind(common::merge_json_field(&body.tags, existing.tags))
     .bind(now_sec())
     .bind(&id)
+    .bind(&project_id)
     .execute(&pool)
     .await?;
 
-    let row = fetch_character(&pool, &id)
+    let row = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
+    let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&all_rows);
     Ok((
         StatusCode::OK,
-        Json(json!({ "data": Character::from(row) })),
+        Json(json!({
+            "data": character_from_row_with_back_relations(row, &back_relations)
+        })),
     ))
 }
 
@@ -359,12 +680,44 @@ async fn delete_character(
 ) -> AppResult<Json<Value>> {
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
-    // TS service 为硬删除。
-    sqlx::query("DELETE FROM characters WHERE id = ?")
-        .bind(&id)
-        .execute(&pool)
+    let mut tx = pool.begin().await?;
+    let rows = fetch_all_character_rows_conn(&mut tx, &project_id).await?;
+    let mut removed_relations = 0usize;
+    for row in rows.iter().filter(|row| row.id != id) {
+        let relations = json_array(row.relations.as_deref());
+        let retained: Vec<Value> = relations
+            .iter()
+            .filter(|relation| relation.get("targetId").and_then(Value::as_str) != Some(id.as_str()))
+            .cloned()
+            .collect();
+        let removed = relations.len().saturating_sub(retained.len());
+        if removed == 0 {
+            continue;
+        }
+        removed_relations += removed;
+        sqlx::query(
+            "UPDATE characters SET relations = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+        )
+        .bind(serde_json::to_string(&Value::Array(retained))?)
+        .bind(now_sec())
+        .bind(&row.id)
+        .bind(&project_id)
+        .execute(&mut *tx)
         .await?;
-    Ok(Json(json!({ "data": { "success": true } })))
+    }
+
+    sqlx::query("DELETE FROM characters WHERE id = ? AND project_id = ?")
+        .bind(&id)
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(json!({
+        "data": {
+            "success": true,
+            "removedRelations": removed_relations
+        }
+    })))
 }
 
 async fn add_relation(
@@ -372,73 +725,245 @@ async fn add_relation(
     Path(id): Path<String>,
     headers: HeaderMap,
     Json(body): Json<Value>,
-) -> AppResult<Json<Value>> {
+) -> AppResult<(StatusCode, Json<Value>)> {
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
-    let existing = fetch_character(&pool, &id)
+    let existing = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
 
     let target_id = body
         .get("targetId")
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_string();
     if target_id.is_empty() {
         return Err(AppError::bad_request("缺少 targetId"));
     }
+    if target_id == id {
+        return Err(AppError::bad_request("不能建立与自身的关系"));
+    }
 
-    let mut relations = json_array(existing.relations.as_deref());
-    relations.push(body);
+    let raw_type = body
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let relation_type = normalize_relation_type(raw_type).ok_or_else(|| {
+        if raw_type.trim().is_empty() {
+            AppError::bad_request("关系类型不能为空")
+        } else if raw_type.trim().chars().count() > MAX_RELATION_TYPE_CHARS {
+            AppError::bad_request("关系类型过长")
+        } else {
+            AppError::bad_request("关系类型含非法字符")
+        }
+    })?;
+
+    let valid_targets = project_character_ids(&pool, &project_id).await?;
+    if !valid_targets.contains(&target_id) {
+        return Err(AppError::not_found("目标角色不存在"));
+    }
+
+    let mut relations = sanitize_relations(
+        &id,
+        &json_array(existing.relations.as_deref()),
+        &valid_targets,
+    );
+    let existing_index = relations.iter().position(|relation| {
+        relation.get("targetId").and_then(Value::as_str) == Some(target_id.as_str())
+            && relation.get("type").and_then(Value::as_str) == Some(relation_type.as_str())
+    });
+
+    let direction = normalize_relation_direction(body.get("direction").and_then(Value::as_str));
+    let status = if let Some(index) = existing_index {
+        let relation = relations[index]
+            .as_object_mut()
+            .ok_or_else(|| AppError::internal("关系数据格式错误"))?;
+        relation.insert("direction".to_string(), Value::String(direction));
+        if let Some(description) = body.get("description") {
+            match description.as_str() {
+                Some(description) => {
+                    relation.insert(
+                        "description".to_string(),
+                        Value::String(truncated_chars(
+                            description.trim(),
+                            MAX_RELATION_DESCRIPTION_CHARS,
+                        )),
+                    );
+                }
+                None => {
+                    relation.remove("description");
+                }
+            }
+        }
+        if let Some(chapter) = body.get("chapter") {
+            if chapter.is_number() {
+                relation.insert("chapter".to_string(), chapter.clone());
+            } else {
+                relation.remove("chapter");
+            }
+        }
+        StatusCode::OK
+    } else {
+        if relations.len() >= MAX_RELATIONS_PER_CHARACTER {
+            return Err(AppError::bad_request("关系数量已达上限"));
+        }
+        let mut relation = serde_json::Map::new();
+        relation.insert("targetId".to_string(), Value::String(target_id));
+        relation.insert("type".to_string(), Value::String(relation_type));
+        relation.insert("direction".to_string(), Value::String(direction));
+        if let Some(description) = body.get("description").and_then(Value::as_str) {
+            relation.insert(
+                "description".to_string(),
+                Value::String(truncated_chars(
+                    description.trim(),
+                    MAX_RELATION_DESCRIPTION_CHARS,
+                )),
+            );
+        }
+        if let Some(chapter) = body.get("chapter").filter(|value| value.is_number()) {
+            relation.insert("chapter".to_string(), chapter.clone());
+        }
+        relations.push(Value::Object(relation));
+        StatusCode::CREATED
+    };
+
     let serialized = serde_json::to_string(&Value::Array(relations))?;
-    sqlx::query("UPDATE characters SET relations = ?, updated_at = ? WHERE id = ?")
+    sqlx::query(
+        "UPDATE characters SET relations = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+    )
         .bind(serialized)
         .bind(now_sec())
         .bind(&id)
+        .bind(&project_id)
         .execute(&pool)
         .await?;
 
-    let row = fetch_character(&pool, &id)
+    let row = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
-    Ok(Json(json!({ "data": Character::from(row) })))
+    let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&all_rows);
+    Ok((
+        status,
+        Json(json!({
+            "data": character_from_row_with_back_relations(row, &back_relations)
+        })),
+    ))
 }
 
 async fn remove_relation(
     State(state): State<AppState>,
     Path((id, target_id)): Path<(String, String)>,
     headers: HeaderMap,
+    Query(query): Query<RelationDeleteQuery>,
 ) -> AppResult<Json<Value>> {
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
-    let existing = fetch_character(&pool, &id)
+    let existing = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
     if target_id.is_empty() {
         return Err(AppError::bad_request("缺少 targetId"));
     }
+    let relation_type = query
+        .relation_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
 
-    let relations: Vec<Value> = json_array(existing.relations.as_deref())
+    let original_relations = json_array(existing.relations.as_deref());
+    let relations: Vec<Value> = original_relations
+        .iter()
         .into_iter()
         .filter(|relation| {
-            relation
-                .get("targetId")
-                .and_then(Value::as_str)
-                .map(|value| value != target_id)
-                .unwrap_or(true)
+            if relation.get("targetId").and_then(Value::as_str) != Some(target_id.as_str()) {
+                return true;
+            }
+            relation_type.is_some_and(|wanted| {
+                relation.get("type").and_then(Value::as_str) != Some(wanted)
+            })
         })
+        .cloned()
         .collect();
-    let serialized = serde_json::to_string(&Value::Array(relations))?;
-    sqlx::query("UPDATE characters SET relations = ?, updated_at = ? WHERE id = ?")
+    let deleted_count = original_relations.len().saturating_sub(relations.len());
+    if deleted_count > 0 {
+        let serialized = serde_json::to_string(&Value::Array(relations))?;
+        sqlx::query(
+            "UPDATE characters SET relations = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+        )
         .bind(serialized)
         .bind(now_sec())
         .bind(&id)
+        .bind(&project_id)
         .execute(&pool)
         .await?;
+    }
 
-    let row = fetch_character(&pool, &id)
+    let row = fetch_character(&pool, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
-    Ok(Json(json!({ "data": Character::from(row) })))
+    let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&all_rows);
+    Ok(Json(json!({
+        "data": character_from_row_with_back_relations(row, &back_relations),
+        "meta": { "deletedCount": deleted_count }
+    })))
+}
+
+#[derive(Debug, FromRow)]
+struct AppearanceChapterRow {
+    id: String,
+    title: String,
+    #[sqlx(rename = "order")]
+    order: i64,
+    word_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CharacterAppearance {
+    chapter_id: String,
+    order: i64,
+    title: String,
+    word_count: i64,
+}
+
+async fn list_character_appearances(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    let project_id = common::extract_project_id(&headers, None);
+    let pool = common::open_project(&state, &project_id).await?;
+    let character = fetch_character(&pool, &project_id, &id)
+        .await?
+        .ok_or_else(|| AppError::not_found("角色不存在"))?;
+
+    let chapter_ids: HashSet<String> = json_array(character.chapters.as_deref())
+        .into_iter()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect();
+
+    let rows = sqlx::query_as::<_, AppearanceChapterRow>(
+        "SELECT id, title, \"order\", word_count FROM chapters \
+         WHERE project_id = ? AND deleted_at IS NULL \
+         ORDER BY \"order\" ASC, created_at ASC",
+    )
+    .bind(&project_id)
+    .fetch_all(&pool)
+    .await?;
+    let appearances: Vec<CharacterAppearance> = rows
+        .into_iter()
+        .filter(|row| chapter_ids.contains(&row.id))
+        .map(|row| CharacterAppearance {
+            chapter_id: row.id,
+            order: row.order,
+            title: row.title,
+            word_count: row.word_count,
+        })
+        .collect();
+    Ok(Json(json!({ "data": appearances })))
 }
 
 // ---------------------------------------------------------------------------
@@ -465,11 +990,9 @@ struct MergeCharacter {
     speech_style: Option<String>,
     states: Vec<Value>,
     relations: Vec<Value>,
-    /// TS 只保留 `typeof === 'number'` 的章节。
     chapters: Vec<Value>,
     tags: Vec<Value>,
     created_at: i64,
-    updated_at: i64,
 }
 
 impl From<CharacterRow> for MergeCharacter {
@@ -492,12 +1015,9 @@ impl From<CharacterRow> for MergeCharacter {
             speech_style: row.speech_style,
             states: json_values(&row.states),
             relations: json_values(&row.relations),
-            // 原始值保留；仅在真正合并时按 TS 过滤 `typeof === 'number'`，
-            // 这样未参与合并的角色回写时不会丢失异常数据。
             chapters: json_values(&row.chapters),
             tags: json_values(&row.tags),
             created_at: db_ts_to_ms(row.created_at),
-            updated_at: db_ts_to_ms(row.updated_at),
         }
     }
 }
@@ -513,32 +1033,6 @@ fn json_string_values(raw: &Option<String>) -> Vec<String> {
         .into_iter()
         .filter_map(|value| value.as_str().map(str::to_string))
         .collect()
-}
-
-fn character_json(character: &MergeCharacter) -> Value {
-    json!({
-        "id": character.id,
-        "projectId": character.project_id,
-        "name": character.name,
-        "aliases": character.aliases,
-        "thumbnail": character.thumbnail,
-        "color": character.color,
-        "role": character.role,
-        "desire": character.desire,
-        "fear": character.fear,
-        "belief": character.belief,
-        "weakness": character.weakness,
-        "appearance": character.appearance,
-        "personality": character.personality,
-        "backstory": character.backstory,
-        "speechStyle": character.speech_style,
-        "states": character.states,
-        "relations": character.relations,
-        "chapters": character.chapters,
-        "tags": character.tags,
-        "createdAt": character.created_at,
-        "updatedAt": character.updated_at,
-    })
 }
 
 /// 物品内存表示（仅合并流程使用；字段与 `items.rs` 的 `Item` 序列化一致）。
@@ -841,24 +1335,19 @@ fn merge_two_characters(primary: &MergeCharacter, secondary: &MergeCharacter) ->
     }
     aliases.retain(|alias| alias != &primary.name);
 
-    // 章节：并集后按数值升序。
+    // 章节：章节 id 并集，保持主角色在前并去重。
     let mut chapters: Vec<Value> = Vec::new();
     for chapter in primary.chapters.iter().chain(secondary.chapters.iter()) {
-        if !chapter.is_number() {
+        let Some(chapter_id) = chapter.as_str() else {
             continue;
-        }
-        let duplicate = chapters.iter().any(|existing| {
-            existing.as_f64().map(f64::to_bits) == chapter.as_f64().map(f64::to_bits)
-        });
+        };
+        let duplicate = chapters
+            .iter()
+            .any(|existing| existing.as_str() == Some(chapter_id));
         if !duplicate {
             chapters.push(chapter.clone());
         }
     }
-    chapters.sort_by(|a, b| {
-        a.as_f64()
-            .unwrap_or(0.0)
-            .total_cmp(&b.as_f64().unwrap_or(0.0))
-    });
 
     // 标签：并集（保持首次出现顺序）。
     let mut tags: Vec<Value> = Vec::new();
@@ -881,11 +1370,15 @@ fn merge_two_characters(primary: &MergeCharacter, secondary: &MergeCharacter) ->
         }
     }
 
-    // 关系：以 targetId 为键；重复目标拼接 description；最后移除指向自身的关系。
+    // 关系：以 (targetId, type) 为键；重复键拼接 description；最后移除指向自身/被合并角色的关系。
     let mut relation_keys: Vec<Option<String>> = Vec::new();
     let mut relations: Vec<Value> = Vec::new();
     for relation in primary.relations.iter().chain(secondary.relations.iter()) {
-        let key = relation_target_id(relation).map(str::to_string);
+        let key = relation_target_id(relation).and_then(|target_id| {
+            relation_type_value(relation).map(|relation_type| {
+                format!("{target_id}\u{0}{relation_type}")
+            })
+        });
         match relation_keys.iter().position(|existing| existing == &key) {
             Some(index) => {
                 let description = relation
@@ -954,7 +1447,6 @@ fn merge_two_characters(primary: &MergeCharacter, secondary: &MergeCharacter) ->
         chapters,
         tags,
         created_at: primary.created_at,
-        updated_at: now_ms(),
     }
 }
 
@@ -967,6 +1459,10 @@ fn state_field_key(state: &Value) -> Option<String> {
 
 fn relation_target_id(relation: &Value) -> Option<&str> {
     relation.get("targetId").and_then(Value::as_str)
+}
+
+fn relation_type_value(relation: &Value) -> Option<&str> {
+    relation.get("type").and_then(Value::as_str)
 }
 
 /// JS 模板字符串中单个值的字符串化（用于去重键）。
@@ -1102,9 +1598,14 @@ fn union_find_union(parent: &mut [usize], a: usize, b: usize) {
 fn merge_similar(
     characters: &[MergeCharacter],
     items: &mut Vec<MergeItem>,
-) -> (Vec<MergeCharacter>, usize, Vec<Value>) {
+) -> (
+    Vec<MergeCharacter>,
+    usize,
+    Vec<Value>,
+    HashMap<String, String>,
+) {
     if characters.len() < 2 {
-        return (characters.to_vec(), 0, Vec::new());
+        return (characters.to_vec(), 0, Vec::new(), HashMap::new());
     }
 
     let mut parent: Vec<usize> = (0..characters.len()).collect();
@@ -1129,6 +1630,7 @@ fn merge_similar(
     let mut merged: Vec<MergeCharacter> = Vec::new();
     let mut merge_count = 0usize;
     let mut merge_log: Vec<Value> = Vec::new();
+    let mut merged_into: HashMap<String, String> = HashMap::new();
 
     for (_, group) in groups {
         if group.len() == 1 {
@@ -1150,6 +1652,7 @@ fn merge_similar(
                 continue;
             }
             result = merge_two_characters(&result, &characters[member]);
+            merged_into.insert(characters[member].id.clone(), primary.id.clone());
             update_item_holders_for_merge(items, &characters[member].id, &primary.id);
             merge_log.push(json!({
                 "from": characters[member].name,
@@ -1160,11 +1663,11 @@ fn merge_similar(
         merged.push(result);
     }
 
-    (merged, merge_count, merge_log)
+    (merged, merge_count, merge_log, merged_into)
 }
 
 async fn save_merged_character(
-    pool: &sqlx::SqlitePool,
+    conn: &mut SqliteConnection,
     character: &MergeCharacter,
     updated_at: i64,
 ) -> AppResult<()> {
@@ -1172,7 +1675,7 @@ async fn save_merged_character(
         "UPDATE characters SET project_id = ?, name = ?, aliases = ?, thumbnail = ?, color = ?, \
          role = ?, desire = ?, fear = ?, belief = ?, weakness = ?, appearance = ?, personality = ?, \
          backstory = ?, speech_style = ?, states = ?, relations = ?, chapters = ?, tags = ?, \
-         updated_at = ? WHERE id = ?",
+         updated_at = ? WHERE id = ? AND project_id = ?",
     )
     .bind(&character.project_id)
     .bind(&character.name)
@@ -1194,20 +1697,21 @@ async fn save_merged_character(
     .bind(serde_json::to_string(&character.tags)?)
     .bind(updated_at)
     .bind(&character.id)
-    .execute(pool)
+    .bind(&character.project_id)
+    .execute(conn)
     .await?;
     Ok(())
 }
 
 async fn save_merged_item(
-    pool: &sqlx::SqlitePool,
+    conn: &mut SqliteConnection,
     item: &MergeItem,
     updated_at: i64,
 ) -> AppResult<()> {
     sqlx::query(
         "UPDATE items SET project_id = ?, name = ?, type = ?, description = ?, thumbnail = ?, \
          color = ?, credit_price = ?, states = ?, holders = ?, current_holders = ?, relations = ?, \
-         chapters = ?, tags = ?, updated_at = ? WHERE id = ?",
+         chapters = ?, tags = ?, updated_at = ? WHERE id = ? AND project_id = ?",
     )
     .bind(&item.project_id)
     .bind(&item.name)
@@ -1224,7 +1728,8 @@ async fn save_merged_item(
     .bind(serde_json::to_string(&item.tags)?)
     .bind(updated_at)
     .bind(&item.id)
-    .execute(pool)
+    .bind(&item.project_id)
+    .execute(conn)
     .await?;
     Ok(())
 }
@@ -1236,52 +1741,70 @@ async fn merge_similar_characters(
 ) -> AppResult<Json<Value>> {
     let project_id = common::extract_project_id(&headers, None);
     let pool = common::open_project(&state, &project_id).await?;
-
-    let character_rows = sqlx::query_as::<_, CharacterRow>(&format!(
-        "{SELECT_CHARACTER} WHERE project_id = ?"
-    ))
-    .bind(&project_id)
-    .fetch_all(&pool)
-    .await?;
-    let item_rows = sqlx::query_as::<_, MergeItemRow>(&format!(
-        "{SELECT_MERGE_ITEM} WHERE project_id = ?"
-    ))
-    .bind(&project_id)
-    .fetch_all(&pool)
-    .await?;
+    let mut tx = pool.begin().await?;
+    let character_rows = fetch_all_character_rows_conn(&mut tx, &project_id).await?;
+    let item_rows = fetch_all_merge_items_conn(&mut tx, &project_id).await?;
 
     let characters: Vec<MergeCharacter> = character_rows.into_iter().map(Into::into).collect();
     let original_ids: Vec<String> = characters.iter().map(|c| c.id.clone()).collect();
     let mut items: Vec<MergeItem> = item_rows.into_iter().map(Into::into).collect();
 
-    let (merged_characters, merge_count, merge_log) = merge_similar(&characters, &mut items);
+    let (mut merged_characters, merge_count, merge_log, merged_into) =
+        merge_similar(&characters, &mut items);
 
-    let merged_ids: HashSet<&str> = merged_characters.iter().map(|c| c.id.as_str()).collect();
+    let merged_ids: HashSet<String> = merged_characters
+        .iter()
+        .map(|character| character.id.clone())
+        .collect();
     let deleted_ids: Vec<String> = original_ids
         .into_iter()
-        .filter(|id| !merged_ids.contains(id.as_str()))
+        .filter(|id| !merged_ids.contains(id))
         .collect();
+    let valid_chapters = project_chapter_ids_conn(&mut tx, &project_id).await?;
+    for character in &mut merged_characters {
+        character.relations = rewrite_relations_for_merge(
+            &character.id,
+            &character.relations,
+            &merged_into,
+            &merged_ids,
+        );
+        character.chapters = sanitize_chapters(&character.chapters, &valid_chapters);
+    }
 
     // TS 路由对 result.mergedCharacters 逐个 updateCharacter（含未合并的单角色）。
     for character in &merged_characters {
-        save_merged_character(&pool, character, now_sec()).await?;
+        save_merged_character(&mut tx, character, now_sec()).await?;
     }
     for id in &deleted_ids {
-        sqlx::query("DELETE FROM characters WHERE id = ?")
+        sqlx::query("DELETE FROM characters WHERE id = ? AND project_id = ?")
             .bind(id)
-            .execute(&pool)
+            .bind(&project_id)
+            .execute(&mut *tx)
             .await?;
     }
     // 与 TS 一致：合并后的完整物品列表全部回写。
     for item in &items {
-        save_merged_item(&pool, item, now_sec()).await?;
+        save_merged_item(&mut tx, item, now_sec()).await?;
     }
+    tx.commit().await?;
 
+    let final_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&final_rows);
+    let merged_responses: Vec<Character> = merged_characters
+        .iter()
+        .filter_map(|character| {
+            final_rows
+                .iter()
+                .find(|row| row.id == character.id)
+                .cloned()
+                .map(|row| character_from_row_with_back_relations(row, &back_relations))
+        })
+        .collect();
     Ok(Json(json!({
         "data": {
             "mergeCount": merge_count,
             "mergeLog": merge_log,
-            "mergedCharacters": merged_characters.iter().map(character_json).collect::<Vec<_>>(),
+            "mergedCharacters": merged_responses,
             "mergedItems": items.iter().map(item_json).collect::<Vec<_>>(),
         }
     })))
@@ -1307,21 +1830,18 @@ async fn merge_character_into(
         Some(_) => return Err(AppError::validation("请求参数验证失败")),
     };
 
-    let character_a = fetch_character(&pool, &id)
+    let mut tx = pool.begin().await?;
+    let character_a = fetch_character_conn(&mut tx, &project_id, &id)
         .await?
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
-    let character_b = fetch_character(&pool, &target_id)
+    let character_b = fetch_character_conn(&mut tx, &project_id, &target_id)
         .await?
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
+    let all_rows = fetch_all_character_rows_conn(&mut tx, &project_id).await?;
     let character_a: MergeCharacter = character_a.into();
     let character_b: MergeCharacter = character_b.into();
 
-    let item_rows = sqlx::query_as::<_, MergeItemRow>(&format!(
-        "{SELECT_MERGE_ITEM} WHERE project_id = ?"
-    ))
-    .bind(&project_id)
-    .fetch_all(&pool)
-    .await?;
+    let item_rows = fetch_all_merge_items_conn(&mut tx, &project_id).await?;
     let mut items: Vec<MergeItem> = item_rows.into_iter().map(Into::into).collect();
 
     let primary = pick_primary_character(&character_a, &character_b);
@@ -1333,31 +1853,68 @@ async fn merge_character_into(
     let primary_id = primary.id.clone();
     let secondary_id = secondary.id.clone();
 
-    let merged = merge_two_characters(primary, secondary);
+    let mut merged = merge_two_characters(primary, secondary);
     let changed = update_item_holders_for_merge(&mut items, &secondary_id, &primary_id);
-
-    save_merged_character(&pool, &merged, now_sec()).await?;
+    let mut valid_targets: HashSet<String> = all_rows.iter().map(|row| row.id.clone()).collect();
     if delete_merged {
-        sqlx::query("DELETE FROM characters WHERE id = ?")
+        valid_targets.remove(&secondary_id);
+    }
+    let valid_chapters = project_chapter_ids_conn(&mut tx, &project_id).await?;
+    let merged_into = HashMap::from([(secondary_id.clone(), primary_id.clone())]);
+    merged.relations = rewrite_relations_for_merge(
+        &merged.id,
+        &merged.relations,
+        &merged_into,
+        &valid_targets,
+    );
+    merged.chapters = sanitize_chapters(&merged.chapters, &valid_chapters);
+
+    save_merged_character(&mut tx, &merged, now_sec()).await?;
+    for row in all_rows
+        .iter()
+        .filter(|row| row.id != primary_id && (!delete_merged || row.id != secondary_id))
+    {
+        let original = json_array(row.relations.as_deref());
+        let rewritten =
+            rewrite_relations_for_merge(&row.id, &original, &merged_into, &valid_targets);
+        if rewritten != original {
+            sqlx::query(
+                "UPDATE characters SET relations = ?, updated_at = ? \
+                 WHERE id = ? AND project_id = ?",
+            )
+            .bind(serde_json::to_string(&Value::Array(rewritten))?)
+            .bind(now_sec())
+            .bind(&row.id)
+            .bind(&project_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    if delete_merged {
+        sqlx::query("DELETE FROM characters WHERE id = ? AND project_id = ?")
             .bind(&secondary_id)
-            .execute(&pool)
+            .bind(&project_id)
+            .execute(&mut *tx)
             .await?;
     }
     for (item, changed) in items.iter().zip(changed) {
         if changed {
-            save_merged_item(&pool, item, now_sec()).await?;
+            save_merged_item(&mut tx, item, now_sec()).await?;
         }
     }
+    tx.commit().await?;
 
-    let result_row = fetch_character(&pool, &primary_id)
+    let result_row = fetch_character(&pool, &project_id, &primary_id)
         .await?
         .ok_or_else(|| AppError::internal("角色合并后读取失败"))?;
+    let final_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&final_rows);
 
     Ok(Json(json!({
         "data": {
             "primaryId": primary_id,
             "deletedId": if delete_merged { json!(secondary_id) } else { Value::Null },
-            "character": Character::from(result_row),
+            "character": character_from_row_with_back_relations(result_row, &back_relations),
             "mergedItems": items.iter().map(item_json).collect::<Vec<_>>(),
         }
     })))
@@ -1369,6 +1926,8 @@ async fn insert_character(
     project_id: &str,
     name: &str,
     body: &CharacterInput,
+    relations: &[Value],
+    chapters: &[Value],
 ) -> AppResult<()> {
     let now = now_sec();
     sqlx::query(
@@ -1393,8 +1952,8 @@ async fn insert_character(
     .bind(&body.backstory)
     .bind(&body.speech_style)
     .bind(common::json_or_default(&body.states, "[]"))
-    .bind(common::json_or_default(&body.relations, "[]"))
-    .bind(common::json_or_default(&body.chapters, "[]"))
+    .bind(serde_json::to_string(&Value::Array(relations.to_vec()))?)
+    .bind(serde_json::to_string(&Value::Array(chapters.to_vec()))?)
     .bind(common::json_or_default(&body.tags, "[]"))
     .bind(now)
     .bind(now)
@@ -1405,13 +1964,104 @@ async fn insert_character(
 
 async fn fetch_character(
     pool: &sqlx::SqlitePool,
+    project_id: &str,
     id: &str,
 ) -> AppResult<Option<CharacterRow>> {
-    let row = sqlx::query_as::<_, CharacterRow>(&format!("{SELECT_CHARACTER} WHERE id = ?"))
+    let row = sqlx::query_as::<_, CharacterRow>(&format!(
+        "{SELECT_CHARACTER} WHERE id = ? AND project_id = ?"
+    ))
         .bind(id)
+        .bind(project_id)
         .fetch_optional(pool)
         .await?;
     Ok(row)
+}
+
+async fn fetch_character_conn(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+    id: &str,
+) -> AppResult<Option<CharacterRow>> {
+    let row = sqlx::query_as::<_, CharacterRow>(&format!(
+        "{SELECT_CHARACTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(id)
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row)
+}
+
+async fn fetch_all_character_rows(
+    pool: &sqlx::SqlitePool,
+    project_id: &str,
+) -> AppResult<Vec<CharacterRow>> {
+    let rows = sqlx::query_as::<_, CharacterRow>(&format!(
+        "{SELECT_CHARACTER} WHERE project_id = ?"
+    ))
+    .bind(project_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+async fn fetch_all_character_rows_conn(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+) -> AppResult<Vec<CharacterRow>> {
+    let rows = sqlx::query_as::<_, CharacterRow>(&format!(
+        "{SELECT_CHARACTER} WHERE project_id = ?"
+    ))
+    .bind(project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows)
+}
+
+async fn project_character_ids(
+    pool: &sqlx::SqlitePool,
+    project_id: &str,
+) -> AppResult<HashSet<String>> {
+    let ids = sqlx::query_scalar("SELECT id FROM characters WHERE project_id = ?")
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn project_chapter_ids(
+    pool: &sqlx::SqlitePool,
+    project_id: &str,
+) -> AppResult<HashSet<String>> {
+    let ids = sqlx::query_scalar("SELECT id FROM chapters WHERE project_id = ?")
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn project_chapter_ids_conn(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+) -> AppResult<HashSet<String>> {
+    let ids = sqlx::query_scalar("SELECT id FROM chapters WHERE project_id = ?")
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn fetch_all_merge_items_conn(
+    conn: &mut SqliteConnection,
+    project_id: &str,
+) -> AppResult<Vec<MergeItemRow>> {
+    let rows = sqlx::query_as::<_, MergeItemRow>(&format!(
+        "{SELECT_MERGE_ITEM} WHERE project_id = ?"
+    ))
+    .bind(project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows)
 }
 
 fn json_array(raw: Option<&str>) -> Vec<Value> {

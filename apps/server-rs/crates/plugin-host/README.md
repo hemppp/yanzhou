@@ -21,10 +21,10 @@ Rust 只代理 `/api/plugins/*`；sidecar 自己提供 `/api/health`（插件 id
 
 ## 1. 启动 sidecar
 
-Bun 不在 PATH 时先指定绝对路径：
+Bun 不在 PATH 时先指定绝对路径（示例路径请替换为本机实际位置）：
 
 ```bash
-C:/Users/1/.poc-tools/bun/bun.exe apps/server-rs/sidecar/plugin-host.ts
+/path/to/bun apps/server-rs/sidecar/plugin-host.ts
 ```
 
 或由 Rust 侧托管（推荐，见 §3）：设置 `BUN_BIN` 后调用 `Supervisor::start()`。
@@ -98,7 +98,7 @@ supervisor.shutdown().await;
 手动验证 supervisor（会真正拉起 Bun 并请求 health）：
 
 ```bash
-BUN_BIN=C:/Users/1/.poc-tools/bun/bun.exe \
+BUN_BIN=/path/to/bun \
     cargo run -p novel-plugin-host --example sidecar_probe
 ```
 

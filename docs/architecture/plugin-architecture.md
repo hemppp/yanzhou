@@ -1,8 +1,10 @@
 # 砚舟 模块化 / 插件化改造方案
 
+> **状态：历史设计（v1 设计稿 + v2 落地说明，React/TS 时代）**。现行插件安装/挂载契约见 [`plugin-standard.md`](./plugin-standard.md)，插件清单与计数见 [`plugins-inventory.md`](./plugins-inventory.md)。本文保留作设计过程与扩展点参考。
+>
 > 参照系：DeepSeek Harness (DSH) 插件机制（cordis 框架 + 双面插件 + manifest 热插拔）
 > 目标：让「新增一个写作功能模块」从 *改 6 个文件* 变成 *写一个插件目录*
-> 状态：✅ 已在 F:\new1.2 落地（v2 实现版） · 本文件前段为 v1 设计稿，见文末「v2 落地说明」
+> 状态：✅ 已在仓库落地（v2 实现版） · 本文件前段为 v1 设计稿，见文末「v2 落地说明」
 
 ---
 
@@ -31,7 +33,7 @@
 
 ---
 
-## ✅ v2 落地说明（F:\new1.2）
+## ✅ v2 落地说明
 
 本设计稿的「自研内核」路线在落地时被替换为**直接采用 @deepseek-ai/cordis**（DSH 生产级插件生态、fiber 生命周期、注入/依赖解析、热插拔开箱即用，无需再造轮子）。落地清单：
 
@@ -146,7 +148,7 @@ DSH 的插件化是「cordis 插件框架 + 双面插件 + manifest 热插拔」
 
 ### 4.1 有利因素
 
-- ✅ **monorepo 已就位**：`apps/*` + `packages/*` + pnpm workspaces，新增 `packages/core`、`packages/plugin-api` 是零成本。
+- ✅ **monorepo 已就位**：`apps/*` + `packages/*` + pnpm workspaces，新增 `packages/core`（插件契约内核）是零成本；~~`packages/plugin-api`~~ 最终未独立建包（`packages/` 现仅 `core/db/shared`）。
 - ✅ **后端抽象成熟**：`BaseService` 泛型 CRUD + 双库 scope，插件服务层可以直接继承。
 - ✅ **AI 工具已是注册制**：`tools/registry.ts` 就是现成的插件注册表，只需包装成 `ctx.ai.tools`。
 - ✅ **统一技术栈**：全 TS + Hono + React + Zustand，插件 API 类型天然共享（`packages/shared` 已有）。
@@ -658,14 +660,14 @@ ctx.ai.contextBuilder.register({
 
 ## 12. 插件加载与热插拔
 
-### 12.1 启用列表（`data/plugins.json`）
+### 12.1 启用列表（`data/plugins.json`，设计稿示意；现行实现为插件管理表/接口，见 `plugin-standard.md`）
 
 ```jsonc
 {
   "version": 1,
   "enabled": [
     { "id": "novel.characters", "source": "builtin" },
-    { "id": "novel.worldbuilding", "source": "local", "path": "./apps/plugins/worldbuilding" },
+    { "id": "novel.worldbuilding", "source": "local", "path": "./apps/plugins/manual/worldbuilding" },
     { "id": "some.external", "source": "npm", "package": "@novel-plugins/foo", "enabled": false }
   ]
 }
@@ -853,7 +855,7 @@ export function apply(ctx: WebPluginContext) {
 | 文件 | 动作 |
 |------|------|
 | `packages/core/src/{manifest,registry,events,hooks,context,loader}.ts` | 新建（内核） |
-| `packages/plugin-api/package.json` + `src/index.ts` | 新建（插件作者 SDK） |
+| `packages/plugin-api/package.json` + `src/index.ts` | 历史设计（未落地；契约由 `packages/core` 提供） |
 | `packages/db/src/schema.ts` | 新增 `plugin_kv` 表 |
 | `apps/server/src/index.ts` | 改造为宿主引导（删除 19 行硬编码 route） |
 | `apps/server/src/lib/app-factory.ts` | 暴露 app 给宿主（已可） |
@@ -863,5 +865,5 @@ export function apply(ctx: WebPluginContext) {
 | `apps/web/src/components/layout/ProjectLayout.tsx` | 抽取面板宿主 + 12 面板注册化 |
 | `apps/web/src/components/ui/CommandPalette.tsx` | 命令项 → `registerCommand` 聚合 |
 | `data/plugins.json` | 新建启用列表 |
-| `apps/plugins/worldbuilding/` + `apps/plugins/writing-report/` | 新建示例插件 |
-| `docs/plugin-development.md` | 新建插件开发指南（Phase 5） |
+| `apps/plugins/manual/worldbuilding/` + `apps/plugins/writing-report/` | 新建示例插件（`writing-report` 未落地） |
+| `docs/plugin-development.md` | 未创建；现行插件标准见 `docs/architecture/plugin-standard.md` |

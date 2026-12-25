@@ -1,5 +1,7 @@
 # 多智能体分层记忆架构 · 隔离与受控全局访问
 
+> **状态：历史设计规格（2026-09-13，React/TS 时代）。** 现行前端为 `apps/web-rs`，自动写作插件在 `apps/plugins/auto/novel.autowrite/`；文中脚本路径已按现行位置（`scripts/tools/`）更新，`apps/web/src/**` 为历史路径。
+>
 > 目标：**两级分层 + 同层双式隔离 + 受控全局访问**，且整体上**不可能发生记忆污染**。
 > 本文是规格（可直接施工）。落笔 2026-09-13。与既有设计的关系见 §11
 > （《`docs/architecture/ai-writing-architecture.md` §6 灌溉水车》是本文 L1-叙事式里的一个环，不是另一套东西）。
@@ -324,10 +326,10 @@ discuss/roles.ts                         + DesignRole.memory（六角色逐一�
 
 ### 8.5 「写入 → 随机抽查 → 完善」循环（2026-09-13）
 
-抽查脚本：`scripts/memory-sample-check.mjs`
-（抽样给人看 + **不变量自动判定**，退出码可直接进 CI；用法 `node scripts/memory-sample-check.mjs [projectId] [抽样数]`）
+抽查脚本：`scripts/tools/memory-sample-check.mjs`
+（抽样给人看 + **不变量自动判定**，退出码可直接进 CI；用法 `node scripts/tools/memory-sample-check.mjs [projectId] [抽样数]`）
 
-**怎么用**：先真跑几章把记忆写进去（`scripts/run-chapters.mjs --new --from 1 --count 4`），再抽查。
+**怎么用**：先真跑几章把记忆写进去（`scripts/tools/run-chapters.mjs --new --from 1 --count 4`），再抽查。
 抽查的不变量：agent_id 非空 / 枚举合法 / keys 是 JSON 数组 /
 **水车章号严格降序无重复且不超容量** / 斗位正文非空 / **出界记录不能同时还在斗位里** /
 agent_id 不含斜杠（防拼接式越权）。
@@ -378,7 +380,7 @@ agent_id 不含斜杠（防拼接式越权）。
   面板按角色显示 `水车 ch4 ch3 ch2`（斗 1 高亮）+ `已归档 ch1`。
   ★ 副产物：**意图复核的水车是空的** —— 因为它 `readNarrative=false`，读不到章节正文，
   这是权限矩阵在数据上的可见证据。
-- `package.json` 加 `verify:memory` → `node scripts/memory-sample-check.mjs`（抽查 + 不变量，退出码可进 CI）。
+- `package.json` 加 `verify:memory` → `node scripts/tools/memory-sample-check.mjs`（抽查 + 不变量，退出码可进 CI）。
 
 #### 抽查又抓到第 3 个缺陷：时间戳「秒/毫秒」搞混
 

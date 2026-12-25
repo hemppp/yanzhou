@@ -173,6 +173,8 @@ CREATE INDEX IF NOT EXISTS idx_chapters_volume ON chapters (volume_id);
 
 `foreshadows.seed_chapter / payoff_chapter`、`timeline_events.chapter`、`story_events.chapter`、`items / characters / locations.chapters`（JSON 数组）、`credit_transactions.chapter` 存的是**章节序号（order）**而不是章节 id。既有系统里上移 / 下移（`reorder`）就会触发整表重新编号；本次新增的跨卷移动、卷排序、删卷、卷内插队新建、回收站还原同样会批量重排 `order`，因此这些引用会跟着指到别的章。
 
+> **2026-12-24 更新**：`characters.chapters` 已改为存**章节 id**（旧序号数据在原项目库打开时幂等迁移，见 `docs/design/character-module-p0-contract.md` §3.6 / §5.1）；`items`、`locations` 等其余字段仍为章节序号 `order`，本节风险对其仍适用。
+
 - 短期：保持与既有 `reorder` 一致的语义（整表重编号），不做静默改写；本风险已在设计稿中登记。
 - 后续建议：重排时用「旧 order → 新 order」映射同步迁移上述引用，或长期把引用改为章节 id（需要一次数据迁移 + 各模块读写改造，另行排期）。
 

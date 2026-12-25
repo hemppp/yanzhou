@@ -1,10 +1,12 @@
 # Web 工作台插件式拆分设计（kernel / manual / auto 三层）
 
+> **状态：历史设计（2026-09-29），已实施。** 拆分结果已落地为 `apps/plugins/manual/workbench`、`apps/plugins/auto/workbench` 与 `apps/plugins/shared/{ui-kit,ui-graph,data-core}`；现行前端为 `apps/web-rs`（Leptos），对应实现见 `apps/web-rs/src/features/shell` 与 `apps/plugins/*/workbench`。本文中的 `apps/web/src/**` 为历史 React 路径；`scripts/verify/verify-workbench-isolation.mjs` 仍引用本文 §6.3 与契约 §5 的规则，章节号保留不改。
+>
 > 目标：把 `apps/web` 从「单包双工作台」重构为**插件式三层** ——
 > **kernel 宿主** > **manual（手写台）/ auto（AI 写作台）两个大模块** > **各自「大类」子插件**，
 > 并保证**任一模块关闭 / 分离后，另一模块仍完全可用**。
 >
-> 状态：**设计稿（未改动任何业务代码）**。写范围仅本文件；`apps/**`、`packages/**`、`scripts/**` 未改动。
+> 状态：**设计稿（2026-09-29；后续已实施，见文首状态横幅）**。写范围仅本文件；`apps/**`、`packages/**`、`scripts/**` 未改动。
 > 证据规则：每条结论附 `路径:行号`；无法核实的显式标注 **「未核实」**，不做臆测。
 > **已按队长裁决 D1 修订**：两个大模块各只对应**一个**插件包
 > （`apps/plugins/manual/workbench/` = `@novel-plugins/manual-workbench`、`apps/plugins/auto/workbench/` = `@novel-plugins/auto-workbench`），
@@ -21,11 +23,11 @@
 | 工作区包 | `apps/*` + `apps/plugins/*`（顶层）+ `apps/plugins/{manual,auto,shared,local}/*` + `packages/*` | `pnpm-workspace.yaml:2-10`（F19 补全 `apps/plugins/*` 一行） |
 | 重构前基线 · 类型 | `pnpm --filter @novel/web type-check` → **exit 0** | `.workbuddy/split-workbenches/BASELINE.md`（队长实测） |
 | 重构前基线 · 单测 | `pnpm --filter @novel/web test` → **14 文件 / 182 用例全绿（≈4.7s）** | `.workbuddy/split-workbenches/BASELINE.md`（队长实测）；14 个测试文件见 §6.1 L3 |
-| 版本控制 | **本仓库没有 git（`.git` 不存在）** | 本机 `Test-Path .git` → `False` |
+| 版本控制 | 设计时点本机无 git（`.git` 不存在）；**现行仓库已纳入 git** | 当时 `Test-Path .git` → `False`（历史记录） |
 | 唯一回滚点 | `.workbuddy/split-workbenches/backup-baseline/baseline-20260929-235002.zip`（293 条目） | `.workbuddy/split-workbenches/BASELINE.md` |
 
 > **182 个用例是回归红线**：任何搬迁都必须让这 14 个测试文件继续全绿，**不得删测**。
-> 本仓库无 git，因此**没有版本控制回滚**，唯一回滚手段是解压快照覆盖（见 §8.2）。
+> （历史记录：设计时点本机无 git，当时唯一回滚手段是解压快照覆盖，见 §8.2；现行仓库已纳入 git。）
 
 ### 0.1 既有「模式分离」成果（本次重构的地基，已落地）
 
@@ -916,11 +918,11 @@ auto 只允许 `@novel-plugins/data-core/stores`。否则「移除 manual 后 au
 | `plugin/{builtin,autoBuiltin}.ts` 迁移后注册顺序变化 | **低** | `registry.ts:114-116` 的 `order` 缺省 0 + 注册序号稳定排序；迁移保持注册先后 |
 | HOST_MODE 服务端过滤与前端拆分口径不一致 | **低** | 复用 `pluginAppliesToProjectMode`（`packages/core/src/mode.ts:61-74`）单一事实源 |
 
-### 8.2 回滚步骤（唯一手段，**无 git**）
+### 8.2 回滚步骤（历史记录：当时无 git，唯一手段为解压快照覆盖）
 
 ```powershell
 # 1) 确认目标就是本仓库根
-$root = 'F:\new1.2'
+$root = '<repo-root>'
 # 2) 解压覆盖（node_modules 不在包内，不受影响）
 Expand-Archive -Path "$root\.workbuddy\split-workbenches\backup-baseline\baseline-20260929-235002.zip" -DestinationPath $root -Force
 # 3) 复验两条基线命令

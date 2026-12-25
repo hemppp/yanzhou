@@ -1,6 +1,6 @@
 # 砚舟 插件化清单
 
-> 生成于 **2026-09-15**；**2026-09-29** 插件层按创作模式物理拆分；**2026-12-02 复核**：本地版移除账号体系后核心业务模块 **20 → 18**，运行时插件 **26** 个（18 路由模块 + `novel.worldbuilding` + 管理器 + 6 个目录插件，新增 `novel.publish`）。`apps/plugins/local/` 是运行时动态创建区，不随仓库分发。
+> 生成于 **2026-09-15**；**2026-09-29** 插件层按创作模式物理拆分；**2026-12-02 复核**：本地版移除账号体系后核心业务模块 **20 → 18**，运行时插件 **26** 个（18 路由模块 + `novel.worldbuilding` + 管理器 + 6 个目录插件，新增 `novel.publish`）；**2026-12-24 复核**：番茄藏书由 TS 插件 `novel.tomatodl` 迁移为 Rust 内置模块（`apps/server-rs/crates/fanqie`，路由 `/api/fanqie/*`，见 [`docs/design/fanqie-rust-module.md`](../design/fanqie-rust-module.md)），TS 插件目录已移出仓库、不再分发；运行时插件 **27 → 26**、模式插件 **7 → 6**，`apps/plugins/manual/` 目录 **4** 个（3 个带 `plugin.json` 的模式插件 `novel.bookscan` / `publish` / `workbench` + 示例插件 `worldbuilding`）；运行时插件合计 **26** 个（18 核心业务模块 + 1 宿主管理插件 + 1 示例插件 `novel.worldbuilding` + 6 个目录插件）。`apps/plugins/local/` 是运行时动态创建区，不随仓库分发。
 > 数据来源：源码静态扫描（模块、行数、路由、模式归属均按当前代码核对；本次复核未启动服务，未取 `GET /api/health` 实测值）。
 > 装配入口：`apps/server/src/plugin/host.ts`。HTTP 层由 `@deepseek-ai/dsh-host-webserver` 提供，业务路由经 `lib/hono-adapter.ts` 接入 Hono。
 > 模式契约见 [`plugin-standard.md`](./plugin-standard.md) §1.4 / §3.1 / §6。
@@ -15,7 +15,7 @@
 | 模式插件 | **6** | `apps/plugins/{manual,auto,shared}/*/` | `manual` / `auto` / `shared` | 扫描 + `guardian` 隔离审查 |
 | | **26** | | | |
 
-> 6 个模式插件（2026-12-03 静态核对）：`manual` = `novel.bookscan`、`novel.manual.workbench`、`novel.publish`；`auto` = `novel.autowrite`、`novel.auto.workbench`；`shared` = `novel.typography`。
+> 6 个模式插件（2026-12-24 静态核对）：`manual` = `novel.bookscan`、`novel.manual.workbench`、`novel.publish`（`apps/plugins/manual/` 目录共 4 个，另含示例插件 `worldbuilding`）；`auto` = `novel.autowrite`、`novel.auto.workbench`；`shared` = `novel.typography`。
 
 > 模式归属规则：内置 API 模块与插件管理器为 `shared`（两种模式都复用其数据 / 能力）；
 > 目录插件按父目录名推导（`local` → `shared`）。缺省（未声明）一律按 `shared`。
@@ -150,7 +150,7 @@
 - **权限**：`[]`（无服务端权限声明；`server/index.ts` 是刻意 no-op，仅为过 G1 结构门）
 - **web 注入**：`projectPanels`、`workbench`、`capability`；入口 `web/index.tsx`（8 个面板 + 工作台壳 + 3 个能力实现）
 
-> 这两个 `workbench` 插件各自带 `plugin.json` 与 web 入口，会被目录扫描加载；但**不在 `pnpm verify:modes` 的断言清单内**（该脚本断言 worldbuilding / bookscan / publish / autowrite / typography 五个）。
+> 这两个 `workbench` 插件各自带 `plugin.json` 与 web 入口，会被目录扫描加载；但**不在 `pnpm verify:modes` 的断言清单内**（该脚本当前断言 worldbuilding / bookscan / publish / autowrite / typography 五个）。
 
 
 ### 4.6 `novel.publish` —— 发布中心（`manual/`，7 个文件）
@@ -161,6 +161,10 @@
 - **服务端路由**（`/api/plugins/publish`）：`GET /platforms`、`GET /preview`、`POST /package`、`GET|PUT /config`、`GET|POST /records`、`DELETE /records/:id`
 - **存储**：项目级 KV —— `config`（默认平台、笔名覆盖、作者后台地址覆盖）、`records`（发布记录，上限 500）
 - **Web 面**：面板「发布中心」+ 设置区「发布中心」+ Ctrl+K 命令；支持逐章复制、整本 TXT 下载、发布信息/清单复制、作者后台跳转
+
+### 4.7 番茄藏书（已迁移为 Rust 内置模块，不再是插件）
+
+原 `novel.tomatodl`（`manual/`）已按用户决策用 Rust 重写并并入 `apps/server-rs`（`crates/fanqie` + `crates/fanqie-protocol`），不再是 cordis 磁盘插件：路由从 `/api/plugins/tomatodl/*` 改为 `/api/fanqie/*`，不占用插件计数；TS 插件目录及其 `THIRD_PARTY_NOTICES.md` 已移出仓库（归档于 `.tmp/archive/`，不随项目分发），MITNC-1.0 派生内容不再随项目分发。现行设计见 [`docs/design/fanqie-rust-module.md`](../design/fanqie-rust-module.md)；旧 TS 插件设计作为历史保留在 [`docs/design/fanqie-downloader-plugin.md`](../design/fanqie-downloader-plugin.md)（v1.5 起标注已取代）。
 
 ---
 
@@ -286,6 +290,6 @@
 | `host.ts` | 243 | `mountWebPlugin()`：把插件的 `apply(ctx)` 接到注册表 + 模式标注（`withModes`）+ 失败隔离 |
 | `moduleEntries.ts` | 135 | 构建期 glob 解析模块公开导出（如 `ChapterEditor`），供 kernel 惰性路由 |
 
-> `builtin.ts` / `autoBuiltin.ts` 已删除：面板改由 `novel.manual.workbench` / `novel.auto.workbench` 各自注册。前端插件化不是框架级工程，**1083 行**就能把「14 个扩展点 + 模式过滤 + 去重排序 + 热卸载」做扎实 —— 想扩新扩展点，改动面就在这 4 个文件 + 对应消费组件。
+> **前端** `apps/web/src/plugin/{builtin,autoBuiltin}.ts` 已删除：面板改由 `novel.manual.workbench` / `novel.auto.workbench` 各自注册。**服务端** `apps/server/src/plugin/builtin.ts` 仍存在（宿主内置模块登记，sidecar 复用；`novel.worldbuilding` 即由此静态登记）。前端插件化不是框架级工程，**1083 行**就能把「14 个扩展点 + 模式过滤 + 去重排序 + 热卸载」做扎实 —— 想扩新扩展点，改动面就在这 4 个文件 + 对应消费组件。
 
 

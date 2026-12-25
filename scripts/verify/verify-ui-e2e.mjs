@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // 前端数据层 → Rust 后端端到端联调。
 //
+// ★ 适用范围：旧 React 前端（apps/web）的回归测试；不覆盖 apps/web-rs。
+//
 // 启动 Rust server（托管 apps/web/dist），再用 vitest 运行
 // apps/web/src/test/rustBackend.e2e.test.ts —— 该测试导入的是 UI 实际使用的
 // @novel-plugins/data-core 服务层（ApiClient / X-Project-Id / {data} 解包），

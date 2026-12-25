@@ -2,7 +2,7 @@
 
 > 版本：草案 v1（2026-12-20）
 > 范围：`apps/web-rs`（Leptos 前端 + `js/editor.ts` TipTap 引擎）、`apps/server-rs/crates/ai-api`、`crates/ai`
-> 状态：设计稿，未实施
+> 状态：部分实施：P0 Ghost 预判已上线；P1 内联续写未实施
 
 ---
 

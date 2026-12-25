@@ -15,10 +15,14 @@
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
 const P = '/api/plugins/autowrite/pipeline';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 const USERNAME = `drift_${Date.now().toString(36)}`;
 

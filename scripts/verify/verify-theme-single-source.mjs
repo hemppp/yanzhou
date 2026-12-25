@@ -1,19 +1,23 @@
 // ============================================================
-// verify-theme-single-source.mjs —— 主题色「单一真源」机检
+// verify-theme-single-source.mjs —— `--vscode-*` 别名层定义来源机检
 //
-// 契约真源：docs/architecture/dock-protocol-adr.md §5.1 / §5.5 / §6.4
+// 色值真源：`ui-kit/src/styles/identity.css` 的 `--yz-*`
+//   （见 docs/design/yanzhou-visual-identity.md §0.2 / §5.3）。
+// 本脚本校验的是**别名层**：`--vscode-*` 的定义只允许出现在
+//   `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`（及转发层）。
+// 旧表述「vscode-dark-modern.css 是主题唯一真源」已废弃。
 //
 // 断言的不变量（任一不成立 ⇒ 非 0 退出并打印 `文件:行`）：
-//   1. **唯一真源**：`--vscode-*` 的**定义**只允许出现在
+//   1. **别名层唯一定义处**：`--vscode-*` 的**定义**只允许出现在
 //      `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`。
-//      白名单只有两个文件：真源自身 + 副本转发层（见 3）。
-//   2. 真源自洽：无重复定义；定义只落在 `:root` / `html.dark` 选择器内
-//      （ADR §5.1：**不得**写在 `.some-component { --x: … }` 里，否则插件继承不到）；
+//      白名单只有两个文件：别名层自身 + 副本转发层（见 3）。
+//   2. 别名层自洽：无重复定义；定义只落在 `:root` / `html.dark` 选择器内
+//      （原 ADR §5.1：**不得**写在 `.some-component { --x: … }` 里，否则插件继承不到）；
 //      两个块都在；token 数不低于冻结基线 117。
 //   3. 副本转发层：`apps/web/src/components/shell/dock/dock-tokens.css`
-//      **必须 0 个 token 定义**，且必须仍以 `@import` 转发真源，
+//      **必须 0 个 token 定义**，且必须仍以 `@import` 转发别名层，
 //      且不含字面色值（其文件头自述的约束）。
-//   4. 构建产物与 node_modules 不参与扫描（dist 里出现定义是正常的）。
+//   4. 构建产物与 node_modules 不参与扫描（dist / target / web-dist 里出现定义是正常的）。
 //
 // ★★ 关键分类规则：`var(--vscode-*)` 是**引用**，不是定义。
 //   `apps/web/tailwind.config.js` 里通篇是 `'var(--vscode-editor-background)'`
@@ -37,15 +41,15 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 
 // ---- 契约常量（冻结） ------------------------------------------------------
-const TRUE_SOURCE = 'apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css';
+const ALIAS_SOURCE = 'apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css';
 const COPY_FORWARD = 'apps/web/src/components/shell/dock/dock-tokens.css';
-/** ADR §5.3 冻结的 token 数量基线；只允许增加（增加时同步更新 ADR）。 */
+/** `--vscode-*` 别名层冻结的 token 数量基线（原 ADR §5.3）；只允许增加。 */
 const BASELINE_TOKEN_COUNT = 117;
 /** 副本转发层必须引用的模块说明符（@import 目标）。 */
 const FORWARD_TARGET = '@novel-plugins/ui-kit/styles/vscode-dark-modern.css';
 
 /** 定义白名单：只有这两个文件可以出现 `--vscode-*` 定义。 */
-const DEFINITION_WHITELIST = new Set([TRUE_SOURCE, COPY_FORWARD]);
+const DEFINITION_WHITELIST = new Set([ALIAS_SOURCE, COPY_FORWARD]);
 
 /** 扫描的文件类型（含 tsx：内联 style 里写自定义属性是真实定义）。 */
 const SCAN_EXTS = new Set([
@@ -55,7 +59,10 @@ const SCAN_EXTS = new Set([
 ]);
 
 /** 不参与扫描的目录（构建产物 / 依赖 / 工具临时区）。 */
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.git', '.workbuddy', 'coverage']);
+const SKIP_DIRS = new Set([
+  'node_modules', 'dist', 'build', '.git', '.workbuddy', 'coverage',
+  'target', 'web-dist',
+]);
 
 const TOKEN_NAME_RE = /--vscode-[A-Za-z0-9_-]+/g;
 /** 剥离 `var(...)` 调用后，仍形如 `--vscode-x:` 的才是**定义**。 */
@@ -141,7 +148,7 @@ function computeSelectorPerLine(cleanText) {
   return selectorAt;
 }
 
-/** 选择器是否为 ADR §5.1 允许的根选择器。 */
+/** 选择器是否为别名层契约允许的根选择器（原 ADR §5.1）。 */
 function isRootSelector(sel) {
   if (!sel) return false;
   // 允许 `:root` / `html.dark` 单独或成组（`:root, html.dark`）
@@ -151,16 +158,16 @@ function isRootSelector(sel) {
 }
 
 // ---- 0) 契约文件必须存在 ---------------------------------------------------
-const trueSourceAbs = path.join(ROOT, TRUE_SOURCE);
+const aliasSourceAbs = path.join(ROOT, ALIAS_SOURCE);
 const copyForwardAbs = path.join(ROOT, COPY_FORWARD);
 
 let hardStop = false;
 for (const [rel, abs, label] of [
-  [TRUE_SOURCE, trueSourceAbs, '真源'],
+  [ALIAS_SOURCE, aliasSourceAbs, '别名层'],
   [COPY_FORWARD, copyForwardAbs, '副本转发层'],
 ]) {
   if (!fs.existsSync(abs)) {
-    fail(rel, `${label}文件不存在（契约被破坏：无法判定单一真源）`);
+    fail(rel, `${label}文件不存在（契约被破坏：无法判定别名层定义来源）`);
     hardStop = true;
   }
 }
@@ -170,12 +177,12 @@ if (hardStop) {
   process.exit(2);
 }
 
-const trueSourceText = fs.readFileSync(trueSourceAbs, 'utf8');
+const aliasSourceText = fs.readFileSync(aliasSourceAbs, 'utf8');
 const copyForwardText = fs.readFileSync(copyForwardAbs, 'utf8');
 
-// ---- 1) 真源自洽 -----------------------------------------------------------
+// ---- 1) 别名层自洽 ---------------------------------------------------------
 {
-  const clean = blankComments(trueSourceText);
+  const clean = blankComments(aliasSourceText);
   const stripped = blankVarCalls(clean);
   const lines = stripped.split('\n');
   const selectorAt = computeSelectorPerLine(clean);
@@ -196,21 +203,21 @@ const copyForwardText = fs.readFileSync(copyForwardAbs, 'utf8');
   // 1a) 必须定义在 :root / html.dark 内
   const badSelectors = definitionSites.filter((d) => !isRootSelector(d.selector));
   for (const d of badSelectors) {
-    fail(`${TRUE_SOURCE}:${d.line}`, `定义 ${d.name} 落在非根选择器 \`${d.selector ?? '(顶层)'}\` 内`
-      + '（ADR §5.1：必须写在 :root / html.dark 上，否则插件继承不到）');
+    fail(`${ALIAS_SOURCE}:${d.line}`, `定义 ${d.name} 落在非根选择器 \`${d.selector ?? '(顶层)'}\` 内`
+      + '（别名层契约：必须写在 :root / html.dark 上，否则插件继承不到）');
   }
 
   // 1b) 两个根块都要在（:root 与 html.dark 各至少一处定义）
   const hasRoot = definitionSites.some((d) => (d.selector ?? '').includes(':root'));
   const hasDark = definitionSites.some((d) => (d.selector ?? '').includes('html.dark'));
-  if (!hasRoot) fail(TRUE_SOURCE, '真源缺少 `:root` 块的定义（ADR §5.1 要求 :root + html.dark 双块）');
-  if (!hasDark) fail(TRUE_SOURCE, '真源缺少 `html.dark` 块的定义（ADR §5.1 要求 :root + html.dark 双块）');
+  if (!hasRoot) fail(ALIAS_SOURCE, '别名层缺少 `:root` 块的定义（别名层契约要求 :root + html.dark 双块）');
+  if (!hasDark) fail(ALIAS_SOURCE, '别名层缺少 `html.dark` 块的定义（别名层契约要求 :root + html.dark 双块）');
 
   // 1c) 无重复定义
   const seen = new Map();
   for (const d of definitionSites) {
     if (seen.has(d.name)) {
-      fail(`${TRUE_SOURCE}:${d.line}`, `重复定义 ${d.name}（首次出现于第 ${seen.get(d.name)} 行）`);
+      fail(`${ALIAS_SOURCE}:${d.line}`, `重复定义 ${d.name}（首次出现于第 ${seen.get(d.name)} 行）`);
     } else {
       seen.set(d.name, d.line);
     }
@@ -219,13 +226,13 @@ const copyForwardText = fs.readFileSync(copyForwardAbs, 'utf8');
   // 1d) token 数不低于冻结基线
   const distinct = new Set(names);
   if (distinct.size < BASELINE_TOKEN_COUNT) {
-    fail(TRUE_SOURCE, `token 数 ${distinct.size} 少于冻结基线 ${BASELINE_TOKEN_COUNT}`
+    fail(ALIAS_SOURCE, `token 数 ${distinct.size} 少于冻结基线 ${BASELINE_TOKEN_COUNT}`
       + '（有 token 被删/漏迁 ⇒ 消费方会静默回落）');
   } else if (distinct.size > BASELINE_TOKEN_COUNT) {
-    warn(`真源 token 数 ${distinct.size} > 基线 ${BASELINE_TOKEN_COUNT}：已新增 token，`
-      + '请同步更新 ADR §5.3 与 scripts/verify/verify-theme-single-source.mjs 的基线常量');
+    warn(`别名层 token 数 ${distinct.size} > 基线 ${BASELINE_TOKEN_COUNT}：已新增 token，`
+      + '请同步更新 scripts/verify/verify-theme-single-source.mjs 的基线常量（原 ADR §5.3）');
   }
-  notes.push(`真源：${TRUE_SOURCE} —— ${definitionSites.length} 行定义 / ${distinct.size} 个唯一 token`);
+  notes.push(`别名层：${ALIAS_SOURCE} —— ${definitionSites.length} 行定义 / ${distinct.size} 个唯一 token`);
 }
 
 // ---- 2) 副本转发层：0 定义 + 仍转发 + 无字面色值 ---------------------------
@@ -241,15 +248,15 @@ const copyForwardText = fs.readFileSync(copyForwardAbs, 'utf8');
     while ((m = DEFINITION_RE.exec(lines[i])) !== null) {
       defCount++;
       fail(`${COPY_FORWARD}:${i + 1}`, `副本转发层出现 token 定义 ${m[0].trim()}`
-        + '（契约要求 0 定义：一切色值真源唯一，副本只做 @import 转发）');
+        + '（契约要求 0 定义：色值真源在 --yz-*，副本只做 @import 转发）');
     }
   }
 
-  // 仍必须以 @import 转发真源（否则 DockShell.tsx:41 的 import 会变成空操作）
+  // 仍必须以 @import 转发别名层（否则 DockShell.tsx:41 的 import 会变成空操作）
   const forwards = clean.includes('@import') && clean.includes(FORWARD_TARGET);
   if (!forwards) {
-    fail(COPY_FORWARD, `未找到转发真源的 \`@import '${FORWARD_TARGET}'\``
-      + '（副本必须转发真源；若已决定删除本层，需同时改 DockShell.tsx 的 import 与 ADR）');
+    fail(COPY_FORWARD, `未找到转发别名层的 \`@import '${FORWARD_TARGET}'\``
+      + '（副本必须转发别名层；若已决定删除本层，需同时改 DockShell.tsx 的 import 与 ADR）');
   }
 
   // 副本自述约束：不得含字面色值
@@ -303,7 +310,7 @@ const copyForwardText = fs.readFileSync(copyForwardAbs, 'utf8');
   const outside = offending.filter((o) => !o.whitelisted);
   for (const o of outside) {
     fail(`${o.rel}:${o.line}`, `白名单外的 --vscode-* 定义 ${o.token}`
-      + `（唯一真源只能是 ${TRUE_SOURCE}；本文件只应**引用** var(--vscode-*)，不应定义）`);
+      + `（--vscode-* 别名层只应在 ${ALIAS_SOURCE} 定义；本文件只应**引用** var(--vscode-*)，不应定义）`);
   }
 
   notes.push(`全仓扫描：${files.length} 个文件，命中 --vscode-* 定义 ${offending.length} 处`
@@ -350,14 +357,14 @@ for (const n of notes) console.log(`  · ${n}`);
 for (const w of warnings) console.log(`  ⚠ ${w}`);
 
 if (failures.length === 0) {
-  console.log('\n✅ 主题单一真源不变量全部成立');
-  console.log(`   唯一真源: ${TRUE_SOURCE}`);
+  console.log('\n✅ --vscode-* 别名层不变量全部成立');
+  console.log(`   别名层: ${ALIAS_SOURCE}`);
   console.log(`   副本转发: ${COPY_FORWARD}（0 定义，纯 @import）`);
   process.exit(0);
 }
 
 console.error(`\n❌ verify-theme-single-source：${failures.length} 项违反`);
 for (const f of failures) console.error(`   · ${f}`);
-console.error('\n   契约: docs/architecture/dock-protocol-adr.md §5.1 / §5.5 / §6.4');
-console.error(`   真源: ${TRUE_SOURCE}`);
+console.error('\n   约定: docs/design/yanzhou-visual-identity.md（--yz-* 为色值真源）');
+console.error(`   --vscode-* 别名层: ${ALIAS_SOURCE}`);
 process.exit(1);

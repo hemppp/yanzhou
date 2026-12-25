@@ -332,6 +332,20 @@ pub fn ChaptersPanel(
         let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
         cb.forget();
     };
+    // 确认删除卷后触发按钮随列表刷新被移除，焦点直接落到「＋ 新建卷」；
+    // 该按钮始终存在，不必等 refetch 完成，避免焦点先落到即将卸载的节点。
+    let focus_new_volume_after_delete = move || {
+        let Some(win) = web_sys::window() else {
+            return;
+        };
+        let cb = wasm_bindgen::closure::Closure::once(move || {
+            if let Some(btn) = new_volume_btn_ref.get() {
+                let _ = btn.focus();
+            }
+        });
+        let _ = win.request_animation_frame(cb.as_ref().unchecked_ref());
+        cb.forget();
+    };
     let close_delete_volume = Callback::new(move |_: ()| {
         pending_delete_volume.set(None);
         focus_after_delete_modal();
@@ -366,7 +380,7 @@ pub fn ChaptersPanel(
             match delete_volume(&pid, &id).await {
                 Ok(_) => {
                     pending_delete_volume.set(None);
-                    focus_after_delete_modal();
+                    focus_new_volume_after_delete();
                     chapters.refetch();
                     volumes.refetch();
                     push_toast(ToastKind::Success, format!("已删除卷「{title}」"));

@@ -27,6 +27,7 @@ use novel_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use novel_fanqie_protocol::font::decrypt_text_drop_unmapped as decrypt_fanqie_text;
 use crate::{local_user_id, AiApiState};
 
 pub(crate) fn router() -> Router<AiApiState> {
@@ -488,13 +489,10 @@ fn strip_tags(input: &str) -> String {
     decode_entities(out.trim())
 }
 
-fn strip_pua(input: &str) -> String {
-    input
-        .chars()
-        .filter(|ch| !('\u{E000}'..='\u{F8FF}').contains(ch))
-        .collect::<String>()
-        .trim()
-        .to_string()
+/// 番茄榜单页的书名 / 作者 / 文案带防爬字体混淆（Unicode 私用区），
+/// 这里按字体映射还原；未命中的私用区字符会被丢弃，避免前端显示豆腐块。
+fn decode_fanqie_text(input: &str) -> String {
+    decrypt_fanqie_text(input).trim().to_string()
 }
 
 /// 取 `needle` 之后第一个 `"` 之前的片段。
@@ -632,7 +630,7 @@ fn parse_fanqie(html: &str) -> Vec<ScanItem> {
         let Some(close) = title_anchor.rfind('>') else {
             continue;
         };
-        let title = strip_pua(&strip_tags(&title_anchor[close + 1..]));
+        let title = decode_fanqie_text(&strip_tags(&title_anchor[close + 1..]));
         if title.is_empty() {
             continue;
         }
@@ -653,6 +651,7 @@ fn parse_fanqie(html: &str) -> Vec<ScanItem> {
         let author = find_between(text_part, "class=\"author\"", "</div>")
             .and_then(|raw| find_between(raw, "<span", "</span>"))
             .map(|raw| strip_tags(raw.split('>').nth(1).unwrap_or(raw)))
+            .map(|raw| decode_fanqie_text(&raw))
             .unwrap_or_default();
         let intro = find_between(text_part, "class=\"desc abstract", "</div>")
             .map(|raw| strip_tags(raw.split('>').nth(1).unwrap_or(raw)))
@@ -662,7 +661,7 @@ fn parse_fanqie(html: &str) -> Vec<ScanItem> {
             title,
             author,
             novel_id: novel_id.clone(),
-            intro: strip_pua(&intro),
+            intro: decode_fanqie_text(&intro),
             category: String::new(),
             status: None,
             meta: None,
@@ -872,6 +871,21 @@ mod tests {
         assert_eq!(items[0].author, "某作者");
         assert!(items[0].intro.contains("文案一"));
         assert_eq!(items[0].url, "https://www.jjwxc.net/onebook.php?novelid=123456");
+    }
+
+    #[test]
+    fn fanqie_parser_decrypts_pua_title_and_author() {
+        // 实测 2026-12 榜单卡片：书名 / 作者 / 文案被私用区字体混淆。
+        let html = "<div class=\"book-item-text\">\
+            <div class=\"title\"><a href=\"/page/7682836637625093182\">探\u{e44f}郎，\u{e547}\u{e41e}\u{e48d}\u{e3fc}\u{e489}！</a></div>\
+            <div class=\"author\"><a href=\"/author-page/1\"><span>\u{e521}\u{e52a}\u{e41e}\u{e48d}侠</span></a></div>\
+            <div class=\"desc abstract\">江南\u{e521}\u{e52a}</div>\
+            </div>";
+        let items = parse_fanqie(html);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "探花郎，她是女儿身！");
+        assert_eq!(items[0].author, "我不是女侠");
+        assert_eq!(items[0].intro, "江南我不");
     }
 
     #[test]

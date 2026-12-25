@@ -1,5 +1,7 @@
 # 砚舟桌面端（Electron）
 
+> **状态：历史/回退实现。** 当前默认桌面发布壳为 **Tauri 2**（见 [`apps/desktop-tauri/README.md`](../desktop-tauri/README.md)）；本目录保留为历史/回退实现，不再作为默认发布壳。
+
 主进程位于 `src/`，内嵌后端子进程。后端默认使用 **TS server**
 （`apps/server/src/index.ts`，tsx 加载）；也可通过环境变量切换到 **Rust server**
 （`apps/server-rs` 的 `novel-server-rs`）。
@@ -85,6 +87,10 @@ pnpm --filter @novel/desktop dist:rust:dir
 
 > 注意：`build-server-payload.mjs` 会清空整个 `payload/`，所以 `build-rust-server.mjs`
 > 必须在其**之后**运行（`rust:payload` / `dist:rust*` 脚本已按此顺序编排）。
+
+> 番茄藏书已改为 Rust 内置模块（`/api/fanqie/*`，见
+> [`docs/design/fanqie-rust-module.md`](../../docs/design/fanqie-rust-module.md)），原 TS 插件
+> `novel.tomatodl` 已从 `scripts/build-server-payload.mjs` 的 seed 清单与 payload 中移除。
 
 ### 插件 sidecar 载荷（Bun）
 

@@ -5,8 +5,12 @@
 
 ## 构建
 
+先确认 Rust 工具链（`cargo` / `wasm-bindgen`）已在当前 shell 的 `PATH` 中；若使用本机工具链初始化脚本，请按你的环境自行 source。
+
 ```powershell
-source C:/Users/1/.poc-tools/rust-env.sh
+# 1) 先构建 apps/web，提供旧构建样式/字体（web-rs 构建会从 apps/web/dist 复制 CSS/字体）
+pnpm --filter @novel/web build
+# 2) 构建 web-rs
 node apps/web-rs/build.mjs
 ```
 
@@ -17,13 +21,13 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
-产物在 `apps/web-rs/dist`，用 Rust server 托管：
+产物在 `apps/web-rs/dist`，用 Rust server 托管（以下为仓库根目录下的相对路径示例）：
 
 ```powershell
-$env:WEB_DIST_PATH="G:\zhouyan\apps\web-rs\dist"
+$env:WEB_DIST_PATH="apps\web-rs\dist"
 $env:PORT="3833"
-$env:DB_PATH="G:\zhouyan\.tmp\web-rs\novelmuse.db"
-$env:MIGRATIONS_DIR="G:\zhouyan\packages\db\drizzle"
+$env:DB_PATH=".tmp\web-rs\novelmuse.db"
+$env:MIGRATIONS_DIR="packages\db\drizzle"
 apps\server-rs\target\debug\novel-server-rs.exe
 ```
 
@@ -51,7 +55,7 @@ node scripts/verify/verify-web-rs.mjs
   正文阅读/章节体检。
 - 大纲编辑器：左右分栏（左栏节点列表 + 搜索，右栏编辑标题/类型/故事时间/内容）。
 - 设置：通用/外观/AI 配置/安全（本地加密）/插件管理/更新探测。
-- 插件：Rust 注册表驱动页签 + 7 个内置插件描述 + iframe 动态插件兼容层。
+- 插件：Rust 注册表驱动页签 + 8 个内置插件描述 + iframe 动态插件兼容层。
 - 全局：Ctrl/Cmd+K 命令面板（含全部面板与插件命令）、Toast、CSP；章节提案确认后写回章节。
 - 新手引导：聚光灯分步导览。**首次进入创作台自动播一次写作功能引导**（13 步），
   首页 10 步 / 书架 8 步为手动入口（设置 → 通用、命令面板）；

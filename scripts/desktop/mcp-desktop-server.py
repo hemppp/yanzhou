@@ -9,8 +9,8 @@
 #
 # 注册（~/.workbuddy/mcp.json → mcpServers）：
 #   "desktop-control": {
-#     "command": "F:/work buddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe",
-#     "args": ["F:/new1.2/scripts/desktop/mcp-desktop-server.py"]
+#     "command": "python",
+#     "args": ["scripts/desktop/mcp-desktop-server.py"]
 #   }
 #
 # 依赖：pip install pyautogui pillow pyperclip mcp   （mcp 必须 <2）

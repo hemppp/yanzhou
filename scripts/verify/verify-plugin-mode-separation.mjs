@@ -22,7 +22,8 @@
 //   · 数据库写进 .workbuddy 下的临时目录，跑完删除，**不动 data/ 真库**
 //
 // 用法：
-//   "D:/ruanjian/node.24/node.exe" scripts/verify/verify-plugin-mode-separation.mjs
+//   node scripts/verify/verify-plugin-mode-separation.mjs
+//   （请确保 PATH 中的 node 是 Node 24）
 // 退出码：0 = 全过；1 = 有断言失败（附具体模块定位）
 // ============================================================
 
@@ -35,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 // Node 24（better-sqlite3 ABI 137）。可用 VERIFY_NODE 覆盖，找不到就回退当前 node。
-const NODE24 = process.env.VERIFY_NODE || 'D:/ruanjian/node.24/node.exe';
+const NODE24 = process.env.VERIFY_NODE || process.execPath;
 const NODE = fs.existsSync(NODE24) ? NODE24 : process.execPath;
 const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 const SERVER_CWD = path.join(ROOT, 'apps', 'server');

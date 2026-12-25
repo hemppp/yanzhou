@@ -29,11 +29,15 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
-const PROJECT_DIR = 'F:/new1.2/data/projects';
-const PYTHON = 'F:/work buddy/.workbuddy/binaries/python/envs/default/Scripts/python.exe';
-const TRASH = 'F:/new1.2/scripts/tools/trash.py';
+// 仓库根：本文件位于 scripts/tools/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
+const PROJECT_DIR = path.join(ROOT, 'data', 'projects');
+// Python 只需在 PATH 中；需要特定解释器时用 PYTHON 环境变量覆盖。
+const PYTHON = process.env.PYTHON || 'python';
+const TRASH = path.join(ROOT, 'scripts', 'tools', 'trash.py');
 
 const dryRun = process.argv.includes('--list');
 

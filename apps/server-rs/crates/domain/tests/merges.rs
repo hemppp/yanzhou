@@ -25,6 +25,11 @@ async fn create_character(app: &TestApp, project: &str, body: Value) -> String {
 async fn merge_similar_characters_combines_fields_and_items() {
     let app = setup().await;
     let project = app.project_id.clone();
+    let chapter1 = create_chapter_fixture(&app).await;
+    let chapter2 = create_chapter_fixture(&app).await;
+    let chapter3 = create_chapter_fixture(&app).await;
+    let bob_id = create_character(&app, &project, json!({ "name": "Robert" })).await;
+    let carol_id = create_character(&app, &project, json!({ "name": "Zephyr" })).await;
 
     // 名字相似（common char ratio = 1）但字段互补的两个角色。
     let alice_id = create_character(
@@ -35,12 +40,12 @@ async fn merge_similar_characters_combines_fields_and_items() {
             "aliases": ["Al"],
             "states": [{ "chapter": 1, "field": "age", "newValue": "10" }],
             "relations": [{
-                "targetId": "bob",
+                "targetId": bob_id,
                 "type": "friend",
                 "direction": "mutual",
                 "description": "old"
             }],
-            "chapters": [1, 3],
+            "chapters": [chapter1, chapter3],
             "tags": ["hero"],
             "backstory": "A-story",
         }),
@@ -59,14 +64,14 @@ async fn merge_similar_characters_combines_fields_and_items() {
             ],
             "relations": [
                 {
-                    "targetId": "bob",
+                    "targetId": bob_id,
                     "type": "friend",
                     "direction": "mutual",
                     "description": "new"
                 },
-                { "targetId": "carol", "type": "rival", "direction": "from" }
+                { "targetId": carol_id, "type": "rival", "direction": "from" }
             ],
-            "chapters": [2],
+            "chapters": [chapter2],
             "tags": ["lead"],
             "backstory": "B-story",
         }),
@@ -108,12 +113,18 @@ async fn merge_similar_characters_combines_fields_and_items() {
     let merged = body["data"]["mergedCharacters"]
         .as_array()
         .expect("mergedCharacters 不是数组");
-    assert_eq!(merged.len(), 1, "body={body}");
-    let character = &merged[0];
+    assert_eq!(merged.len(), 3, "body={body}");
+    let character = merged
+        .iter()
+        .find(|character| character["id"].as_str() == Some(alicia_id.as_str()))
+        .expect("缺少主角色 Alicia");
     assert_eq!(character["id"], alicia_id);
     assert_eq!(character["name"], "Alicia");
     assert_eq!(character["aliases"], json!(["Ali", "Al", "Alice"]));
-    assert_eq!(character["chapters"], json!([1, 2, 3]));
+    assert_eq!(
+        character["chapters"],
+        json!([chapter2, chapter1, chapter3])
+    );
     assert_eq!(character["tags"], json!(["lead", "hero"]));
     assert_eq!(character["backstory"], "B-story\n\nA-story");
 
@@ -127,7 +138,7 @@ async fn merge_similar_characters_combines_fields_and_items() {
     assert_eq!(relations.len(), 2, "relations={relations:?}");
     let bob = relations
         .iter()
-        .find(|relation| relation["targetId"] == "bob")
+        .find(|relation| relation["targetId"].as_str() == Some(bob_id.as_str()))
         .expect("缺少 bob 关系");
     assert_eq!(bob["description"], "new；old");
 
@@ -156,7 +167,10 @@ async fn merge_similar_characters_combines_fields_and_items() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["data"]["aliases"], json!(["Ali", "Al", "Alice"]));
-    assert_eq!(body["data"]["chapters"], json!([1, 2, 3]));
+    assert_eq!(
+        body["data"]["chapters"],
+        json!([chapter2, chapter1, chapter3])
+    );
     assert_eq!(body["data"]["backstory"], "B-story\n\nA-story");
 
     let (_, list) = get(
@@ -165,13 +179,15 @@ async fn merge_similar_characters_combines_fields_and_items() {
         None,
     )
     .await;
-    assert_eq!(list["data"].as_array().unwrap().len(), 1);
+    assert_eq!(list["data"].as_array().unwrap().len(), 3);
 }
 
 #[tokio::test]
 async fn manual_merge_deletes_secondary_and_keeps_primary_fields() {
     let app = setup().await;
     let project = app.project_id.clone();
+    let chapter1 = create_chapter_fixture(&app).await;
+    let chapter2 = create_chapter_fixture(&app).await;
 
     let bobby_id = create_character(
         &app,
@@ -180,7 +196,7 @@ async fn manual_merge_deletes_secondary_and_keeps_primary_fields() {
             "name": "Bobby",
             "aliases": ["B"],
             "states": [{ "chapter": 1, "field": "mood", "newValue": "calm" }],
-            "chapters": [1],
+            "chapters": [chapter1],
             "tags": ["x"],
             "backstory": "bob-story",
         }),
@@ -196,7 +212,7 @@ async fn manual_merge_deletes_secondary_and_keeps_primary_fields() {
                 { "chapter": 2, "field": "mood", "newValue": "angry" },
                 { "chapter": 2, "field": "title", "newValue": "king" }
             ],
-            "chapters": [2],
+            "chapters": [chapter2],
             "tags": ["y"],
             "backstory": "alex-story",
         }),
@@ -230,7 +246,7 @@ async fn manual_merge_deletes_secondary_and_keeps_primary_fields() {
     assert_eq!(character["id"], alexander_id);
     assert_eq!(character["name"], "Alexander");
     assert_eq!(character["aliases"], json!(["A", "B", "Bobby"]));
-    assert_eq!(character["chapters"], json!([1, 2]));
+    assert_eq!(character["chapters"], json!([chapter2, chapter1]));
     assert_eq!(character["tags"], json!(["y", "x"]));
     assert_eq!(character["backstory"], "alex-story\n\nbob-story");
 
@@ -256,7 +272,7 @@ async fn manual_merge_deletes_secondary_and_keeps_primary_fields() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["data"]["aliases"], json!(["A", "B", "Bobby"]));
-    assert_eq!(body["data"]["chapters"], json!([1, 2]));
+    assert_eq!(body["data"]["chapters"], json!([chapter2, chapter1]));
 }
 
 fn find_location<'a>(body: &'a Value, id: &str) -> &'a Value {

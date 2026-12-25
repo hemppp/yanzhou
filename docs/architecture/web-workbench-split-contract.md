@@ -1,5 +1,7 @@
 # Web 工作台拆分 · 最小可执行边界契约
 
+> **状态：历史契约（2026-09-29），已实施。** 拆分结果已落地为 `apps/plugins/{manual,auto}/workbench` 与 `apps/plugins/shared/{ui-kit,ui-graph,data-core}`；现行前端为 `apps/web-rs`，文中 `apps/web/src/**` 为历史 React 路径。本文 §5 规则表仍被 `scripts/verify/verify-workbench-isolation.mjs` 引用，章节号保留。
+>
 > 依据：`.workbuddy/split-workbenches/{COUPLING-TRUTH-TABLE,OWNERSHIP-PROPOSAL,BASELINE}.md`、`CAPTAIN-DECISIONS.md`（D1–D13，**唯一权威**）与 `isolation-rules.json`。无行号标注者视为「未核实」。写范围仅本文件。
 
 ## 1. 模块导出入口

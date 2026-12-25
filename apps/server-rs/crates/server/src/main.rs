@@ -42,6 +42,9 @@ async fn run() -> anyhow::Result<()> {
         db = %config.db_path.display(),
         "启动 Rust server"
     );
+    if !matches!(config.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        warn!("番茄藏书 / API 无鉴权，当前绑定非回环地址，请勿暴露到不可信网络");
+    }
 
     let db = Db::open(&config.db_path, &config.projects_dir, &config.migrations_dir).await?;
     db.ensure_local_user().await?;
@@ -103,6 +106,14 @@ async fn run() -> anyhow::Result<()> {
     });
 
     let ai = Arc::new(AiClient::new(AiConfig::from_env()));
+    let fanqie_state = match novel_fanqie::FanqieState::from_config(&effective_config) {
+        Ok(Some(state)) => Some(state),
+        Ok(None) => None,
+        Err(error) => {
+            warn!("番茄藏书模块初始化失败，已跳过路由挂载: {error}");
+            None
+        }
+    };
     let ai_api_state = novel_ai_api::AiApiState {
         db: db.clone(),
         ai: ai.clone(),
@@ -141,7 +152,11 @@ async fn run() -> anyhow::Result<()> {
     let cors = cors_layer_from_env();
     let mut app = health_router
         .merge(api_router(state))
-        .merge(novel_ai_api::router(ai_api_state))
+        .merge(novel_ai_api::router(ai_api_state));
+    if let Some(fanqie_state) = fanqie_state {
+        app = app.merge(novel_fanqie::router(fanqie_state));
+    }
+    let mut app = app
         .merge(novel_plugin_host::router(plugin_host_url))
         // 未注册的 /api/* 返回 404 JSON。否则启用 WEB_DIST_PATH 后会被 SPA
         // fallback 吞成 200 HTML，前端会拿到「200 但非 JSON」的响应。

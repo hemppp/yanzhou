@@ -208,6 +208,7 @@ fn descriptor(
 }
 
 /// 7 个有 Web 面的内置插件的描述（迁移台账）。
+/// 番茄藏书已改为 server-rs 内置 Rust 模块，不再登记为插件。
 pub fn builtin_plugin_descriptors() -> Vec<PluginDescriptor> {
     vec![
         descriptor(
@@ -269,7 +270,7 @@ pub fn builtin_plugin_descriptors() -> Vec<PluginDescriptor> {
 pub fn register_builtin(registry: &PluginRegistry) -> Vec<Unregister> {
     let mut handles = Vec::new();
 
-    // 1) 迁移台账：7 个插件描述。
+    // 1) 迁移台账：7 个插件描述（番茄藏书已改为 Rust 内置模块，不在台账内）。
     for plugin in builtin_plugin_descriptors() {
         handles.push(registry.register_plugin(plugin));
     }
@@ -315,6 +316,19 @@ pub fn register_builtin(registry: &PluginRegistry) -> Vec<Unregister> {
             height,
         )));
     }
+
+    // 2.0) 番茄藏书：server-rs 内置 Rust 模块的原生面板 + 命令（不再是插件）
+    //      （UI 在 `features::tomatodl`，后端 `/api/fanqie/*`）。
+    //      ★ 刻意不注册进插件注册表的活动栏：入口只放在「扫榜」面板与拆书选择器里，
+    //        避免侧栏出现独立的一级「番茄藏书」。面板 spec 在 pages/project.rs 显式补。
+    handles.push(registry.register_command(open_panel_command(
+        registry,
+        "novel.tomatodl.open",
+        "番茄藏书：打开",
+        &["番茄", "下载", "藏书", "小说", "参考书", "拆书", "tomato"],
+        "tomatodl",
+        manual_modes(),
+    )));
 
     // 2.1) 手写台内置槽：chapters（左栏） / ai-chat（右栏）。
     //      React 版声明了 dock.slot，本骨架只保留尺寸与分组，dock 元数据等壳层批补。

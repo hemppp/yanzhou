@@ -138,10 +138,59 @@ pub fn Project() -> impl IntoView {
         // 刻意不注册进插件注册表：活动栏图标集合与 React 版保持一致；
         // 需要时从标签行「+」菜单打开。
         specs.push(PanelSpec::new("detection", "实体扫描"));
+        // 「番茄藏书」同样不进活动栏：入口在「扫榜」面板头部与拆书选择器里，
+        // 打开时由 `open_panel("tomatodl")` 按此 spec 创建页签。
+        specs.push(PanelSpec::new("tomatodl", "番茄藏书"));
         specs
     };
 
     let selected = RwSignal::new(None::<String>);
+    // 角色详情「出场章节」chips 跳转：`entities/panel.rs` 派发 `nm:open-chapter`
+    // （detail `{ chapterId }`）。`selected` 是页面私有信号，只能由这里切换；
+    // 监听随页面卸载按代次摘除。
+    {
+        let handler = wasm_bindgen::closure::Closure::<dyn FnMut(web_sys::Event)>::new(
+            move |event: web_sys::Event| {
+                let Ok(event) = event.dyn_into::<web_sys::CustomEvent>() else {
+                    return;
+                };
+                let detail = event.detail();
+                let chapter_id = js_sys::Reflect::get(
+                    &detail,
+                    &wasm_bindgen::JsValue::from_str("chapterId"),
+                )
+                .ok()
+                .and_then(|value| value.as_string())
+                .unwrap_or_default();
+                if chapter_id.is_empty() {
+                    return;
+                }
+                let exists = chapters
+                    .get()
+                    .and_then(|result| result.ok())
+                    .map(|list| list.iter().any(|chapter| chapter.id == chapter_id))
+                    .unwrap_or(false);
+                if !exists {
+                    return;
+                }
+                selected.set(Some(chapter_id));
+                crate::features::shell::open_panel("editor");
+            },
+        );
+        if let Some(window) = web_sys::window() {
+            let _ = window.add_event_listener_with_callback(
+                "nm:open-chapter",
+                handler.as_ref().unchecked_ref(),
+            );
+        }
+        GLOBAL_LISTENERS.with(|list| {
+            list.borrow_mut().push((
+                listener_gen,
+                "nm:open-chapter".to_string(),
+                handler.into_js_value(),
+            ))
+        });
+    }
     // 当前章节 id 落 localStorage：批注弹窗/选区菜单在编辑器组件内，
     // 拿不到页面信号，需要一个跨组件可读的当前章节。
     // 同时派发自定义事件，AI 对话面板据此切换会话（换章不串台）。
@@ -859,6 +908,9 @@ fn render_panel(
         }.into_any(),
         "bookscan" => view! {
             <div class="h-full min-h-0"><crate::features::bookscan::BookScanPanel project_id=pid/></div>
+        }.into_any(),
+        "tomatodl" => view! {
+            <div class="h-full min-h-0"><crate::features::tomatodl::TomatoDlPanel project_id=pid/></div>
         }.into_any(),
         "search" => view! { <div class="p-4"><crate::features::search::SearchPanel/></div> }.into_any(),
         // Auto 工作台的 8 个面板（sidecar 未启动时各面板自己显示 503 提示）。

@@ -492,6 +492,17 @@ fn clear_chat_history(project_id: &str, scope: &str) {
 
 #[component]
 pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoView {
+    // 发送入口可能从弹窗 / 选择器 / 事件监听器等子作用域里被调用；如果直接在当前
+    // owner 下 `push_message`，新建消息信号会挂在子作用域上，子作用域销毁（例如
+    // 点选参考书后关闭弹窗）会把刚创建的消息信号一起 dispose，异步预检恢复后访问
+    // 就会 WASM panic。因此创建消息信号时统一切回面板自身的 owner。
+    //
+    // 这里必须用 WeakOwner：`begin_send` 闭包本身挂在面板 owner 下，若捕获强引用
+    // 会形成 owner → 闭包 → owner 的引用环，面板卸载时 cleanup 永远不会执行。
+    let panel_owner = Owner::current().map(|owner| owner.downgrade());
+    let scope_owner = panel_owner.clone();
+    // 面板卸载后，在途的异步任务 / 流回调 / rAF 不能再访问已释放的响应式值。
+    let panel_alive = Arc::new(AtomicBool::new(true));
     let storage_pid_value = project_id.clone().unwrap_or_default();
     let storage_pid_value = if storage_pid_value.is_empty() {
         crate::services::current_project_id_snapshot().unwrap_or_default()
@@ -562,27 +573,64 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     // 章节修改提案：收到 propose_chapter_edit 的 tool_result 时弹窗。
     let proposal = RwSignal::new(None::<super::proposal::ChapterProposal>);
     let active = StoredValue::new(None::<u64>);
+    // 防止「流式占用」卡死：
+    // - `send_generation`：每次发送 / 停止 / 切换会话 / 清空历史递增，旧预检回来
+    //   发现代数已变就放弃，避免在已停止或已切换的会话上偷偷发起请求；
+    // - `pending_generation`：最新一次已点击发送、还在做预检 / 技能上下文、尚未真正
+    //   发起 SSE 的代数（0 表示没有挂起的预检）。
+    // 只要 `streaming == true` 但既没有活动流（active 为空）也没有挂起的预检，就说明
+    // 状态已经陈旧（旧标签页遗留 / 回调竞态），下次发送或排空队列时自动解锁。
+    let send_generation = StoredValue::new(0u64);
+    let pending_generation = StoredValue::new(0u64);
+    let unlock_if_stale = move || {
+        if streaming.get_untracked()
+            && active.get_value().is_none()
+            && pending_generation.get_value() == 0
+        {
+            streaming.set(false);
+            true
+        } else {
+            false
+        }
+    };
     // 扫榜拆书：选一本参考书 → 以官方文案发起拆书（与 React 版同口径）。
     let picker_open = RwSignal::new(false);
+    // 每次打开拆书选择器递增一次，驱动参考书列表重新拉取。
+    // 注意不要直接依赖 picker_open：关闭选择器时也会触发资源重跑，进而把
+    // 正在执行点击回调的弹窗子树销毁掉，导致 WASM 访问已释放的响应式值而 panic。
+    let references_tick = RwSignal::new(0u32);
     // 技能（润色 / 改文 / 审阅等）：挂载时拉取一次列表；激活后随请求带
     // skillId + extraContext（与 React 版手写台 AI 对话同口径）。
     let skills = RwSignal::new(Vec::<super::skills::SkillMeta>::new());
     let active_skill = RwSignal::new(None::<super::skills::SkillMeta>);
     let skill_picker_open = RwSignal::new(false);
+    let skills_alive = Arc::clone(&panel_alive);
     spawn_local(async move {
         let list = super::skills::fetch_skills().await;
+        if !skills_alive.load(Ordering::Relaxed) {
+            return;
+        }
         if !list.is_empty() {
             skills.set(list);
         }
     });
     let project_id_for_dialog = StoredValue::new(project_id.clone().unwrap_or_default());
-    let references = LocalResource::new(move || async move {
-        let pid = crate::services::current_project_id_snapshot();
-        match pid {
-            Some(pid) if !pid.is_empty() => {
-                crate::features::writing::api::list_references(&pid).await
+    let references_project_id = project_id.clone().unwrap_or_default();
+    let references = LocalResource::new(move || {
+        // 每次打开拆书选择器时重新拉取：扫榜面板可能在本面板挂载之后才收藏新书，
+        // 只挂载时拉一次会一直显示旧的空列表。
+        let _ = references_tick.get();
+        let prop_pid = references_project_id.clone();
+        async move {
+            let pid = if prop_pid.is_empty() {
+                crate::services::current_project_id_snapshot().unwrap_or_default()
+            } else {
+                prop_pid
+            };
+            if pid.is_empty() {
+                return Ok(Vec::new());
             }
-            _ => Ok(Vec::new()),
+            crate::features::writing::api::list_references(&pid).await
         }
     });
 
@@ -620,13 +668,18 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     let stick_to_bottom = RwSignal::new(true);
     let show_jump = RwSignal::new(false);
 
-    let scroll_to_bottom = move || {
+    let scroll_alive = Arc::clone(&panel_alive);
+    let scroll_to_bottom = StoredValue::new(move || {
+        let alive = Arc::clone(&scroll_alive);
         leptos::leptos_dom::helpers::request_animation_frame(move || {
+            if !alive.load(Ordering::Relaxed) {
+                return;
+            }
             if let Some(el) = log_ref.get() {
                 el.set_scroll_top(el.scroll_height());
             }
         });
-    };
+    });
 
     // 输入框随内容增高（24–160px）。
     let resize_input = move || {
@@ -637,9 +690,15 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
             let _ = style.set_property("height", &format!("{height}px"));
         }
     };
+    let resize_alive = Arc::clone(&panel_alive);
     Effect::new(move |_| {
         let _ = input.get();
-        leptos::leptos_dom::helpers::request_animation_frame(move || resize_input());
+        let alive = Arc::clone(&resize_alive);
+        leptos::leptos_dom::helpers::request_animation_frame(move || {
+            if alive.load(Ordering::Relaxed) {
+                resize_input();
+            }
+        });
     });
 
     // 消息列表变化 / 流式增量到达时，若用户仍在底部则贴底。
@@ -650,7 +709,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
         });
         let _ = streaming.get();
         if stick_to_bottom.get_untracked() {
-            scroll_to_bottom();
+            scroll_to_bottom.with_value(|f| f());
         }
     });
 
@@ -670,6 +729,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
 
     // 真正发起流式请求（已通过预检）。助手占位消息已在点击发送时同步入列，
     // 这里只负责发请求并把增量写进它。
+    let stream_panel_alive = Arc::clone(&panel_alive);
     let start_stream = move |text: String, extra_context: String, assistant_signal: RwSignal<ChatMessage>| {
         let payload_history: Vec<serde_json::Value> = messages.with_untracked(|list| {
             list.iter()
@@ -702,15 +762,25 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
         let cancelled = Arc::new(AtomicBool::new(false));
         let frame_cancelled = cancelled.clone();
         let err_cancelled = cancelled.clone();
+        // 本轮流是否已经收到完成帧：done 帧会立即释放占用并排空队列，
+        // 旧流随后到达的 `on_end` 不能再响完成音或把错误挂到新流上。
+        let completed = Rc::new(Cell::new(false));
+        let completed_frame = Rc::clone(&completed);
+        let completed_end = Rc::clone(&completed);
+        let alive_frame = Arc::clone(&stream_panel_alive);
+        let alive_end = Arc::clone(&stream_panel_alive);
         // 本轮流在句柄注册表里的令牌：`on_end` 据此只清理自己这一轮的句柄，
         // 不会误清用户已发起的新一轮请求。
         let stream_token: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
         let end_token = Rc::clone(&stream_token);
+        let frame_token = Rc::clone(&stream_token);
         let handle = post_sse(
             "/ai/chat-stream",
             JsValue::from_str(&body.to_string()),
             move |frame| {
-                if frame_cancelled.load(Ordering::Relaxed) {
+                if frame_cancelled.load(Ordering::Relaxed)
+                    || !alive_frame.load(Ordering::Relaxed)
+                {
                     return;
                 }
                 let Some(frame) = parse_frame(&frame) else { return };
@@ -736,16 +806,38 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                     }
                 });
                 if is_done {
-                    // 完成帧：立即同步落盘，不依赖防抖定时器 / 面板卸载时机。
-                    // 不主动 abort —— 让读取循环自然收尾，`on_end` 负责释放句柄与提示音。
+                    // 完成帧即视为本轮流结束：立刻把消息收尾为 Done，并释放活动句柄
+                    // 标记。否则旧流的 `on_end` 会误以为自己仍是当前流，把排队发送
+                    // 刚启动的下一轮 `streaming` 又重置回 false。
+                    completed_frame.set(true);
+                    assistant_signal.update(|message| {
+                        if message.status == ChatStatus::Streaming {
+                            message.status = ChatStatus::Done;
+                        }
+                    });
+                    // 完成提示音：只在正常完成时响（停止 / 失败不响）。
+                    crate::features::appearance::play_done_sound();
+                    if let Some(token) = frame_token.get() {
+                        if active.get_value() == Some(token) {
+                            active.set_value(None);
+                        }
+                    }
+                    pending_generation.set_value(0);
                     streaming.set(false);
+                    // 立即同步落盘，不依赖防抖定时器 / 面板卸载时机。
+                    // 不主动 abort —— 让读取循环自然收尾，`on_end` 负责释放句柄与提示音。
                     save_now.with_value(|f| f());
                     drain_next();
                 } else if is_error {
                     streaming.set(false);
-                    if let Some(token) = active.get_value() {
+                    pending_generation.set_value(0);
+                    // 只中止本轮的句柄：竞态下 active 可能已经指向下一轮排队消息，
+                    // 误中止会把下一轮刚发出的流掐掉。
+                    if let Some(token) = frame_token.get() {
                         abort_token(token);
-                        active.set_value(None);
+                        if active.get_value() == Some(token) {
+                            active.set_value(None);
+                        }
                     }
                     save_now.with_value(|f| f());
                     drain_next();
@@ -753,20 +845,38 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
             },
             move |err| {
                 let token = end_token.get();
-                let is_current = token.is_some() && active.get_value() == token;
                 if let Some(token) = token {
                     release_token(token);
                 }
+                if err_cancelled.load(Ordering::Relaxed)
+                    || !alive_end.load(Ordering::Relaxed)
+                {
+                    return;
+                }
+                let is_current = token.is_some() && active.get_value() == token;
                 if is_current {
                     active.set_value(None);
                 }
-                if err_cancelled.load(Ordering::Relaxed) {
+                // 已完成帧收尾的流（可能已经排空并启动了下一轮）：忽略后续回调。
+                if completed_end.get() {
                     return;
                 }
                 if let Some(message) = err {
                     // 「停止」/错误帧后主动 abort 会让读取循环报 aborted —— 这不是新错误，
                     // 否则界面上会在真正的失败原因后面再挂一条 "signal is aborted"。
+                    // 但即使吞掉这条错误，也要把本轮占用释放掉，否则会永远卡在生成中。
                     if message.to_lowercase().contains("abort") {
+                        assistant_signal.update(|item| {
+                            if item.status == ChatStatus::Streaming {
+                                item.status = ChatStatus::Done;
+                            }
+                        });
+                        if is_current {
+                            streaming.set(false);
+                            pending_generation.set_value(0);
+                            save_now.with_value(|f| f());
+                            drain_next();
+                        }
                         return;
                     }
                     error.set(Some(message.clone()));
@@ -782,8 +892,6 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                             item.status = ChatStatus::Done;
                         }
                     });
-                    // 完成提示音：只在正常结束时响（停止 / 失败不响）。
-                    crate::features::appearance::play_done_sound();
                 }
                 if is_current {
                     streaming.set(false);
@@ -798,31 +906,36 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     };
     let start_stream = StoredValue::new(start_stream);
 
-    // 发送入口：生成期间把新消息排队（不丢输入），空闲时先做 AI 配置预检再进入流式。
-    let send_impl = move || {
-        let text = input.get_untracked().trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        if streaming.get_untracked() {
-            queued.update(|queue| queue.push(text));
-            set_input.set(String::new());
-            error.set(None);
-            return;
-        }
-        set_input.set(String::new());
-        error.set(None);
+    // 真正开始一轮发送（已确认空闲、消息已入队）。用户发送与队列排空共用，
+    // 避免排空时再走一遍队列判断造成自激循环。
+    let begin_panel_alive = Arc::clone(&panel_alive);
+    let begin_send = StoredValue::new(move |text: String| {
         stick_to_bottom.set(true);
         show_jump.set(false);
 
         // 用户消息与助手占位先同步入列（不等预检 / 技能上下文请求），
         // 点发送即刻看到「正在写…」；即使预检失败也要留下用户消息的痕迹。
-        let (_, user_signal) = push_message(messages, ChatMessage::user(text.clone()));
-        let (assistant_id, assistant_signal) =
-            push_message(messages, ChatMessage::streaming_assistant());
+        let create_messages = || {
+            let (_, user_signal) = push_message(messages, ChatMessage::user(text.clone()));
+            let (assistant_id, assistant_signal) =
+                push_message(messages, ChatMessage::streaming_assistant());
+            (user_signal, assistant_id, assistant_signal)
+        };
+        let (user_signal, assistant_id, assistant_signal) = match panel_owner.as_ref() {
+            Some(weak) => match weak.upgrade() {
+                Some(owner) => owner.with(create_messages),
+                // 面板已卸载：不再创建消息、不再发起请求。
+                None => return,
+            },
+            None => create_messages(),
+        };
         schedule_save.with_value(|f| f());
+        let generation = send_generation.get_value().wrapping_add(1);
+        send_generation.set_value(generation);
+        pending_generation.set_value(generation);
         streaming.set(true);
 
+        let send_alive = Arc::clone(&begin_panel_alive);
         spawn_local(async move {
             // 未配置 Key 时后端只会在 SSE 里回一句笼统的「流式对话失败」，
             // 用户无从下手。这里先查一次配置给出可操作提示（Ollama / Magpie 不需要 Key）。
@@ -842,7 +955,18 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                     // 配置接口失败不阻断（可能只是暂时不可达），按原流程继续。
                     Err(_) => None,
                 };
+            // 面板已卸载：信号都已释放，直接退出。
+            if !send_alive.load(Ordering::Relaxed) {
+                return;
+            }
+            // 预检期间用户点了停止 / 切换了会话 / 又发了新消息：这一轮已作废。
+            if send_generation.get_value() != generation {
+                return;
+            }
             if let Some(message) = precheck_error {
+                if pending_generation.get_value() == generation {
+                    pending_generation.set_value(0);
+                }
                 streaming.set(false);
                 // 预检失败：撤掉尚未开始的助手占位，错误只挂在用户消息下。
                 messages.update(|list| list.retain(|slot| slot.id != assistant_id));
@@ -862,19 +986,65 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 }
                 _ => String::new(),
             };
-            // 预检 / 技能上下文准备期间用户点了「停止」：占位已收尾，不再发起请求。
-            if assistant_signal.with_untracked(|item| item.status != ChatStatus::Streaming) {
+            if !send_alive.load(Ordering::Relaxed) {
+                return;
+            }
+            // 预检 / 技能上下文准备期间用户点了「停止」或切了会话：占位已收尾，不再发起请求。
+            if send_generation.get_value() != generation
+                || assistant_signal.with_untracked(|item| item.status != ChatStatus::Streaming)
+            {
+                if pending_generation.get_value() == generation {
+                    pending_generation.set_value(0);
+                }
+                // 兜底保持不变量：只有确实没有新预检在跑时才释放 streaming，
+                // 否则旧发送的过期回调会把新一轮（B）的预检占用误清掉。
+                if active.get_value().is_none() && pending_generation.get_value() == 0 {
+                    streaming.set(false);
+                }
+                drain_next();
                 return;
             }
             start_stream.with_value(|f| f(text, extra_context, assistant_signal));
+            if pending_generation.get_value() == generation {
+                pending_generation.set_value(0);
+            }
         });
+    });
+
+    // 发送入口：生成期间把新消息排队（不丢输入），空闲时先做 AI 配置预检再进入流式。
+    let send_impl = move || {
+        let text = input.get_untracked().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        // 先自愈陈旧的「占用」状态（例如旧标签页遗留或回调竞态导致的 streaming=true，
+        // 但既没有活动流也没有挂起预检）。否则用户每次发送都只会进队列，永远发不出去。
+        unlock_if_stale();
+        if streaming.get_untracked() {
+            queued.update(|queue| queue.push(text));
+            set_input.set(String::new());
+            error.set(None);
+            return;
+        }
+        // 空闲但队列里还有历史遗留的待发送消息：让旧队列先发，新消息排到队尾。
+        if queued.with_untracked(|queue| !queue.is_empty()) {
+            queued.update(|queue| queue.push(text));
+            set_input.set(String::new());
+            error.set(None);
+            drain_next();
+            return;
+        }
+        set_input.set(String::new());
+        error.set(None);
+        begin_send.with_value(|f| f(text));
     };
 
     // view! 里的多个事件闭包会各自 move 捕获，故包装成可复制的 handle。
     let send = StoredValue::new(send_impl);
 
-    // 填充排队发送的排空函数：取队首 → 写回输入框 → 走正常发送入口。
+    // 填充排队发送的排空函数：取队首 → 直接开始下一轮。
     drain_queue.set_value(Some(Box::new(move || {
+        unlock_if_stale();
         if streaming.get_untracked() {
             return;
         }
@@ -887,8 +1057,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                 queue.remove(0);
             }
         });
-        set_input.set(text);
-        send.with_value(|f| f());
+        begin_send.with_value(|f| f(text));
     })));
 
     // 「重写」请求：项目页顶栏排队 → 这里消费并直接发送。
@@ -944,17 +1113,34 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
             abort_token(token);
             active.set_value(None);
         }
+        // 让仍在预检 / 收集技能上下文的旧发送作废，避免停止后又偷偷发起请求。
+        send_generation.set_value(send_generation.get_value().wrapping_add(1));
+        pending_generation.set_value(0);
         streaming.set(false);
         // 「停止」后把正在生成的那条收尾为完成态（保留已生成的部分），并立即落盘。
-        messages.with_untracked(|list| {
-            if let Some(slot) = list.last() {
+        // 若还在预检阶段、占位完全为空，则直接移除，避免留下空白助手消息。
+        let empty_placeholder_id = messages.with_untracked(|list| {
+            let slot = list.last()?;
+            let empty = slot.signal.with_untracked(|item| {
+                item.status == ChatStatus::Streaming
+                    && item.content.trim().is_empty()
+                    && item.thinking.trim().is_empty()
+                    && item.tools.is_empty()
+            });
+            if empty {
+                Some(slot.id.clone())
+            } else {
                 slot.signal.update(|item| {
                     if item.status == ChatStatus::Streaming {
                         item.status = ChatStatus::Done;
                     }
                 });
+                None
             }
         });
+        if let Some(id) = empty_placeholder_id {
+            messages.update(|list| list.retain(|slot| slot.id != id));
+        }
         save_now.with_value(|f| f());
         drain_next();
     };
@@ -975,12 +1161,24 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
             abort_token(token);
             active.set_value(None);
         }
+        send_generation.set_value(send_generation.get_value().wrapping_add(1));
+        pending_generation.set_value(0);
         streaming.set(false);
         error.set(None);
         proposal.set(None);
         queued.set(Vec::new());
         current_scope.set_value(next_scope.clone());
-        messages.set(slots_from_history(load_chat_history(&project, &next_scope)));
+        // 切换章节事件来自项目页 Effect 的派发，当前作用域不是面板 owner；
+        // 新载入的消息信号必须挂在面板 owner 下，否则下次切章时旧信号已被释放。
+        let load_slots = || slots_from_history(load_chat_history(&project, &next_scope));
+        let next_slots = match scope_owner.as_ref() {
+            Some(weak) => match weak.upgrade() {
+                Some(owner) => owner.with(load_slots),
+                None => return,
+            },
+            None => load_slots(),
+        };
+        messages.set(next_slots);
         stick_to_bottom.set(true);
         show_jump.set(false);
     });
@@ -1103,6 +1301,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
     // 面板卸载（关闭 AI 对话面板 / 离开项目页）：取消挂起的定时写入，中止在途
     // 流，并把当前会话立即落盘（生成中的半截回复按完成态保存，不丢内容）。
     on_cleanup(move || {
+        panel_alive.store(false, Ordering::Relaxed);
         if let Some(token) = active.get_value() {
             abort_token(token);
             active.set_value(None);
@@ -1172,6 +1371,8 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                     abort_token(token);
                                     active.set_value(None);
                                 }
+                                send_generation.set_value(send_generation.get_value().wrapping_add(1));
+                                pending_generation.set_value(0);
                                 streaming.set(false);
                                 cancel_pending_save.with_value(|f| f());
                                 messages.set(Vec::new());
@@ -1236,9 +1437,6 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                                 type="button"
                                                 class="ai-prompt"
                                                 on:click=move |_| {
-                                                    if streaming.get_untracked() {
-                                                        return;
-                                                    }
                                                     set_input.set(prompt.to_string());
                                                     send.with_value(|f| f());
                                                 }
@@ -1275,7 +1473,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                         on:click=move |_| {
                             stick_to_bottom.set(true);
                             show_jump.set(false);
-                            scroll_to_bottom();
+                            scroll_to_bottom.with_value(|f| f());
                         }
                     >
                         <Icon name="chevron-down" size=12/>
@@ -1355,7 +1553,10 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                 class="ai-icon-btn flex items-center gap-1 rounded-chip px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-tone disabled:pointer-events-none disabled:opacity-40"
                                 title="扫榜拆书：从扫榜收藏的书里选一本，AI 就地拆书，报告自动存入参考书"
                                 aria-label="扫榜拆书：选择收藏的书"
-                                on:click=move |_| picker_open.set(true)
+                                on:click=move |_| {
+                                    references_tick.update(|tick| *tick = tick.wrapping_add(1));
+                                    picker_open.set(true);
+                                }
                             >
                                 <Icon name="book-marked" size=12/>
                                 "拆书"
@@ -1536,7 +1737,7 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                 }.into_any(),
                                 Some(Ok(books)) if books.is_empty() => view! {
                                     <div class="p-3 text-xs text-muted-foreground">
-                                        "参考书是空的。先去「扫榜」面板收藏几本，或上传 .txt。"
+                                        "参考书是空的。可去「扫榜」收藏、用下方「番茄藏书」拉取一本，或上传 .txt。"
                                     </div>
                                 }.into_any(),
                                 Some(Ok(books)) => view! {
@@ -1558,7 +1759,6 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                                     type="button"
                                                     class="rounded-lg border px-2 py-1.5 text-left text-xs hover:bg-muted/60"
                                                     on:click=move |_| {
-                                                        picker_open.set(false);
                                                         let mut prompt = format!(
                                                             "请对《{title_for_click}》（作者：{author_for_click}）进行拆书分析。以下是该书的官方文案：
 
@@ -1577,6 +1777,9 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                                         }
                                                         set_input.set(prompt);
                                                         send.with_value(|f| f());
+                                                        // 发送后再关闭选择器：先关闭会同步销毁当前点击
+                                                        // 回调所在的弹窗子树，后续响应式访问可能 panic。
+                                                        picker_open.set(false);
                                                     }
                                                 >
                                                     <div class="font-medium">{title}</div>
@@ -1589,6 +1792,23 @@ pub fn AiChatPanel(#[prop(optional)] project_id: Option<String>) -> impl IntoVie
                                     </div>
                                 }.into_any(),
                             }}
+                        </div>
+                        <div class="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs">
+                            <span class="text-muted-foreground">"想拆番茄小说？拉取后会自动存入参考书"</span>
+                            <button
+                                type="button"
+                                class="ai-icon-btn flex items-center gap-1 rounded-chip border border-border px-2 py-1 text-xs text-foreground transition-colors hover:bg-muted/60"
+                                title="番茄藏书：粘贴番茄分享文案 / 链接 / 书号，拉取后自动存入参考书"
+                                aria-label="打开番茄藏书"
+                                on:click=move |_| {
+                                    // 先打开面板再关弹窗：先关会同步销毁当前点击回调所在的弹窗子树。
+                                    crate::features::shell::open_panel("tomatodl");
+                                    picker_open.set(false);
+                                }
+                            >
+                                <Icon name="download" size=12/>
+                                "番茄藏书"
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -1638,19 +1858,25 @@ fn AssistantMessage(message: RwSignal<ChatMessage>) -> impl IntoView {
     // 流式正文按帧合批：同一帧内多个 chunk 只更新一次 display_content，
     // 下游的 Markdown 解析与 DOM 更新也就每帧最多一次。
     let display_content = RwSignal::new(message.with_untracked(|m| m.content.clone()));
-    let raf_scheduled = StoredValue::new(false);
+    let raf_scheduled = Arc::new(AtomicBool::new(false));
     Effect::new(move |_| {
         // 只读长度即可订阅正文变化，避免每个 chunk 克隆整段正文。
         let _ = message.with(|m| m.content.len());
-        if raf_scheduled.get_value() {
+        if raf_scheduled.swap(true, Ordering::Relaxed) {
             return;
         }
-        raf_scheduled.set_value(true);
+        let raf_scheduled = Arc::clone(&raf_scheduled);
         leptos::leptos_dom::helpers::request_animation_frame(move || {
-            raf_scheduled.set_value(false);
-            let latest = message.with_untracked(|m| m.content.clone());
-            if display_content.with_untracked(|current| current != &latest) {
-                display_content.set(latest);
+            raf_scheduled.store(false, Ordering::Relaxed);
+            // 消息 / 行组件可能已随清空、切章或面板卸载被 dispose：用 try_* 访问。
+            let Some(latest) = message.try_with_untracked(|m| m.content.clone()) else {
+                return;
+            };
+            if display_content
+                .try_with_untracked(|current| current != &latest)
+                .unwrap_or(false)
+            {
+                let _ = display_content.try_set(latest);
             }
         });
     });

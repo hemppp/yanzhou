@@ -7,7 +7,8 @@
 //
 // 前置条件：
 //   1. server 在跑，且**必须用 Node 24**（better-sqlite3 编译于 ABI 137）：
-//        cd apps/server && "D:/ruanjian/node.24/node.exe" ../../node_modules/tsx/dist/cli.mjs src/index.ts
+//        cd apps/server && node ../../node_modules/tsx/dist/cli.mjs src/index.ts
+//      （请确保 PATH 中的 node 是 Node 24）
 //   2. 管理员账号（username = user）已配好 AI provider ——
 //      脚本会把这份配置原样复制给临时探测账号，测完必须删。
 //
@@ -22,10 +23,14 @@
 
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
-const OUT_JSON = 'F:/new1.2/data/verify-last-run.json';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
+const OUT_JSON = path.join(ROOT, 'data', 'verify-last-run.json');
 const CHAPTERS = Math.max(1, Math.min(3, Number(process.argv[2] ?? 2)));
 const PASSWORD = 'Probe1234!';
 const stamp = Date.now().toString(36);
@@ -152,7 +157,7 @@ if (keeper) {
   console.log(keeper.text.slice(0, 800));
 }
 
-const pdb = `F:/new1.2/data/projects/${projectId}.db`;
+const pdb = path.join(ROOT, 'data', 'projects', `${projectId}.db`);
 console.log('\n===== 落库（项目库）=====');
 if (fs.existsSync(pdb)) {
   const d = new Database(pdb, { readonly: true });

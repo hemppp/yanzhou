@@ -3,7 +3,7 @@
 // 验证流水线的 running 锁 + 阶段执行路径（★ 会真调模型，约 5 次调用 / 2–3 分钟）
 //
 // 用法（server 必须先以 Node 24 起在 3774）：
-//   "D:/ruanjian/node.24/node.exe" scripts/verify/verify-pipeline-stage-lock.mjs
+//   node scripts/verify/verify-pipeline-stage-lock.mjs
 //
 // 为什么值得花这几次调用：`beginStage` 是**唯一**防止「两个标签页重复跑同一段」的锁，
 // 而它动的是执行路径（runStage 开头）—— 改过执行路径就必须真跑一次，单测证明不了它没跑歪。

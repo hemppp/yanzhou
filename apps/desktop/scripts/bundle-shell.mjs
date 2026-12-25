@@ -2,7 +2,7 @@
 /**
  * esbuild 打包 Electron 壳代码（ADR-0008 D2 / D15）。
  *
- * 用法（在 F:\new1.2 执行）：
+ * 用法（在仓库根执行）：
  *     node apps/desktop/scripts/bundle-shell.mjs
  *
  * 入口 → 产物：

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Rust/WASM 前端构建：cargo → wasm-bindgen → 静态资源。
 //
-// 用法（先 source C:/Users/1/.poc-tools/rust-env.sh）：
+// 用法（需 cargo 与 wasm-bindgen 在 PATH 中）：
 //   node apps/web-rs/build.mjs
 //
 // 产物：apps/web-rs/dist（由 Rust server 的 WEB_DIST_PATH 托管）。

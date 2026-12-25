@@ -35,7 +35,7 @@ copyright: Copyright © 2026 砚舟
 publish: null
 
 directories:
-  # 产物输出目录（D1 冻结：F:\new1.2\release\desktop；/release/ 已在 .gitignore:28）
+  # 产物输出目录（D1 冻结：仓库根 release/desktop；/release/ 已在 .gitignore）
   output: ../../release/desktop
   # 构建资源目录必须叫 build-resources/ 而不是 build/（D2 约束 3：.gitignore:12 忽略任意层级 build/）
   buildResources: build-resources

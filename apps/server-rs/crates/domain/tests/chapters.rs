@@ -371,17 +371,19 @@ async fn chapter_soft_delete_cascades_relations() {
     let app = setup().await;
     let project = app.project_id.clone();
     let chapter = create_chapter_fixture(&app).await; // order = 1
+    let chapter2 = create_chapter_fixture(&app).await; // order = 2
     let pool = app.db.project_pool(&project).await.expect("项目库");
     let t = 1_000_i64;
 
-    // 角色：keep 引用 [1,2] → [2]；orphan 仅引用 [1] → 删除。
+    // 角色按章节 id 引用：keep 引用 [chapter, chapter2] → [chapter2]；
+    // orphan 仅引用 chapter → 空数组，但角色本身保留。
     sqlx::query(
         "INSERT INTO characters (id, project_id, name, chapters, created_at, updated_at) \
          VALUES (?, ?, 'keep', ?, ?, ?)",
     )
     .bind("char-keep")
     .bind(&project)
-    .bind(json!([1, 2]).to_string())
+    .bind(json!([chapter, chapter2]).to_string())
     .bind(t)
     .bind(t)
     .execute(&pool)
@@ -393,14 +395,14 @@ async fn chapter_soft_delete_cascades_relations() {
     )
     .bind("char-orphan")
     .bind(&project)
-    .bind(json!([1]).to_string())
+    .bind(json!([chapter]).to_string())
     .bind(t)
     .bind(t)
     .execute(&pool)
     .await
     .expect("插入角色 orphan 失败");
 
-    // 地点：仅引用 [1] → 删除。
+    // 地点：仅引用 [1] → 移除引用后保留。
     sqlx::query(
         "INSERT INTO locations (id, project_id, name, chapters, created_at, updated_at) \
          VALUES (?, ?, 'orphan-loc', ?, ?, ?)",
@@ -509,12 +511,15 @@ async fn chapter_soft_delete_cascades_relations() {
     let (status, body) = delete(&app, &format!("/api/chapters/{chapter}"), Some(&project)).await;
     assert_eq!(status, StatusCode::OK, "body={body}");
 
-    // characters：只剩 keep，且 chapters 清为 [2]。
+    // characters：两个角色都保留；被删章节 id 从引用中移除。
     let character_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM characters ORDER BY id")
         .fetch_all(&pool)
         .await
         .expect("查询角色失败");
-    assert_eq!(character_ids, vec!["char-keep".to_string()]);
+    assert_eq!(
+        character_ids,
+        vec!["char-keep".to_string(), "char-orphan".to_string()]
+    );
     let kept_chapters: String =
         sqlx::query_scalar("SELECT chapters FROM characters WHERE id = 'char-keep'")
             .fetch_one(&pool)
@@ -522,16 +527,36 @@ async fn chapter_soft_delete_cascades_relations() {
             .expect("查询角色 chapters 失败");
     assert_eq!(
         serde_json::from_str::<Value>(&kept_chapters).unwrap(),
-        json!([2]),
-        "角色 chapters 应只剩 chapter 2"
+        json!([chapter2]),
+        "角色 chapters 应只剩第二章节 id"
+    );
+    let orphan_chapters: String =
+        sqlx::query_scalar("SELECT chapters FROM characters WHERE id = 'char-orphan'")
+            .fetch_one(&pool)
+            .await
+            .expect("查询孤儿角色 chapters 失败");
+    assert_eq!(
+        serde_json::from_str::<Value>(&orphan_chapters).unwrap(),
+        json!([]),
+        "引用清空后角色不应被删除"
     );
 
-    // locations：孤儿地点被删除。
-    let location_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM locations")
-        .fetch_one(&pool)
+    // locations：地点保留；被删章节引用移除后为空数组。
+    let location_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM locations ORDER BY id")
+        .fetch_all(&pool)
         .await
-        .expect("统计地点失败");
-    assert_eq!(location_count, 0);
+        .expect("查询地点失败");
+    assert_eq!(location_ids, vec!["loc-orphan".to_string()]);
+    let orphan_location_chapters: String =
+        sqlx::query_scalar("SELECT chapters FROM locations WHERE id = 'loc-orphan'")
+            .fetch_one(&pool)
+            .await
+            .expect("查询地点 chapters 失败");
+    assert_eq!(
+        serde_json::from_str::<Value>(&orphan_location_chapters).unwrap(),
+        json!([]),
+        "引用清空后地点不应被删除"
+    );
 
     // items：孤儿物品删除，保留物品 chapters/holders/current_holders 全部清理并重算。
     let item_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM items ORDER BY id")

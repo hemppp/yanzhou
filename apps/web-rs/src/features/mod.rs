@@ -23,5 +23,6 @@ pub mod settings;
 pub mod shell;
 pub mod skills;
 pub mod stats;
+pub mod tomatodl;
 pub mod tour;
 pub mod writing;

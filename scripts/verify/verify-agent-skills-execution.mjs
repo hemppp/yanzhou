@@ -16,9 +16,13 @@
 // ============================================================
 
 import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE = 'http://127.0.0.1:3774';
-const MAIN_DB = 'F:/new1.2/data/novelmuse.db';
+// 仓库根：本文件位于 scripts/verify/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const MAIN_DB = path.join(ROOT, 'data', 'novelmuse.db');
 const PASSWORD = 'Probe1234!';
 const stamp = Date.now().toString(36);
 const USERNAME = `agsk${stamp}`;
@@ -147,7 +151,7 @@ check('★ 写作官的 turn 标出了已注入技能', writerTurns.some((t) => 
 check('★ 其他智能体的 turn **没有**这条技能（没有一把全塞）', otherTurns.length > 0 && otherTurns.every((t) => !t.meta.includes(SKILL_ID)), otherTurns.map((t) => t.agent).join(','));
 
 // ---- ④ 硬证据：正文里出现只可能来自技能正文的标记 ----
-const PDB = `F:/new1.2/data/projects/${pid}.db`;
+const PDB = path.join(ROOT, 'data', 'projects', `${pid}.db`);
 let content = '';
 try {
   const pdb = new DatabaseSync(PDB, { readOnly: true });

@@ -13,8 +13,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const DATA_DIR = 'F:/new1.2/data';
+// 仓库根：本文件位于 scripts/tools/，向上两级。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const DATA_DIR = path.join(ROOT, 'data');
 const MAIN_DB = path.join(DATA_DIR, 'novelmuse.db');
 const COUNT = Number(process.argv[3] ?? 5);
 const ONLY = process.argv[2];

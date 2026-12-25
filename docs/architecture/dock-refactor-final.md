@@ -1,7 +1,12 @@
 # 砚舟 停靠系统重构 · 最终架构与单一真源结论
 
-> **状态**：收尾完成（task-2 cleanup-eng）
-> **契约真源**：`docs/architecture/dock-protocol-adr.md`（ADR-0007，789 行，P0 冻结）
+> **状态**：历史快照（2026-10-02 收尾，React 版落地记录）。主题真源口径已于 2026-12-17 变更：
+> 色值真源为 `apps/plugins/shared/ui-kit/src/styles/identity.css` 的 `--yz-*`，`--vscode-*` 降为别名层
+> （见 `docs/design/yanzhou-visual-identity.md` §0.2）；停靠布局现行实现见 `apps/web-rs/src/features/shell` 与 `js/dock.ts`。
+> 本文作为 React 版停靠重构的落地记录保留。
+>
+> **原状态**：收尾完成（task-2 cleanup-eng）
+> **契约真源**：`docs/architecture/dock-protocol-adr.md`（ADR-0007，P0 冻结）
 > **本文档定位**：**结论性**文档 —— 记录重构落地后的最终形态、单一真源的唯一答案、以及可机检的不变量。
 > 与 ADR 的分工：ADR 是「决策与冻结契约」（改造前写），本文是「落地结果与验收口径」（改造后写）。
 > **两者冲突时以本文记录的实测为准**，并已在 §6 列出与 ADR 的**已知偏差**。
@@ -10,7 +15,7 @@
 
 ## 0. 一句话结论
 
-**砚舟 的面板系统已从「自研绝对定位浮窗引擎 + 功能转轮罗盘气泡」整体迁移到 dockview@8.4.0 停靠系统；主题色收敛为唯一真源 `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`（117 个 `--vscode-*` token），全仓其他任何文件都不得定义 `--vscode-*`。**
+**砚舟 的面板系统已从「自研绝对定位浮窗引擎 + 功能转轮罗盘气泡」整体迁移到 dockview@8.4.0 停靠系统；主题色收敛为 `--vscode-*` 别名层 `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css`（117 个 `--vscode-*` token），全仓其他任何文件都不得定义 `--vscode-*`。**（2026-12-17 起色值真源改为 `ui-kit/src/styles/identity.css` 的 `--yz-*`，见 `docs/design/yanzhou-visual-identity.md` §0.2。）
 
 这两条都有**可机检脚本**兜底，不依赖人工审查：
 
@@ -22,11 +27,13 @@ node scripts/verify/verify-theme-single-source.mjs   # 主题单一真源不变�
 
 ## 1. 主题单一真源（唯一答案）
 
+> **口径更新（2026-12-17）**：色值真源为 `apps/plugins/shared/ui-kit/src/styles/identity.css` 的 `--yz-*`；`vscode-dark-modern.css` 的 `--vscode-*` 现为**别名层**（见 `docs/design/yanzhou-visual-identity.md` §0.2）。本节以下为当时的落地记录。
+
 ### 1.1 真源与副本
 
 | 角色 | 路径 | 要求 | 实测 |
 |---|---|---|---|
-| **唯一真源** | `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css` | 定义全部 token | **117 行定义 / 117 个唯一 token / 零重复** |
+| **`--vscode-*` 别名层（历史称真源）** | `apps/plugins/shared/ui-kit/src/styles/vscode-dark-modern.css` | 定义全部 token | **117 行定义 / 117 个唯一 token / 零重复** |
 | **副本转发层** | `apps/web/src/components/shell/dock/dock-tokens.css` | **0 个定义** | 0 定义，仅 1 行 `@import`，0 字面色值 |
 
 真源结构（只有两个块，两处各声明同一套全量 token）：
@@ -411,7 +418,7 @@ ADR §6.5 的「可删」例外清单经逐条 grep 实测，**除两个本身�
 
 - `apps/plugins/shared/ui-kit/src/primitives/index.ts:7`、`primitives/utils.ts:4`（注释指向 globals.css 该节）
 - `apps/web/tailwind.config.js:124,245,343,352,358`
-- `docs/design/design-system.md:5,159,165`
+- `docs/design/design-system.md:5,159,165`（该文档已删除，见 `docs/design/yanzhou-visual-identity.md` §0.2）
 
 且该节承载的 `--paper*` / `--tone*` / `--radius*` / `--shadow*` / `--ease-*` / `--sig*` 等 token **不在** ADR §6.4 移除清单内（§6.5 明确要求保留这些 `nm-*` 类、只换值）。
 
@@ -473,7 +480,7 @@ ADR §6.5 的「可删」例外清单经逐条 grep 实测，**除两个本身�
 | `docs/architecture/dock-protocol-adr.md` | **契约真源**（决策与冻结契约，改造前写）。本文记录落地结果，冲突处以本文 §6 为准 |
 | `docs/architecture/web-workbench-split.md` | 三层拆分契约（`nm:open-settings` 的正式记载见其 :896） |
 | `docs/architecture/plugin-architecture.md` | 插件体系与扩展点 |
-| `docs/design/design-system.md` | 设计体系（含「墨韵工艺层」小节） |
+| `docs/design/design-system.md` | 已删除，见 `docs/design/yanzhou-visual-identity.md` §0.2（当时为设计体系，含「墨韵工艺层」小节） |
 
 ---
 

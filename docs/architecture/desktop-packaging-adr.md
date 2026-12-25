@@ -1,6 +1,6 @@
 # ADR-0008 · 桌面端打包契约（P0 契约冻结）
 
-- 状态：**已冻结（Frozen）**
+- 状态：**已冻结（Frozen）**；**历史记录（2026-12-24 标注）**：本文为 Electron 打包壳（`apps/desktop`）的冻结契约。现行默认桌面发布壳为 **Tauri 2**（`apps/desktop-tauri`），Electron 保留为历史/回退实现；现行打包与发布记录见 [`apps/desktop-tauri/README.md`](../../apps/desktop-tauri/README.md)。文中 `F:\new1.2`、`D:\Temp` 等为本机历史路径。
 - 日期：2026-10-02
 - 决策者：architect（P0 任务 t1）
 - 范围声明：本 ADR **只定义契约**，不修改 `apps/` / `packages/` 下任何代码。本次任务唯一新增文件即本文件。
@@ -707,7 +707,7 @@ D7.2 只判「`version.json` 是否存在」，于是**在同一个版本号下�
 | 上报要求 | t6 的 E2E 报告**必须**写明实际生效引擎（从 stdout 抓 `[DB] 已切换到 better-sqlite3 引擎（WAL 增量写入）` 或 `[DB] 使用 sql.js 引擎（NOVELMUSE_DB_ENGINE=sqljs）` 或回退告警），**不得只写「数据库正常」** |
 
 ### D8.4 开发环境复原（硬性操作纪律）
-桌面打包会把仓库 `node_modules/better-sqlite3` 就地改成 ABI 149（F27）⇒ 打包后必须 `pnpm install`（或 `pnpm rebuild better-sqlite3`）恢复 ABI 137，否则 `pnpm dev` / `pnpm test` 全部失败。
+桌面打包会把仓库 `node_modules/better-sqlite3` 就地改成 ABI 149（F27）⇒ 打包后必须 `pnpm install`（或 `pnpm rebuild better-sqlite3`）恢复 ABI 137，否则 `pnpm dev` / `pnpm -r test` 全部失败（根 `package.json` 无 `test` 脚本）。
 
 ### D8.5 `@electron/rebuild` 空转 —— **2026-11-09 补充（取代 D8.2 的隐含前提）**
 
@@ -747,7 +747,7 @@ D8.5/D8.6 是**代码层**的修法，与本机无关。本节记的是**本机�
 
 | # | 现象 | 根因（实测） | 自动处理 |
 |---|---|---|---|
-| 1 | electron-builder 在 `@electron/rebuild` 处失败：node-gyp 报 `Could not find any Visual Studio installation to use` | 本机 VS BuildTools **装在盘上但未注册** —— `vswhere -all -products *` 返回 `[]`、`%ProgramData%\Microsoft\VisualStudio\Packages\_Instances\` 为空；而工具链实体齐全（MSVC 14.44.35207 的 `cl.exe`、Windows SDK 10.0.26100.0）。node-gyp 在 [find-visualstudio.js:47](node_modules/node-gyp/lib/find-visualstudio.js) 另有 `VCINSTALLDIR` 通路（正是它此前抱怨的 `not running in VS Command Prompt`） | 未注册时自动 `call` 该盘的 `VC/Auxiliary/Build/vcvars64.bat` 再跑打包 |
+| 1 | electron-builder 在 `@electron/rebuild` 处失败：node-gyp 报 `Could not find any Visual Studio installation to use` | 本机 VS BuildTools **装在盘上但未注册** —— `vswhere -all -products *` 返回 `[]`、`%ProgramData%\Microsoft\VisualStudio\Packages\_Instances\` 为空；而工具链实体齐全（MSVC 14.44.35207 的 `cl.exe`、Windows SDK 10.0.26100.0）。node-gyp 在 `find-visualstudio.js:47`（`node_modules/node-gyp/lib/find-visualstudio.js`）另有 `VCINSTALLDIR` 通路（正是它此前抱怨的 `not running in VS Command Prompt`） | 未注册时自动 `call` 该盘的 `VC/Auxiliary/Build/vcvars64.bat` 再跑打包 |
 | 2 | electron-builder 下载 `nsis-*` / `winCodeSign-*` 时 `Timeout awaiting 'request' for 600000ms` | 本机对 GitHub **通但慢**（`github.com` 约 8.3s 响应），Electron 本体能下下来，但数十 MB 的 release 资产必超时。本机有 Clash 在跑，但无系统代理（`netsh winhttp` = 直接访问） | 设 `ELECTRON_BUILDER_MIRROR_CN=1` 时改用 npmmirror（三个资产实测 206，electron-builder 对它们有 SHA 校验） |
 
 **为什么不用 `@electron/rebuild` 手工补工具链**：D3.4 已裁定禁止（静默空转）。
