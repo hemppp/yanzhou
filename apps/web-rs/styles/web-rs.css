@@ -304,6 +304,102 @@
   transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out);
 }
 
+/* 章节栏底部动作条：紧凑控件，不用胶囊基类。
+   之前复用 .nm-btn-apple-secondary 的 980px 圆角 + 32px 横向内边距，
+   在侧栏宽度下文字被挤成两行，两个按钮变成巨大的椭圆。 */
+.nm-chapter-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+  container-type: inline-size;
+}
+/* 侧栏拖得很窄时收起「＋」图标，把宽度留给文字，避免截成「新…」。 */
+@container (max-width: 210px) {
+  .nm-chapter-action {
+    padding-inline: 4px;
+  }
+  .nm-chapter-action > span:first-child {
+    display: none;
+  }
+}
+.nm-chapter-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid hsl(var(--yz-line) / 0.8);
+  border-radius: var(--r-2xs);
+  background: hsl(var(--background));
+  color: hsl(var(--yz-ink-2));
+  font-family: var(--yz-font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              border-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out);
+}
+.nm-chapter-action:hover {
+  background: hsl(var(--yz-hover));
+  border-color: hsl(var(--yz-line-strong));
+  color: hsl(var(--yz-ink));
+}
+/* 面板被拖窄时只省略文字，不让内容溢出按钮。Icon 组件本身也是 span，
+   这里只作用在最后一个 span（文字标签）上。 */
+.nm-chapter-action > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nm-chapter-action:focus-visible,
+.nm-chapter-action-icon:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 1px;
+}
+.nm-chapter-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.nm-chapter-action-primary {
+  border-color: transparent;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  font-weight: 600;
+  box-shadow: 0 1px 2px hsl(var(--glass-shadow) / 0.12);
+}
+.nm-chapter-action-primary:hover {
+  background: hsl(var(--primary) / 0.9);
+  border-color: transparent;
+  color: hsl(var(--primary-foreground));
+}
+.nm-chapter-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: var(--r-2xs);
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              border-color var(--nm-dur-fast) var(--nm-ease-in-out),
+              color var(--nm-dur-fast) var(--nm-ease-in-out);
+}
+.nm-chapter-action-icon:hover {
+  background: hsl(var(--destructive) / 0.08);
+  border-color: hsl(var(--destructive) / 0.2);
+  color: hsl(var(--destructive));
+}
+
 /* ---- 9. 设置分区与卡片 ---- */
 .nm-card,
 .nm-annotation-dialog + *,

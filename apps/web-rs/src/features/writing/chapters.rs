@@ -15,7 +15,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::{
-    push_toast, push_toast_with_action, EmptyState, ErrorBanner, Spinner, ToastKind,
+    push_toast, push_toast_with_action, EmptyState, ErrorBanner, Icon, Spinner, ToastKind,
 };
 use crate::services::ApiError;
 
@@ -1444,19 +1444,20 @@ pub fn ChaptersPanel(
                         </div>
                     </div>
                 </Show>
-                <div class="flex items-center gap-1.5">
+                <div class="nm-chapter-actions">
                     <button
                         node_ref=new_chapter_btn_ref
-                        class="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-xs py-2"
+                        class="nm-chapter-action nm-chapter-action-primary"
                         title="新建章节"
                         aria-label="新建章节"
                         on:click=open_create_default
                     >
-                        <span>"＋ 新建章节"</span>
+                        <Icon name="plus" size=13/>
+                        <span>"新建章节"</span>
                     </button>
                     <button
                         node_ref=new_volume_btn_ref
-                        class="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-xs py-2"
+                        class="nm-chapter-action"
                         title="新建卷"
                         aria-label="新建卷"
                         on:click=move |_| {
@@ -1467,15 +1468,16 @@ pub fn ChaptersPanel(
                             }
                         }
                     >
-                        <span>"＋ 新建卷"</span>
+                        <Icon name="plus" size=13/>
+                        <span>"新建卷"</span>
                     </button>
                     <button
-                        class="nm-btn-apple-icon-sm shrink-0"
+                        class="nm-chapter-action-icon"
                         aria-label="回收站"
                         title="回收站"
                         on:click=toggle_trash
                     >
-                        "🗑"
+                        <Icon name="trash-2" size=15/>
                     </button>
                 </div>
             </div>
