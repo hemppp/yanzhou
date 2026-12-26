@@ -3,6 +3,7 @@
 //! snapshots / stats / search / credits，其余模块按批次补齐。
 
 pub mod annotations;
+pub mod chapter_impact;
 pub mod chapters;
 mod common;
 pub mod characters;

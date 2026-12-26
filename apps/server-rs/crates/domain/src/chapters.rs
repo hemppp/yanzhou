@@ -8,10 +8,14 @@ use novel_core::{AppError, AppResult};
 use novel_db::{db_ts_to_ms, now_sec};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::{FromRow, SqliteConnection, SqlitePool};
+use sqlx::{FromRow, SqliteConnection};
 use uuid::Uuid;
 
 use crate::common;
+use crate::chapter_impact::{
+    apply_chapter_cleanup, insert_delete_log, latest_delete_log, plan_chapter_cleanup,
+    ChapterDeleteLog, ChapterImpact, ChapterSnapshot, CleanupMode,
+};
 use crate::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -22,6 +26,11 @@ pub fn router() -> Router<AppState> {
             get(get_chapter).put(update_chapter).delete(delete_chapter),
         )
         .route("/api/chapters/{id}/restore", post(restore_chapter))
+        .route(
+            "/api/chapters/{id}/delete-impact",
+            get(get_delete_impact),
+        )
+        .route("/api/chapters/{id}/delete-log", get(get_delete_log))
         .route("/api/chapters/{id}/reorder", put(reorder_chapters))
         .route("/api/chapters/{id}/move", put(move_chapter))
         .route("/api/chapters/projects/{project_id}", get(list_chapters))
@@ -523,16 +532,16 @@ async fn update_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
-    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
-        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
-    ))
+    let exists = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM chapters WHERE id = ? AND project_id = ?",
+    )
     .bind(&id)
     .bind(&project_id)
-    .fetch_optional(&pool)
+    .fetch_one(&pool)
     .await?;
 
     // PUT upsert：不存在则按创建处理并返回 201（TS 路由同语义）。
-    let Some(existing) = existing else {
+    if exists == 0 {
         let title = body
             .title
             .ok_or_else(|| AppError::bad_request("章节标题不能为空"))?;
@@ -558,23 +567,55 @@ async fn update_chapter(
             &["summary", "label", "pov", "storyTime", "deletedAt"],
         )?;
         return Ok((StatusCode::CREATED, Json(json!({ "data": data }))));
-    };
+    }
+
+    let mut tx = pool.begin().await?;
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("章节不存在"))?;
+
+    // 最终字数：请求给了 wordCount 用它；只改正文时按正文推导；否则沿用旧值。
+    // 触发判断、UPDATE 与项目总字数同步必须共用这一个值，避免「清理了但字数没变」。
+    let content_changed = body.content.is_some();
+    let word_count_changed = body.word_count.is_some();
+    let final_word_count = body.word_count.unwrap_or_else(|| {
+        body.content
+            .as_deref()
+            .map(content_word_count)
+            .unwrap_or(existing.word_count)
+    });
 
     // TS updateChapter：内容从有字变为近乎空（>20 → <=20）时联动清理关联实体。
-    if let Some(content) = body.content.as_deref() {
-        let new_word_count = body
-            .word_count
-            .unwrap_or_else(|| content_word_count(content));
-        let old_empty = existing.word_count <= 20;
-        let new_empty = new_word_count <= 20;
-        if !old_empty && new_empty {
-            cascade_clean_chapter_relations(
-                &pool,
+    // 清空正文不是删章：只清现有级联覆盖的关联，不删积分 / 状态 / 关系锚点。
+    let mut cleanup_impact: Option<ChapterImpact> = None;
+    if content_changed {
+        if existing.deleted_at.is_none()
+            && existing.word_count > 20
+            && final_word_count <= 20
+        {
+            let snapshot = snapshot_from_row(&existing);
+            let plan = plan_chapter_cleanup(
+                &mut tx,
                 &project_id,
-                &existing.id,
-                existing.order,
+                &snapshot,
+                CleanupMode::ContentCleared,
             )
             .await?;
+            apply_chapter_cleanup(&mut tx, &plan).await?;
+            insert_delete_log(
+                &mut tx,
+                &project_id,
+                &snapshot,
+                CleanupMode::ContentCleared,
+                &plan.impact,
+            )
+            .await?;
+            cleanup_impact = Some(plan.impact);
         }
     }
 
@@ -587,7 +628,7 @@ async fn update_chapter(
     .bind(body.title.unwrap_or(existing.title))
     .bind(body.content.unwrap_or(existing.content))
     .bind(existing.order)
-    .bind(body.word_count.unwrap_or(existing.word_count))
+    .bind(final_word_count)
     .bind(body.summary.or(existing.summary))
     .bind(body.status.unwrap_or(existing.status))
     .bind(body.label.or(existing.label))
@@ -595,8 +636,9 @@ async fn update_chapter(
     .bind(now_sec())
     .bind(&id)
     .bind(&project_id)
-    .execute(&pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
 
     let row = sqlx::query_as::<_, ChapterRow>(&format!(
         "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
@@ -605,11 +647,18 @@ async fn update_chapter(
     .bind(&project_id)
     .fetch_one(&pool)
     .await?;
-    // TS updateChapter 仅在请求带 wordCount 时同步项目总字数。
-    if body.word_count.is_some() {
+    // 请求改了 wordCount 或正文时都同步项目总字数（正文推导的字数也要落进总字数）。
+    if word_count_changed || content_changed {
         sync_project_word_count(&state, &project_id).await?;
     }
-    Ok((StatusCode::OK, Json(json!({ "data": Chapter::from(row) }))))
+    let data = Chapter::from(row);
+    match cleanup_impact {
+        Some(impact) => Ok((
+            StatusCode::OK,
+            Json(json!({ "data": data, "impact": impact })),
+        )),
+        None => Ok((StatusCode::OK, Json(json!({ "data": data })))),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -638,28 +687,245 @@ async fn delete_chapter(
     }
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
+    let hard = query.hard.as_deref() == Some("true");
+    if hard {
+        let mut tx = pool.begin().await?;
+        let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+            "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+        ))
+        .bind(&id)
+        .bind(&project_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::not_found("章节不存在"))?;
+        // 安全约束：硬删除前必须先软删除（移入回收站）。
+        if existing.deleted_at.is_none() {
+            return Err(AppError::bad_request("请先移入回收站"));
+        }
+        let snapshot = snapshot_from_row(&existing);
+        let (log_id, impact, report_source) =
+            match latest_delete_log(&mut tx, &project_id, &id).await? {
+                Some(log) => (Some(log.id), log.impact, "saved"),
+                None => {
+                    let plan =
+                        plan_chapter_cleanup(&mut tx, &project_id, &snapshot, CleanupMode::Delete)
+                            .await?;
+                    (None, plan.impact, "computed")
+                }
+            };
+        delete_chapter_children(&mut *tx, &id).await?;
+        sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
+            .bind(&id)
+            .bind(&project_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        sync_project_word_count(&state, &project_id).await?;
+        return Ok(Json(json!({
+            "data": {
+                "success": true,
+                "hard": true,
+                "alreadyDeleted": true,
+                "logId": log_id,
+                "reportSource": report_source,
+                "impact": impact,
+            }
+        })));
+    }
+
+    let mut tx = pool.begin().await?;
     let existing = sqlx::query_as::<_, ChapterRow>(&format!(
         "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
     ))
     .bind(&id)
     .bind(&project_id)
-    .fetch_optional(&pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::not_found("章节不存在"))?;
 
-    let hard = query.hard.as_deref() == Some("true");
-    if hard {
-        // 安全约束：硬删除前必须先软删除（移入回收站）。
-        if existing.deleted_at.is_none() {
-            return Err(AppError::bad_request("请先移入回收站"));
-        }
-        hard_delete_chapter_row(&pool, &existing).await?;
-    } else {
-        soft_delete_chapter_row(&pool, &project_id, &existing).await?;
+    // 幂等：已软删章节不重复级联、不新增日志。
+    if existing.deleted_at.is_some() {
+        let snapshot = snapshot_from_row(&existing);
+        let (log_id, impact, report_source) =
+            match latest_delete_log(&mut tx, &project_id, &id).await? {
+                Some(log) => (Some(log.id), log.impact, "saved"),
+                None => {
+                    let plan =
+                        plan_chapter_cleanup(&mut tx, &project_id, &snapshot, CleanupMode::Delete)
+                            .await?;
+                    (None, plan.impact, "computed")
+                }
+            };
+        tx.commit().await?;
+        return Ok(Json(json!({
+            "data": {
+                "success": true,
+                "hard": false,
+                "alreadyDeleted": true,
+                "logId": log_id,
+                "reportSource": report_source,
+                "impact": impact,
+            }
+        })));
     }
+
+    let snapshot = snapshot_from_row(&existing);
+    let plan = plan_chapter_cleanup(&mut tx, &project_id, &snapshot, CleanupMode::Delete).await?;
+    apply_chapter_cleanup(&mut tx, &plan).await?;
+    let now = now_sec();
+    sqlx::query(
+        "UPDATE chapters SET deleted_at = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+    )
+    .bind(now)
+    .bind(now)
+    .bind(&id)
+    .bind(&project_id)
+    .execute(&mut *tx)
+    .await?;
+    let log_id = insert_delete_log(
+        &mut tx,
+        &project_id,
+        &snapshot,
+        CleanupMode::Delete,
+        &plan.impact,
+    )
+    .await?;
+    tx.commit().await?;
     // TS softDeleteChapter / deleteChapter 都会同步项目总字数。
     sync_project_word_count(&state, &project_id).await?;
-    Ok(Json(json!({ "data": { "success": true, "hard": hard } })))
+    Ok(Json(json!({
+        "data": {
+            "success": true,
+            "hard": false,
+            "alreadyDeleted": false,
+            "logId": log_id,
+            "reportSource": "computed",
+            "impact": plan.impact,
+        }
+    })))
+}
+
+async fn get_delete_impact(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    let project_id = project_from_request(&headers, "");
+    if project_id.is_empty() {
+        return Err(AppError::bad_request(
+            "缺少 projectId（应在 X-Project-Id 头部中提供）",
+        ));
+    }
+    require_project(&state, &project_id).await?;
+    let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
+    let mut conn = pool.acquire().await?;
+    let existing = sqlx::query_as::<_, ChapterRow>(&format!(
+        "{SELECT_CHAPTER} WHERE id = ? AND project_id = ?"
+    ))
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| AppError::not_found("章节不存在"))?;
+    let snapshot = snapshot_from_row(&existing);
+    if existing.deleted_at.is_some() {
+        if let Some(log) = latest_delete_log(&mut conn, &project_id, &id).await? {
+            return Ok(Json(json!({
+                "data": {
+                    "impact": log.impact,
+                    "alreadyDeleted": true,
+                    "logId": log.id,
+                    "reportSource": "saved",
+                }
+            })));
+        }
+    }
+    let plan = plan_chapter_cleanup(&mut conn, &project_id, &snapshot, CleanupMode::Delete).await?;
+    Ok(Json(json!({
+        "data": {
+            "impact": plan.impact,
+            "alreadyDeleted": existing.deleted_at.is_some(),
+            "logId": Value::Null,
+            "reportSource": "computed",
+        }
+    })))
+}
+
+async fn get_delete_log(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> AppResult<Json<Value>> {
+    let project_id = project_from_request(&headers, "");
+    if project_id.is_empty() {
+        return Err(AppError::bad_request(
+            "缺少 projectId（应在 X-Project-Id 头部中提供）",
+        ));
+    }
+    require_project(&state, &project_id).await?;
+    let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
+    let mut conn = pool.acquire().await?;
+    let log = latest_delete_log(&mut conn, &project_id, &id)
+        .await?
+        .ok_or_else(|| AppError::not_found("暂无删除记录"))?;
+    let already_deleted: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM chapters WHERE id = ? AND project_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(&id)
+    .bind(&project_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    let chapter_exists: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM chapters WHERE id = ? AND project_id = ?")
+            .bind(&id)
+            .bind(&project_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(Json(json!({
+        "data": delete_log_json(&log, already_deleted > 0 || chapter_exists == 0)
+    })))
+}
+
+fn delete_log_json(log: &ChapterDeleteLog, already_deleted: bool) -> Value {
+    json!({
+        "logId": log.id,
+        "chapterId": log.chapter_id,
+        "chapterTitle": log.chapter_title,
+        "chapterOrder": log.chapter_order,
+        "wordCount": log.word_count,
+        "reason": log.reason,
+        "createdAt": db_ts_to_ms(log.created_at),
+        "alreadyDeleted": already_deleted,
+        "reportSource": "saved",
+        "impact": log.impact,
+    })
+}
+
+fn snapshot_from_row(row: &ChapterRow) -> ChapterSnapshot {
+    ChapterSnapshot {
+        id: row.id.clone(),
+        title: row.title.clone(),
+        order: row.order,
+        word_count: row.word_count,
+        volume_id: row.volume_id.clone(),
+    }
+}
+
+async fn delete_chapter_children(
+    conn: &mut SqliteConnection,
+    chapter_id: &str,
+) -> AppResult<()> {
+    for table in ["annotations", "earmarks", "snapshots", "text_markers"] {
+        sqlx::query(&format!("DELETE FROM {table} WHERE chapter_id = ?"))
+            .bind(chapter_id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    sqlx::query("UPDATE notes SET linked_chapter_id = NULL WHERE linked_chapter_id = ?")
+        .bind(chapter_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// POST /api/chapters/{id}/restore —— 仅还原回收站中的章节。
@@ -693,6 +959,9 @@ async fn restore_chapter(
     // 软删除期间其它章节可能已重排（新建 / 移动 / 卷排序 / 删卷），回收站里的旧
     // order 会与活跃章节撞车：还原时把它放到原卷末尾，并把全书 order 重排为 1..N。
     let mut tx = pool.begin().await?;
+    let delete_log_id = latest_delete_log(&mut tx, &project_id, &id)
+        .await?
+        .map(|log| log.id);
     sqlx::query(
         "UPDATE chapters SET deleted_at = NULL, updated_at = ? WHERE id = ? AND project_id = ?",
     )
@@ -712,7 +981,15 @@ async fn restore_chapter(
     .bind(&project_id)
     .fetch_one(&pool)
     .await?;
-    Ok(Json(json!({ "data": Chapter::from(row) })))
+    let mut data = serde_json::to_value(Chapter::from(row))?;
+    if let Some(object) = data.as_object_mut() {
+        object.insert("cascadeRestored".to_string(), Value::Bool(false));
+        object.insert(
+            "deleteLogId".to_string(),
+            delete_log_id.map(Value::String).unwrap_or(Value::Null),
+        );
+    }
+    Ok(Json(json!({ "data": data })))
 }
 
 /// DELETE /api/chapters/projects/{project_id}/trash —— 清空回收站。
@@ -723,15 +1000,25 @@ async fn empty_trash(
     require_project(&state, &project_id).await?;
     let pool = state.db.project_pool(&project_id).await.map_err(internal)?;
     // 已软删除的章节在删除时已完成联动清理，这里直接物理删除（与 TS emptyTrash 一致）。
-    let result = sqlx::query("DELETE FROM chapters WHERE deleted_at IS NOT NULL")
-        .execute(&pool)
-        .await?;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM chapters WHERE deleted_at IS NOT NULL")
+            .fetch_all(&pool)
+            .await?;
+    let mut tx = pool.begin().await?;
+    for id in &ids {
+        delete_chapter_children(&mut *tx, id).await?;
+        sqlx::query("DELETE FROM chapters WHERE id = ? AND deleted_at IS NOT NULL")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     // TS emptyTrash 仅在确有删除时同步项目总字数。
-    if result.rows_affected() > 0 {
+    if !ids.is_empty() {
         sync_project_word_count(&state, &project_id).await?;
     }
     Ok(Json(json!({
-        "data": { "success": true, "removed": result.rows_affected() }
+        "data": { "success": true, "removed": ids.len() }
     })))
 }
 
@@ -764,13 +1051,16 @@ pub async fn cleanup_expired_chapters(state: &AppState) -> AppResult<usize> {
             if expired.is_empty() {
                 return Ok(0);
             }
+            let mut tx = pool.begin().await?;
             for id in &expired {
+                delete_chapter_children(&mut *tx, id).await?;
                 sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
                     .bind(id)
                     .bind(&project_id)
-                    .execute(&pool)
+                    .execute(&mut *tx)
                     .await?;
             }
+            tx.commit().await?;
             // 与 TS 一致：过期清理走 `service.delete`，不调用 syncProjectWordCount
             // （这些行早已软删除、不计入字数；也不应无谓刷新 projects.updated_at）。
             Ok(expired.len())
@@ -1036,268 +1326,6 @@ pub(crate) async fn renumber_chapters_by_volumes(
         .execute(&mut *conn)
         .await?;
     }
-    Ok(())
-}
-
-/// 软删除：已软删除则幂等返回；否则先联动清理再标记 deleted_at。
-async fn soft_delete_chapter_row(
-    pool: &SqlitePool,
-    project_id: &str,
-    chapter: &ChapterRow,
-) -> AppResult<()> {
-    if chapter.deleted_at.is_some() {
-        return Ok(());
-    }
-    cascade_clean_chapter_relations(pool, project_id, &chapter.id, chapter.order).await?;
-    let now = now_sec();
-    sqlx::query(
-        "UPDATE chapters SET deleted_at = ?, updated_at = ? WHERE id = ? AND project_id = ?",
-    )
-        .bind(now)
-        .bind(now)
-        .bind(&chapter.id)
-        .bind(project_id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-/// 物理删除。异常路径下若章节未经过软删除，先补一次联动清理。
-async fn hard_delete_chapter_row(pool: &SqlitePool, chapter: &ChapterRow) -> AppResult<()> {
-    if chapter.deleted_at.is_none() {
-        cascade_clean_chapter_relations(
-            pool,
-            &chapter.project_id,
-            &chapter.id,
-            chapter.order,
-        )
-        .await?;
-    }
-    sqlx::query("DELETE FROM chapters WHERE id = ? AND project_id = ?")
-        .bind(&chapter.id)
-        .bind(&chapter.project_id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
-#[derive(Debug, FromRow)]
-struct CascadeItemRow {
-    id: String,
-    chapters: Option<String>,
-    holders: Option<String>,
-}
-
-#[derive(Debug, FromRow)]
-struct CascadeChaptersRow {
-    id: String,
-    chapters: Option<String>,
-}
-
-#[derive(Debug, FromRow)]
-struct CascadeForeshadowRow {
-    id: String,
-    seed_chapter: i64,
-    payoff_chapter: Option<i64>,
-}
-
-/// 对应 TS `parseJsonField`：NULL / 非字符串 / 非法 JSON / 非数组均回退为空数组。
-fn parse_json_field(raw: &Option<String>) -> Vec<Value> {
-    raw.as_deref()
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-}
-
-fn json_value_as_i64(value: &Value) -> Option<i64> {
-    value.as_i64()
-}
-
-fn holder_chapter(holder: &Value) -> Option<i64> {
-    holder.get("chapter").and_then(Value::as_i64)
-}
-
-/// 按章节顺序重算 current_holders（gained/transferred 加入，lost 移除）。
-fn recompute_current_holders(holders: &[Value]) -> Vec<String> {
-    let mut sorted = holders.to_vec();
-    sorted.sort_by_key(|holder| holder_chapter(holder).unwrap_or(0));
-    let mut current: Vec<String> = Vec::new();
-    for holder in &sorted {
-        let Some(character_id) = holder.get("characterId").and_then(Value::as_str) else {
-            continue;
-        };
-        match holder.get("action").and_then(Value::as_str) {
-            Some("gained") | Some("transferred") => {
-                if !current.iter().any(|existing| existing == character_id) {
-                    current.push(character_id.to_string());
-                }
-            }
-            Some("lost") => {
-                current.retain(|existing| existing != character_id);
-            }
-            _ => {}
-        }
-    }
-    current
-}
-
-/// TS `cascadeCleanChapterRelations`：章节软/硬删除前清理项目库内的关联数据。
-///
-/// 所有清理包在单一事务中，任一步失败整体回滚。
-async fn cascade_clean_chapter_relations(
-    pool: &SqlitePool,
-    project_id: &str,
-    chapter_id: &str,
-    chapter_order: i64,
-) -> AppResult<()> {
-    let now = now_sec();
-    let mut tx = pool.begin().await?;
-
-    // 1) 一对一事件：直接删除该章节的时间线事件与故事事件。
-    sqlx::query("DELETE FROM timeline_events WHERE project_id = ? AND chapter = ?")
-        .bind(project_id)
-        .bind(chapter_order)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM story_events WHERE project_id = ? AND chapter = ?")
-        .bind(project_id)
-        .bind(chapter_order)
-        .execute(&mut *tx)
-        .await?;
-
-    // 2) items：移除 chapters / holders 中的该章节引用，重算 current_holders，
-    //    清理后 chapters 与 holders 均为空则删除物品（孤儿清理）。
-    let items = sqlx::query_as::<_, CascadeItemRow>(
-        "SELECT id, chapters, holders FROM items WHERE project_id = ?",
-    )
-    .bind(project_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for item in items {
-        let chapters = parse_json_field(&item.chapters);
-        let holders = parse_json_field(&item.holders);
-        let new_chapters: Vec<Value> = chapters
-            .iter()
-            .filter(|value| json_value_as_i64(value) != Some(chapter_order))
-            .cloned()
-            .collect();
-        let new_holders: Vec<Value> = holders
-            .iter()
-            .filter(|holder| holder_chapter(holder) != Some(chapter_order))
-            .cloned()
-            .collect();
-        let new_current_holders = recompute_current_holders(&new_holders);
-
-        let chapter_changed = new_chapters.len() != chapters.len();
-        let holder_changed = new_holders.len() != holders.len();
-
-        // 与 TS 条件逐字对齐：chapterChanged || holderChanged || chapters.length === 0。
-        if new_chapters.is_empty()
-            && new_holders.is_empty()
-            && (chapter_changed || holder_changed || chapters.is_empty())
-        {
-            sqlx::query("DELETE FROM items WHERE id = ?")
-                .bind(&item.id)
-                .execute(&mut *tx)
-                .await?;
-            continue;
-        }
-
-        if chapter_changed || holder_changed {
-            let chapters_json = serde_json::to_string(&new_chapters)?;
-            let holders_json = serde_json::to_string(&new_holders)?;
-            let current_holders_json = serde_json::to_string(&new_current_holders)?;
-            sqlx::query(
-                "UPDATE items SET chapters = ?, holders = ?, current_holders = ?, updated_at = ? \
-                 WHERE id = ?",
-            )
-            .bind(chapters_json)
-            .bind(holders_json)
-            .bind(current_holders_json)
-            .bind(now)
-            .bind(&item.id)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-
-    // 3) characters：按章节 id 移除引用。即使引用清空也保留角色（AI 识别出的角色
-    //    不因删章而丢失），P0 明确取消孤儿删除。
-    let character_rows = sqlx::query_as::<_, CascadeChaptersRow>(
-        "SELECT id, chapters FROM characters WHERE project_id = ?",
-    )
-    .bind(project_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for row in character_rows {
-        let chapters = parse_json_field(&row.chapters);
-        let new_chapters: Vec<Value> = chapters
-            .iter()
-            .filter(|value| value.as_str() != Some(chapter_id))
-            .cloned()
-            .collect();
-        if new_chapters.len() != chapters.len() {
-            sqlx::query(
-                "UPDATE characters SET chapters = ?, updated_at = ? WHERE id = ? AND project_id = ?",
-            )
-            .bind(serde_json::to_string(&new_chapters)?)
-            .bind(now)
-            .bind(&row.id)
-            .bind(project_id)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-
-    // 4) locations：旧数据仍按章序号引用；与角色一致，引用清空也保留实体。
-    let location_rows = sqlx::query_as::<_, CascadeChaptersRow>(
-        "SELECT id, chapters FROM locations WHERE project_id = ?",
-    )
-    .bind(project_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for row in location_rows {
-        let chapters = parse_json_field(&row.chapters);
-        let new_chapters: Vec<Value> = chapters
-            .iter()
-            .filter(|value| json_value_as_i64(value) != Some(chapter_order))
-            .cloned()
-            .collect();
-        if new_chapters.len() != chapters.len() {
-            sqlx::query("UPDATE locations SET chapters = ?, updated_at = ? WHERE id = ?")
-                .bind(serde_json::to_string(&new_chapters)?)
-                .bind(now)
-                .bind(&row.id)
-                .execute(&mut *tx)
-                .await?;
-        }
-    }
-
-    // 5) foreshadows：seedChapter 命中 → 删除；payoffChapter 命中 → 置空。
-    let foreshadows = sqlx::query_as::<_, CascadeForeshadowRow>(
-        "SELECT id, seed_chapter, payoff_chapter FROM foreshadows WHERE project_id = ?",
-    )
-    .bind(project_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    for foreshadow in foreshadows {
-        if foreshadow.seed_chapter == chapter_order {
-            sqlx::query("DELETE FROM foreshadows WHERE id = ?")
-                .bind(&foreshadow.id)
-                .execute(&mut *tx)
-                .await?;
-        } else if foreshadow.payoff_chapter == Some(chapter_order) {
-            sqlx::query(
-                "UPDATE foreshadows SET payoff_chapter = NULL, updated_at = ? WHERE id = ?",
-            )
-            .bind(now)
-            .bind(&foreshadow.id)
-            .execute(&mut *tx)
-            .await?;
-        }
-    }
-
-    tx.commit().await?;
     Ok(())
 }
 

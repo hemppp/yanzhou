@@ -31,7 +31,9 @@ use crate::features::entities::{
     LocationsPanel,
 };
 use crate::features::plugins::{use_plugin_registry, ProjectMode};
-use crate::features::writing::api::{list_chapters, update_chapter, UpdateChapterBody};
+use crate::features::writing::api::{
+    list_chapters, notify_chapters_changed, update_chapter_with_impact, UpdateChapterBody,
+};
 use crate::features::writing::models::Chapter;
 use crate::features::writing::{
     ChaptersPanel, NotesPanel, OutlinePanel, ReferencesPanel, SnapshotsPanel, TimelinePanel,
@@ -325,8 +327,17 @@ pub fn Project() -> impl IntoView {
                 word_count: Some(words),
                 ..Default::default()
             };
-            match update_chapter(&pid, &chapter_id, &body).await {
-                Ok(saved) => {
+            match update_chapter_with_impact(&pid, &chapter_id, &body).await {
+                Ok(result) => {
+                    let saved = result.chapter;
+                    // 清空正文触发联动清理时给出轻提示，避免用户觉得数据凭空少了。
+                    if result.impact.is_some() {
+                        notify_chapters_changed();
+                        crate::components::push_toast(
+                            crate::components::ToastKind::Info,
+                            "正文已清空：本章关联的事件、伏笔与出场/物品引用已清理（积分与状态保留）",
+                        );
+                    }
                     // 自动实体识别（React 版是后台 hook；这里同样只在用户
                     // 在「实体扫描」面板里勾选后才真正发起请求）。
                     crate::features::detection::detector::detection_after_save(

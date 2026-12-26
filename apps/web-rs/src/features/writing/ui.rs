@@ -3,6 +3,7 @@
 use leptos::prelude::*;
 
 /// 毫秒时间戳 → 本地化时间。`0` 视为无值。
+#[cfg(target_arch = "wasm32")]
 pub fn format_timestamp(ms: i64) -> String {
     if ms <= 0 {
         return "—".to_string();
@@ -10,6 +11,16 @@ pub fn format_timestamp(ms: i64) -> String {
     let date = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
     date.to_locale_string("zh-CN", &wasm_bindgen::JsValue::UNDEFINED)
         .into()
+}
+
+/// 原生单测（非 wasm）没有 `js_sys::Date`：返回稳定的占位文本，便于断言副标题拼接。
+#[cfg(not(target_arch = "wasm32"))]
+pub fn format_timestamp(ms: i64) -> String {
+    if ms <= 0 {
+        "—".to_string()
+    } else {
+        format!("ts:{ms}")
+    }
 }
 
 /// 逗号/顿号/空格分隔的标签串 → 去重后的字符串数组。

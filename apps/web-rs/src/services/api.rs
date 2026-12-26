@@ -195,6 +195,19 @@ pub async fn api_get<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
     decode_text::<T>(200, text?)
 }
 
+/// 不读缓存、不写缓存的 GET。
+///
+/// 用于必须反映实时数据的接口（如删除影响预览、删除报告）：这些数据会在
+/// 其它面板的写入后变化，30 秒 GET 缓存会给出过期的预览 / 旧报告。
+pub async fn api_get_fresh<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {
+    let url = format!("{}{}", api_base(), path);
+    let request = build(with_common_headers(Request::get(&url)))?;
+    let response = request.send().await.map_err(|e| ApiError::network(e.to_string()))?;
+    let status = response.status();
+    let text = response.text().await.map_err(|e| ApiError::network(e.to_string()))?;
+    decode_text(status, text)
+}
+
 /// 缓存键。
 ///
 /// **默认只用路径**：绝大多数项目级接口把项目 id 写进了路径
@@ -238,6 +251,40 @@ pub async fn api_put<T: DeserializeOwned, B: Serialize>(path: &str, body: &B) ->
         crate::services::cache::invalidate_all();
     }
     result
+}
+
+/// PUT 并返回完整响应体（`{ data, impact? }`）。
+///
+/// 用于 `PUT /api/chapters/{id}`：清空正文触发联动清理时，`impact` 在顶层而不是
+/// `data` 内；`api_put` 只解包 `data`，会把它丢掉。
+pub async fn api_put_full<B: Serialize>(
+    path: &str,
+    body: &B,
+) -> Result<serde_json::Value, ApiError> {
+    let url = format!("{}{}", api_base(), path);
+    let request = with_common_headers(Request::put(&url))
+        .header("Content-Type", "application/json")
+        .json(body)
+        .map_err(|e| ApiError::network(e.to_string()))?;
+    let response = request.send().await.map_err(|e| ApiError::network(e.to_string()))?;
+    let status = response.status();
+    let text = response.text().await.map_err(|e| ApiError::network(e.to_string()))?;
+    if !(200..300).contains(&status) {
+        return match decode_text::<serde_json::Value>(status, text) {
+            Err(err) => Err(err),
+            Ok(_) => Err(ApiError {
+                status,
+                code: "HTTP_ERROR".into(),
+                message: "HTTP error".into(),
+            }),
+        };
+    }
+    crate::services::cache::invalidate_all();
+    serde_json::from_str::<serde_json::Value>(&text).map_err(|e| ApiError {
+        status,
+        code: "INVALID_RESPONSE".into(),
+        message: format!("响应不是合法 JSON 合同: {e}"),
+    })
 }
 
 pub async fn api_delete<T: DeserializeOwned>(path: &str) -> Result<T, ApiError> {

@@ -668,7 +668,7 @@ fn create_body(
             project_id,
             &candidate.name,
             &candidate.description,
-            candidate.chapter_order,
+            chapter_id,
             item_type.as_deref(),
         ),
         CandidatePayload::Event {

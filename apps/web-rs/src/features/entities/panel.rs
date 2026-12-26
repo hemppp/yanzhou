@@ -20,6 +20,7 @@ use wasm_bindgen_futures::spawn_local;
 use super::model::{EntityHandle, EntityKind, EntityModel, FieldDef, FieldKind};
 use super::{characters, locations, repository};
 use crate::components::{ErrorBanner, Spinner};
+use crate::features::writing::api::{chapter_option_label, list_chapters, ChapterTitleIndex};
 
 /// 编辑草稿：持有原始 id 与全部字段值。
 #[derive(Clone, Debug)]
@@ -298,6 +299,48 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
         async move { repository::list(kind, &project_id).await }
     });
 
+    // 章节列表变化后刷新，物品的「章节关联」按最新章节标题解析。
+    {
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "nm:chapters-changed",
+            move |_| {
+                refresh.update(|n| *n += 1);
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
+    let pid_for_chapters_resource = project_id.clone();
+    let chapters = LocalResource::new(move || {
+        let _ = refresh.get();
+        let pid = pid_for_chapters_resource.clone();
+        async move { list_chapters(&pid).await }
+    });
+    // 物品详情需要的原始物品列表与角色名（接口有 GET 缓存，与列表请求合并）。
+    let pid_for_item_records = project_id.clone();
+    let item_records = LocalResource::new(move || {
+        let _ = refresh.get();
+        let pid = pid_for_item_records.clone();
+        async move {
+            if kind == EntityKind::Items {
+                super::items::list(&pid).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+    let pid_for_item_characters = project_id.clone();
+    let item_characters = LocalResource::new(move || {
+        let _ = refresh.get();
+        let pid = pid_for_item_characters.clone();
+        async move {
+            if kind == EntityKind::Items {
+                characters::list(&pid).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    });
+
     let open_new = {
         let project_id = project_id.clone();
         move |_| {
@@ -403,6 +446,7 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
         let project_id = project_id.clone();
         move || {
             let _ = form_key.get();
+            let _ = refresh.get();
             let Some(current) = draft.get_untracked() else {
                 return view! {
                     <div class="h-full flex items-center justify-center px-6">
@@ -438,6 +482,94 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     .collect()
             } else {
                 Vec::new()
+            };
+
+            let item_section = if kind == EntityKind::Items && !is_new {
+                let chapter_index = ChapterTitleIndex::from_chapters(
+                    &chapters.get().and_then(|result| result.ok()).unwrap_or_default(),
+                );
+                let names: std::collections::HashMap<String, String> = item_characters
+                    .get()
+                    .and_then(|result| result.ok())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|character| (character.id.clone(), character.display_name()))
+                    .collect();
+                let item = item_records
+                    .get()
+                    .and_then(|result| result.ok())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|item| Some(item.id.as_str()) == current_id.as_deref());
+                item.map(|item| {
+                    let lines = item.chapter_lines(|id| names.get(id).cloned());
+                    let current_holders = item.current_holder_names(|id| names.get(id).cloned());
+                    let rows: Vec<(&'static str, String, Option<String>)> = lines
+                        .into_iter()
+                        .filter_map(|line| {
+                            let badge =
+                                chapter_index.badge(line.chapter_id.as_deref(), line.legacy_chapter);
+                            // 契约：未命中的章节不显示徽标；关联章节本身没有可展示文字时跳过该行，
+                            // 状态 / 流转记录仍展示文字（只是不带章节徽标）。
+                            if badge.is_none() && line.text.is_empty() {
+                                return None;
+                            }
+                            Some((line.kind, line.text, badge))
+                        })
+                        .collect();
+                    view! {
+                        <div class="nm-card mt-6 p-4 space-y-2">
+                            <div class="nm-section-title mb-1">"章节关联"</div>
+                            {if current_holders.is_empty() {
+                                view! {}.into_any()
+                            } else {
+                                view! {
+                                    <div class="text-xs text-muted-foreground">
+                                        {format!("当前持有者：{}", current_holders.join("、"))}
+                                    </div>
+                                }
+                                .into_any()
+                            }}
+                            {if rows.is_empty() {
+                                view! {
+                                    <div class="text-xs text-muted-foreground">"暂无章节关联记录"</div>
+                                }
+                                .into_any()
+                            } else {
+                                view! {
+                                    <div class="space-y-1.5">
+                                        {rows
+                                            .into_iter()
+                                            .map(|(line_kind, text, badge)| {
+                                                view! {
+                                                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                                        <span class="text-muted-foreground">{line_kind}</span>
+                                                        {badge.map(|badge| view! {
+                                                            <span class="yz-char-rel-badge">{badge}</span>
+                                                        })}
+                                                        {if text.is_empty() {
+                                                            view! {}.into_any()
+                                                        } else {
+                                                            view! {
+                                                                <span class="text-foreground">{text}</span>
+                                                            }
+                                                            .into_any()
+                                                        }}
+                                                    </div>
+                                                }
+                                            })
+                                            .collect_view()}
+                                    </div>
+                                }
+                                .into_any()
+                            }}
+                        </div>
+                    }
+                    .into_any()
+                })
+                .unwrap_or_else(|| view! {}.into_any())
+            } else {
+                view! {}.into_any()
             };
 
             let pid_for_save = project_id.clone();
@@ -593,6 +725,8 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     } else {
                         view! {}.into_any()
                     }}
+
+                    {item_section}
 
                     <div class="space-y-4">
                         {fields
@@ -1271,11 +1405,30 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
         on_cleanup(move || listener.remove());
     }
 
+    // 章节列表变化（删除 / 还原 / 重排）后刷新，保证关系与状态按最新章节标题解析。
+    {
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "nm:chapters-changed",
+            move |_| {
+                refresh.update(|n| *n += 1);
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
+
     let pid_for_list = project_id.clone();
     let items = LocalResource::new(move || {
         let _ = refresh.get();
         let pid = pid_for_list.clone();
         async move { characters::list(&pid).await }
+    });
+
+    // 活跃章节索引：关系 / 状态里的 chapterId 解析成「第 N 章 · 标题」。
+    let pid_for_chapters_resource = project_id.clone();
+    let chapters = LocalResource::new(move || {
+        let _ = refresh.get();
+        let pid = pid_for_chapters_resource.clone();
+        async move { list_chapters(&pid).await }
     });
 
     let pid_for_appearances_resource = project_id.clone();
@@ -1643,6 +1796,9 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
         let own_len = own.len();
         let back_len = back.len();
         let total = own_len + back_len;
+        let chapter_index =
+            ChapterTitleIndex::from_chapters(&chapters.get().and_then(|result| result.ok()).unwrap_or_default());
+        let form_chapters = chapters.get().and_then(|result| result.ok()).unwrap_or_default();
         let list = items.get().and_then(|result| result.ok()).unwrap_or_default();
         let name_of = |id: &str| {
             list.iter()
@@ -1670,7 +1826,8 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                 );
                 let type_label = relation.type_label().to_string();
                 let description = relation.description_text().map(str::to_string);
-                let chapter_badge = relation.chapter_number().map(|n| format!("第 {n} 章"));
+                let chapter_badge = chapter_index
+                    .badge(relation.chapter_id.as_deref(), relation.chapter_number());
                 let delete_rel = relation.clone();
                 let delete_label = format!("删除与{}的{}关系", target_name, type_label);
                 view! {
@@ -1719,7 +1876,8 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                 );
                 let type_label = relation.type_label().to_string();
                 let description = relation.description_text().map(str::to_string);
-                let chapter_badge = relation.chapter_number().map(|n| format!("第 {n} 章"));
+                let chapter_badge = chapter_index
+                    .badge(relation.chapter_id.as_deref(), relation.chapter_number());
                 let source_line = format!("来源：{source_name}");
                 view! {
                     <div class="yz-char-rel is-mirror">
@@ -1760,6 +1918,14 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                     view! { <option value=id>{name}</option> }
                 })
                 .collect_view();
+            let chapter_options = form_chapters
+                .iter()
+                .map(|chapter| {
+                    let id = chapter.id.clone();
+                    let label = chapter_option_label(chapter.order, &chapter.title);
+                    view! { <option value=id>{label}</option> }
+                })
+                .collect_view();
             let current_id_for_submit = form_current_id.clone();
             let pid_for_submit = form_pid.clone();
             let submit = move |_| {
@@ -1785,23 +1951,17 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                     return;
                 }
                 let chapter_raw = rel_chapter.get_untracked().trim().to_string();
-                let chapter = if chapter_raw.is_empty() {
+                let chapter_id = if chapter_raw.is_empty() {
                     None
                 } else {
-                    match chapter_raw.parse::<i64>() {
-                        Ok(value) => Some(value),
-                        Err(_) => {
-                            rel_form_error.set(Some("出场章节需填写章序号数字".to_string()));
-                            return;
-                        }
-                    }
+                    Some(chapter_raw)
                 };
                 let body = characters::relation_body(
                     &target,
                     &rel_type_value,
                     &rel_direction.get_untracked(),
                     &rel_description.get_untracked(),
-                    chapter,
+                    chapter_id.as_deref(),
                 );
                 let pid = pid_for_submit.clone();
                 let cid = current_id_for_submit.clone();
@@ -1876,15 +2036,14 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                         </label>
                         <label class="yz-char-field">
                             <span class="yz-char-field-label">"出场章节"</span>
-                            <input
+                            <select
                                 class="nm-input"
-                                type="number"
-                                min="1"
-                                step="1"
-                                placeholder="可选"
                                 prop:value=rel_chapter.get_untracked()
-                                on:input=move |ev| rel_chapter.set(event_target_value(&ev))
-                            />
+                                on:change=move |ev| rel_chapter.set(event_target_value(&ev))
+                            >
+                                <option value="">"不关联章节"</option>
+                                {chapter_options}
+                            </select>
                         </label>
                     </div>
                     <label class="yz-char-field">
@@ -1983,8 +2142,14 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
         let Some(current) = selected_char.get() else {
             return view! {}.into_any();
         };
+        let chapter_index =
+            ChapterTitleIndex::from_chapters(&chapters.get().and_then(|result| result.ok()).unwrap_or_default());
         let mut states = current.state_list();
-        states.sort_by_key(|state| state.chapter_number().unwrap_or(i64::MAX));
+        states.sort_by_key(|state| {
+            chapter_index
+                .resolved_order(state.chapter_id.as_deref(), state.chapter_number())
+                .unwrap_or(i64::MAX)
+        });
         let count = states.len();
         view! {
             <section class="yz-char-section">
@@ -1999,9 +2164,9 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                             {states
                                 .into_iter()
                                 .map(|state| {
-                                    let chapter_prefix = state
-                                        .chapter_number()
-                                        .map(|n| format!("第 {n} 章 · "))
+                                    let chapter_prefix = chapter_index
+                                        .badge(state.chapter_id.as_deref(), state.chapter_number())
+                                        .map(|badge| format!("{badge} · "))
                                         .unwrap_or_default();
                                     let field = if state.field.trim().is_empty() {
                                         "状态".to_string()

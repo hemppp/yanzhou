@@ -96,7 +96,127 @@ pub async fn delete(project_id: &str, id: &str) -> Result<Value, ApiError> {
     api_delete(&EntityKind::Items.item_path(id)).await
 }
 
+/// 物品详情里的「章节关联」行（关联章节 / 状态变化 / 流转记录）。
+///
+/// 章节引用按新契约优先读 `chapterId`，旧数据退回数字 `chapter`；
+/// 展示层用 `ChapterTitleIndex` 解析徽标，找不到章节时不显示徽标。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemChapterLine {
+    /// 行类型：`关联章节` / `状态变化` / `流转记录`。
+    pub kind: &'static str,
+    pub text: String,
+    pub chapter_id: Option<String>,
+    pub legacy_chapter: Option<i64>,
+}
+
 impl Item {
+    /// 章节关联行。`character_name` 用于把流转记录里的 `characterId` 换成角色名。
+    pub fn chapter_lines(
+        &self,
+        character_name: impl Fn(&str) -> Option<String>,
+    ) -> Vec<ItemChapterLine> {
+        let mut lines = Vec::new();
+        for value in &self.chapters {
+            match value {
+                Value::String(id) if !id.trim().is_empty() => lines.push(ItemChapterLine {
+                    kind: "关联章节",
+                    text: String::new(),
+                    chapter_id: Some(id.trim().to_string()),
+                    legacy_chapter: None,
+                }),
+                Value::Number(_) | Value::String(_) => {
+                    if let Some(order) = super::characters::chapter_number(Some(value)) {
+                        lines.push(ItemChapterLine {
+                            kind: "关联章节",
+                            text: String::new(),
+                            chapter_id: None,
+                            legacy_chapter: Some(order),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        for value in &self.states {
+            let Some(obj) = value.as_object() else { continue };
+            let (chapter_id, legacy_chapter) =
+                crate::features::writing::api::chapter_ref_from_object(obj);
+            let field = obj
+                .get("field")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .unwrap_or("状态");
+            let old_value = obj
+                .get("oldValue")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .unwrap_or("—");
+            let new_value = obj
+                .get("newValue")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .unwrap_or("—");
+            let mut text = format!("{field}：{old_value} → {new_value}");
+            if let Some(description) = obj
+                .get("description")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                text.push_str(&format!("（{description}）"));
+            }
+            lines.push(ItemChapterLine {
+                kind: "状态变化",
+                text,
+                chapter_id,
+                legacy_chapter,
+            });
+        }
+        for value in &self.holders {
+            let Some(obj) = value.as_object() else { continue };
+            let (chapter_id, legacy_chapter) =
+                crate::features::writing::api::chapter_ref_from_object(obj);
+            let character_id = obj
+                .get("characterId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            let name = character_name(character_id).unwrap_or_else(|| "未知角色".to_string());
+            let action = match obj.get("action").and_then(Value::as_str).unwrap_or_default() {
+                "gained" => "获得",
+                "lost" => "失去",
+                "transferred" => "转移",
+                "held" => "持有",
+                "" => "流转",
+                other => other,
+            };
+            lines.push(ItemChapterLine {
+                kind: "流转记录",
+                text: format!("{name} · {action}"),
+                chapter_id,
+                legacy_chapter,
+            });
+        }
+        lines
+    }
+
+    /// 当前持有者显示名（`currentHolders` 存角色 id）。
+    pub fn current_holder_names(
+        &self,
+        character_name: impl Fn(&str) -> Option<String>,
+    ) -> Vec<String> {
+        self.current_holders
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(|id| character_name(id).unwrap_or_else(|| "未知角色".to_string()))
+            .collect()
+    }
+
     fn base_body(&self) -> Map<String, Value> {
         let mut map = body();
         put_text(&mut map, "name", &self.name);
@@ -203,5 +323,57 @@ impl EntityModel for Item {
 
     fn update_body(&self) -> Value {
         finish(self.base_body())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item() -> Item {
+        Item {
+            id: "i1".into(),
+            name: "玉佩".into(),
+            chapters: vec![json!("c1"), json!(4)],
+            states: vec![json!({
+                "chapterId": "c2",
+                "chapter": 2,
+                "field": "光泽",
+                "oldValue": "黯淡",
+                "newValue": "温润",
+                "description": "认主"
+            })],
+            holders: vec![json!({
+                "characterId": "p1",
+                "chapterId": "c3",
+                "chapter": 3,
+                "action": "gained"
+            })],
+            current_holders: vec![json!("p1")],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn chapter_lines_use_chapter_id_and_fallback_to_legacy_number() {
+        let lines = item().chapter_lines(|id| (id == "p1").then(|| "沈砚".to_string()));
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0].kind, "关联章节");
+        assert_eq!(lines[0].chapter_id.as_deref(), Some("c1"));
+        assert_eq!(lines[1].legacy_chapter, Some(4));
+        assert_eq!(lines[2].kind, "状态变化");
+        assert_eq!(lines[2].chapter_id.as_deref(), Some("c2"));
+        assert_eq!(lines[2].text, "光泽：黯淡 → 温润（认主）");
+        assert_eq!(lines[3].kind, "流转记录");
+        assert_eq!(lines[3].chapter_id.as_deref(), Some("c3"));
+        assert_eq!(lines[3].text, "沈砚 · 获得");
+    }
+
+    #[test]
+    fn current_holders_resolve_names() {
+        let names = item().current_holder_names(|id| (id == "p1").then(|| "沈砚".to_string()));
+        assert_eq!(names, vec!["沈砚".to_string()]);
+        let unknown = item().current_holder_names(|_| None);
+        assert_eq!(unknown, vec!["未知角色".to_string()]);
     }
 }

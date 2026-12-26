@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS `credit_transactions` (
 	`project_id` text NOT NULL,
 	`character_id` text,
 	`chapter` integer NOT NULL DEFAULT 1,
+    `chapter_id` text,
 	`type` text NOT NULL,
 	`amount` real NOT NULL,
 	`reason` text,
@@ -113,6 +114,23 @@ CREATE TABLE IF NOT EXISTS `credit_transactions` (
 CREATE INDEX IF NOT EXISTS `idx_credit_transactions_project_id` ON `credit_transactions` (`project_id`);
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_credit_transactions_character_id` ON `credit_transactions` (`character_id`);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_credit_transactions_chapter_id` ON `credit_transactions` (`project_id`, `chapter_id`);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `chapter_delete_logs` (
+    `id` text PRIMARY KEY NOT NULL,
+    `project_id` text NOT NULL,
+    `chapter_id` text NOT NULL,
+    `chapter_title` text NOT NULL,
+    `chapter_order` integer NOT NULL,
+    `word_count` integer DEFAULT 0 NOT NULL,
+    `reason` text DEFAULT 'delete' NOT NULL,
+    `impact` text NOT NULL,
+    `created_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS `idx_chapter_delete_logs_chapter`
+    ON `chapter_delete_logs` (`project_id`, `chapter_id`, `created_at` DESC);
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS `locations` (
 	`id` text PRIMARY KEY NOT NULL,

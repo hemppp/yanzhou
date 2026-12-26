@@ -8,9 +8,199 @@ use axum::http::HeaderMap;
 use novel_core::{AppError, AppResult};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use sqlx::{Row, SqliteConnection, SqlitePool};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::AppState;
+
+/// 章节引用索引。`all` 含回收站章节（写入兼容输入 / 迁移用），
+/// `active` 只含活跃章节（读取投影 / 积分校验用）。
+#[derive(Debug, Default, Clone)]
+pub(crate) struct ChapterIndex {
+    pub active_order_by_id: HashMap<String, i64>,
+    pub all_order_by_id: HashMap<String, i64>,
+    pub active_id_by_order: HashMap<i64, String>,
+    pub all_id_by_order: HashMap<i64, String>,
+}
+
+impl ChapterIndex {
+    pub(crate) async fn load(pool: &SqlitePool, project_id: &str) -> AppResult<Self> {
+        let rows = sqlx::query(
+            "SELECT id, \"order\" AS chapter_order, deleted_at FROM chapters \
+             WHERE project_id = ? \
+             ORDER BY \"order\" ASC, \
+               CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END ASC, \
+               created_at ASC, id ASC",
+        )
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?;
+        let mut index = Self::default();
+        for row in rows {
+            let id: String = row.get("id");
+            let order: i64 = row.get("chapter_order");
+            let deleted: Option<i64> = row.get("deleted_at");
+            index.all_order_by_id.insert(id.clone(), order);
+            index.all_id_by_order.entry(order).or_insert_with(|| id.clone());
+            if deleted.is_none() {
+                index.active_order_by_id.insert(id.clone(), order);
+                index.active_id_by_order.entry(order).or_insert(id);
+            }
+        }
+        Ok(index)
+    }
+
+    pub(crate) async fn load_conn(
+        conn: &mut SqliteConnection,
+        project_id: &str,
+    ) -> AppResult<Self> {
+        let rows = sqlx::query(
+            "SELECT id, \"order\" AS chapter_order, deleted_at FROM chapters \
+             WHERE project_id = ? \
+             ORDER BY \"order\" ASC, \
+               CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END ASC, \
+               created_at ASC, id ASC",
+        )
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut index = Self::default();
+        for row in rows {
+            let id: String = row.get("id");
+            let order: i64 = row.get("chapter_order");
+            let deleted: Option<i64> = row.get("deleted_at");
+            index.all_order_by_id.insert(id.clone(), order);
+            index.all_id_by_order.entry(order).or_insert_with(|| id.clone());
+            if deleted.is_none() {
+                index.active_order_by_id.insert(id.clone(), order);
+                index.active_id_by_order.entry(order).or_insert(id);
+            }
+        }
+        Ok(index)
+    }
+
+    pub(crate) fn active(&self) -> &HashMap<String, i64> {
+        &self.active_order_by_id
+    }
+}
+
+/// 写入规范化：优先 `chapterId`（必须存在于 `all`），否则兼容数字 `chapter`。
+/// 返回 `(chapterId, 当前 order)`；无效锚点返回 `None`。
+pub(crate) fn normalize_anchor(
+    value: &Value,
+    index: &ChapterIndex,
+    active_only: bool,
+) -> Option<(String, i64)> {
+    if let Some(raw_chapter_id) = value.get("chapterId") {
+        let chapter_id = raw_chapter_id.as_str()?.trim();
+        if chapter_id.is_empty() {
+            return None;
+        }
+        let orders = if active_only {
+            &index.active_order_by_id
+        } else {
+            &index.all_order_by_id
+        };
+        return orders
+            .get(chapter_id)
+            .map(|order| (chapter_id.to_string(), *order));
+    }
+    let order = value.get("chapter").and_then(Value::as_i64)?;
+    let ids = if active_only {
+        &index.active_id_by_order
+    } else {
+        &index.all_id_by_order
+    };
+    ids.get(&order)
+        .map(|chapter_id| (chapter_id.clone(), order))
+}
+
+/// 从活跃章节映射投影 `chapterId` → 当前 `chapter`（数字 / null）。
+pub(crate) fn project_chapter_fields(
+    value: &mut Value,
+    active: &HashMap<String, i64>,
+) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    let chapter_id = object
+        .get("chapterId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if let Some(chapter_id) = chapter_id {
+        let chapter = active
+            .get(&chapter_id)
+            .map(|order| Value::from(*order))
+            .unwrap_or(Value::Null);
+        object.insert("chapter".to_string(), chapter);
+    }
+}
+
+/// 投影实体 JSON 中的章节锚点数组（角色 states/relations/backRelations、物品 holders/states）。
+pub(crate) fn project_chapter_arrays(
+    value: &mut Value,
+    active: &HashMap<String, i64>,
+) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+    for key in ["states", "relations", "backRelations", "holders"] {
+        if let Some(items) = object.get_mut(key).and_then(Value::as_array_mut) {
+            for item in items {
+                project_chapter_fields(item, active);
+            }
+        }
+    }
+}
+
+/// 按章节顺序重放流转记录，推导当前持有者。
+///
+/// 排序键优先 `chapterId`（可解析到任意项目章节序，含回收站），否则旧数字
+/// `chapter`，都没有用 `i64::MAX`；同键保持数组原顺序。
+pub(crate) fn recompute_current_holders(
+    holders: &[Value],
+    order_by_chapter_id: &HashMap<String, i64>,
+) -> Vec<Value> {
+    let mut sorted: Vec<(i64, usize, &Value)> = holders
+        .iter()
+        .enumerate()
+        .map(|(index, holder)| {
+            let order = if holder.get("chapterId").is_some() {
+                holder
+                    .get("chapterId")
+                    .and_then(Value::as_str)
+                    .and_then(|chapter_id| order_by_chapter_id.get(chapter_id.trim()).copied())
+                    .unwrap_or(i64::MAX)
+            } else {
+                holder
+                    .get("chapter")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX)
+            };
+            (order, index, holder)
+        })
+        .collect();
+    sorted.sort_by_key(|(order, index, _)| (*order, *index));
+    let mut current: Vec<String> = Vec::new();
+    for (_, _, holder) in sorted {
+        let Some(character_id) = holder.get("characterId").and_then(Value::as_str) else {
+            continue;
+        };
+        match holder.get("action").and_then(Value::as_str) {
+            Some("gained") | Some("transferred") => {
+                if !current.iter().any(|existing| existing == character_id) {
+                    current.push(character_id.to_string());
+                }
+            }
+            Some("lost") => current.retain(|existing| existing != character_id),
+            _ => {}
+        }
+    }
+    current.into_iter().map(Value::String).collect()
+}
 
 /// 从 URL 参数（若有）或 `X-Project-Id` 头部提取 projectId；都为空返回空字符串。
 pub(crate) fn extract_project_id(headers: &HeaderMap, url_project_id: Option<&str>) -> String {

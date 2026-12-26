@@ -3569,3 +3569,777 @@ button.mc-hotbar-btn:focus-visible {
   font-size: 12px;
   line-height: 1.5;
 }
+
+/* 章节删除影响弹窗（确认预览 / 已保存报告） */
+.yz-del-impact-card {
+  width: 500px;
+  max-width: calc(100vw - 32px);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+.yz-del-impact-body { overflow-y: auto; }
+.yz-del-impact-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-summary {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink));
+}
+.yz-del-impact-word {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.yz-del-impact-section {
+  padding: 8px 10px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+}
+.yz-del-impact-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.yz-del-impact-label {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink));
+}
+.yz-del-impact-policy {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+  background: hsl(var(--yz-sunken));
+}
+.yz-del-impact-policy.is-keep {
+  color: hsl(var(--yz-azurite));
+  background: hsl(var(--yz-azurite) / 0.12);
+}
+.yz-del-impact-policy.is-delete {
+  color: hsl(var(--yz-cinnabar));
+  background: hsl(var(--yz-cinnabar) / 0.1);
+}
+.yz-del-impact-policy.is-clear {
+  color: hsl(var(--yz-ink-2));
+  background: hsl(var(--yz-sunken));
+}
+.yz-del-impact-count {
+  margin-left: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.yz-del-impact-entry-name {
+  font-weight: 500;
+  color: hsl(var(--yz-ink));
+}
+.yz-del-impact-entry-detail {
+  color: hsl(var(--yz-ink-2));
+  overflow-wrap: anywhere;
+}
+.yz-del-impact-more {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-empty {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-warning {
+  padding: 6px 10px;
+  border: 1px solid hsl(var(--yz-cinnabar) / 0.3);
+  border-radius: var(--r-sm);
+  background: hsl(var(--yz-cinnabar) / 0.08);
+  color: hsl(var(--yz-cinnabar));
+  font-size: 12px;
+  line-height: 1.6;
+}
+.yz-del-impact-policy.is-mixed {
+  color: hsl(var(--yz-ink-2));
+  background: hsl(var(--yz-sunken));
+}
+.yz-del-impact-entry-text {
+  color: hsl(var(--yz-ink-2));
+  overflow-wrap: anywhere;
+}
+.yz-del-impact-entry-balance {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: hsl(var(--yz-sunken));
+  color: hsl(var(--yz-ink));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.yz-del-impact-fallback {
+  padding: 8px 10px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+  color: hsl(var(--yz-ink));
+  font-size: 12px;
+  line-height: 1.6;
+}
+.yz-del-impact-error-detail {
+  margin-top: 4px;
+  color: hsl(var(--yz-cinnabar));
+  font-size: 12px;
+  line-height: 1.6;
+}
+.yz-del-impact-notes {
+  padding-top: 6px;
+  border-top: 1px solid hsl(var(--yz-line));
+}
+.yz-del-impact-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-del-impact-note + .yz-del-impact-note {
+  margin-top: 2px;
+}
+.yz-del-impact-notes-toggle {
+  margin-top: 2px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-azurite));
+}
+.yz-del-impact-notes-toggle:hover {
+  background: hsl(var(--yz-azurite) / 0.12);
+}
+
+/* ============================================================
+   关系图谱（三视图：角色关系 / 物品流转 / 地点关联）
+   契约：docs/design/relation-graph-optimization-contract.md
+   颜色/字号只走 --yz-* token；图谱内不用朱砂。
+   ============================================================ */
+.yz-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.yz-graph-head {
+  align-items: baseline;
+}
+.yz-graph-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tab 栏 */
+.yz-graph-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid hsl(var(--yz-line));
+}
+.yz-graph-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: hsl(var(--yz-ink-2));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: color 120ms ease-out, border-color 120ms ease-out;
+}
+.yz-graph-tab:hover {
+  color: hsl(var(--yz-ink));
+}
+.yz-graph-tab.is-active {
+  color: hsl(var(--yz-ink));
+  border-bottom-color: hsl(var(--yz-azurite));
+  font-weight: 600;
+}
+.yz-graph-tab:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-tab-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--yz-ink-2));
+  font-weight: 400;
+}
+
+/* 工具栏 */
+.yz-graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.yz-graph-search-wrap {
+  position: relative;
+  flex: 0 1 200px;
+  min-width: 0;
+}
+.yz-graph-search {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+  color: hsl(var(--yz-ink));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.yz-graph-search::placeholder {
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-search:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-search-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+  box-shadow: 0 6px 18px hsl(var(--yz-line-strong) / 0.35);
+}
+.yz-graph-search-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--yz-ink));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+.yz-graph-search-result:hover {
+  background: hsl(var(--yz-sunken));
+}
+.yz-graph-search-result:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 1px;
+}
+.yz-graph-search-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yz-graph-search-kind {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-search-empty {
+  padding: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.yz-graph-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+  color: hsl(var(--yz-ink));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.yz-graph-btn:hover {
+  background: hsl(var(--yz-sunken));
+}
+.yz-graph-btn:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-btn-icon {
+  min-width: 28px;
+  padding: 0 6px;
+}
+.yz-graph-zoom-value {
+  display: inline-block;
+  width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--yz-ink-2));
+}
+
+/* 图例 */
+.yz-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.yz-graph-legend-text {
+  white-space: nowrap;
+}
+.yz-graph-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.yz-graph-dot-azurite { background: hsl(var(--yz-azurite)); }
+.yz-graph-dot-azurite-hover { background: hsl(var(--yz-azurite-hover)); }
+.yz-graph-dot-ink-2 { background: hsl(var(--yz-ink-2)); }
+.yz-graph-dot-ink-3 { background: hsl(var(--yz-ink-3)); }
+.yz-graph-dot-line { background: hsl(var(--yz-line-strong)); }
+.yz-graph-swatch-item {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: hsl(var(--yz-ochre));
+  flex-shrink: 0;
+}
+.yz-graph-swatch-location {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: hsl(var(--yz-malachite));
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+.yz-graph-line-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px solid currentColor;
+  flex-shrink: 0;
+}
+.yz-graph-line-ink-2 { color: hsl(var(--yz-ink-2)); }
+.yz-graph-line-ochre { color: hsl(var(--yz-ochre)); }
+.yz-graph-line-malachite { color: hsl(var(--yz-malachite)); }
+
+.yz-graph-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+
+/* 主体：宽屏两列 / 窄屏上下堆叠 */
+.yz-graph-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+.yz-graph-body > * {
+  min-width: 0;
+}
+.yz-graph-canvas-card {
+  position: relative;
+  height: clamp(380px, 60vh, 720px);
+  min-height: 380px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--r-lg, 0.75rem);
+  background: hsl(var(--card));
+}
+.yz-graph-canvas-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+}
+.yz-graph-canvas-state-error {
+  align-items: stretch;
+  justify-content: flex-start;
+}
+.yz-graph-canvas-state-error .yz-graph-btn {
+  align-self: flex-start;
+}
+.yz-graph-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.yz-graph-svg:active {
+  cursor: grabbing;
+}
+.yz-graph-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 120ms ease-out;
+}
+.yz-graph-node:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-node-label {
+  font-family: var(--yz-font-display);
+  pointer-events: none;
+}
+.yz-graph-edge-label {
+  font-family: var(--yz-font-ui);
+  pointer-events: none;
+}
+.yz-graph-edge-hit {
+  cursor: pointer;
+  outline: none;
+}
+.yz-graph-edge-hit:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-edge {
+  transition: opacity 120ms ease-out;
+}
+
+/* 详情侧栏 */
+.yz-graph-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface));
+  overflow-wrap: anywhere;
+}
+.yz-graph-detail-placeholder {
+  padding: 12px 4px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yz-graph-detail-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink));
+  overflow-wrap: anywhere;
+}
+.yz-graph-link-btn {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--yz-azurite));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.yz-graph-link-btn:hover {
+  background: hsl(var(--yz-azurite) / 0.1);
+}
+.yz-graph-link-btn:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.yz-graph-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.yz-graph-detail-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-detail-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.yz-graph-meta-label {
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: hsl(var(--yz-sunken));
+  color: hsl(var(--yz-ink));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.yz-graph-detail-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink));
+  overflow-wrap: anywhere;
+}
+.yz-graph-empty-line {
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-rel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.yz-graph-rel-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: hsl(var(--yz-sunken) / 0.55);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.yz-graph-rel-row:hover {
+  border-color: hsl(var(--yz-line));
+  background: hsl(var(--yz-sunken));
+}
+.yz-graph-rel-row:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 1px;
+}
+.yz-graph-rel-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink));
+}
+.yz-graph-rel-arrow {
+  color: hsl(var(--yz-azurite));
+  font-weight: 600;
+}
+.yz-graph-rel-type {
+  color: hsl(var(--yz-ink-2));
+}
+.yz-graph-rel-other {
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: hsl(var(--yz-azurite));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.yz-graph-rel-other:hover {
+  background: hsl(var(--yz-azurite) / 0.1);
+}
+.yz-graph-rel-other:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 1px;
+}
+.yz-graph-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: hsl(var(--yz-azurite) / 0.1);
+  color: hsl(var(--yz-azurite));
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.yz-graph-rel-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink-2));
+  overflow-wrap: anywhere;
+}
+.yz-graph-history {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.yz-graph-history-row {
+  font-size: 12px;
+  line-height: 1.6;
+  color: hsl(var(--yz-ink));
+  overflow-wrap: anywhere;
+}
+.yz-graph-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.yz-graph-chip {
+  padding: 2px 8px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: 999px;
+  background: hsl(var(--yz-surface));
+  color: hsl(var(--yz-azurite));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.yz-graph-chip:hover {
+  border-color: hsl(var(--yz-azurite));
+  background: hsl(var(--yz-azurite) / 0.08);
+}
+.yz-graph-chip:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-graph-pair-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.yz-graph-pair-row {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--yz-ink));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.yz-graph-pair-row:hover {
+  background: hsl(var(--yz-sunken));
+}
+.yz-graph-pair-row.is-active {
+  border-color: hsl(var(--yz-azurite));
+  background: hsl(var(--yz-azurite) / 0.08);
+  font-weight: 600;
+}
+.yz-graph-pair-row:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 1px;
+}
+
+@media (max-width: 899px) {
+  .yz-graph-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .yz-graph-canvas-card {
+    height: clamp(360px, 55vh, 720px);
+    min-height: 360px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yz-graph-tab,
+  .yz-graph-btn,
+  .yz-graph-node,
+  .yz-graph-edge,
+  .yz-graph-rel-row,
+  .yz-graph-chip {
+    transition: none;
+  }
+}

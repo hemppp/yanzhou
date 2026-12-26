@@ -177,6 +177,9 @@ pub struct CharacterRelation {
     pub rel_type: String,
     pub direction: Option<String>,
     pub description: Option<String>,
+    /// 新契约：关系锚点章节 id（优先用它解析章节标题）。
+    pub chapter_id: Option<String>,
+    /// 旧字段：章节序号（仅作兼容展示；`chapterId` 存在时忽略）。
     pub chapter: Option<Value>,
     pub mirror: bool,
     pub source_id: Option<String>,
@@ -192,6 +195,9 @@ impl CharacterRelation {
             rel_type: text("type").unwrap_or_default(),
             direction: text("direction"),
             description: text("description"),
+            chapter_id: text("chapterId")
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty()),
             chapter: obj.get("chapter").cloned().filter(|value| !value.is_null()),
             mirror: obj.get("mirror").and_then(Value::as_bool).unwrap_or(false),
             source_id: text("sourceId"),
@@ -226,6 +232,9 @@ impl CharacterRelation {
 /// 角色状态变化记录（只读时间线）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CharacterState {
+    /// 新契约：状态变化发生的章节 id（优先用它解析章节标题）。
+    pub chapter_id: Option<String>,
+    /// 旧字段：章节序号（仅作兼容展示；`chapterId` 存在时忽略）。
     pub chapter: Option<Value>,
     pub field: String,
     pub old_value: Option<String>,
@@ -238,6 +247,9 @@ impl CharacterState {
         let obj = value.as_object()?;
         let text = |key: &str| obj.get(key).and_then(Value::as_str).map(str::to_string);
         Some(Self {
+            chapter_id: text("chapterId")
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty()),
             chapter: obj.get("chapter").cloned().filter(|value| !value.is_null()),
             field: text("field")
                 .or_else(|| text("attribute"))
@@ -368,13 +380,15 @@ fn encode_path_segment(value: &str) -> String {
     out
 }
 
-/// 关系请求体：只保留契约白名单字段。
+/// 关系请求体：只保留契约白名单字段（`targetId / type / direction / description / chapterId`）。
+///
+/// 契约：新写入一律存 `chapterId`，不再发送数字 `chapter`；为空时不带章节锚点。
 pub fn relation_body(
     target_id: &str,
     rel_type: &str,
     direction: &str,
     description: &str,
-    chapter: Option<i64>,
+    chapter_id: Option<&str>,
 ) -> Value {
     let mut map = Map::new();
     map.insert("targetId".to_string(), json!(target_id.trim()));
@@ -387,8 +401,8 @@ pub fn relation_body(
     if !description.is_empty() {
         map.insert("description".to_string(), json!(description));
     }
-    if let Some(chapter) = chapter {
-        map.insert("chapter".to_string(), json!(chapter));
+    if let Some(chapter_id) = chapter_id.map(str::trim).filter(|id| !id.is_empty()) {
+        map.insert("chapterId".to_string(), json!(chapter_id));
     }
     Value::Object(map)
 }
@@ -886,16 +900,57 @@ mod tests {
 
     #[test]
     fn relation_body_keeps_whitelist_only() {
-        let body = relation_body("char-b", " 师徒 ", "from", " 雨夜收徒 ", Some(3));
+        let body = relation_body(
+            "char-b",
+            " 师徒 ",
+            "from",
+            " 雨夜收徒 ",
+            Some(" chapter-3 "),
+        );
         assert_eq!(body["targetId"], "char-b");
         assert_eq!(body["type"], "师徒");
         assert_eq!(body["direction"], "from");
         assert_eq!(body["description"], "雨夜收徒");
-        assert_eq!(body["chapter"], 3);
+        assert_eq!(body["chapterId"], "chapter-3");
+        // 契约：不再发送数字 chapter。
+        assert!(body.get("chapter").is_none());
         assert!(body.get("mirror").is_none());
-        let body = relation_body("char-b", "宿敌", "bogus", "", None);
+        let body = relation_body("char-b", "宿敌", "bogus", "", Some("  "));
         assert_eq!(body["direction"], "mutual");
         assert!(body.get("description").is_none());
+        assert!(body.get("chapterId").is_none());
+        assert!(body.get("chapter").is_none());
+    }
+
+    #[test]
+    fn relation_and_state_parse_chapter_id_before_legacy_number() {
+        let relation = CharacterRelation::from_value(&json!({
+            "targetId": "b",
+            "type": "师徒",
+            "chapterId": " c3 ",
+            "chapter": 3
+        }))
+        .expect("relation");
+        assert_eq!(relation.chapter_id.as_deref(), Some("c3"));
+        assert_eq!(relation.chapter_number(), Some(3));
+
+        // chapterId 缺失或为空白时保留旧数字，供展示层退回「第 N 章」。
+        let legacy = CharacterRelation::from_value(&json!({ "targetId": "b", "type": "师徒", "chapter": 4 }))
+            .expect("legacy relation");
+        assert_eq!(legacy.chapter_id, None);
+        assert_eq!(legacy.chapter_number(), Some(4));
+
+        let state = CharacterState::from_value(&json!({
+            "chapterId": "c3",
+            "chapter": 3,
+            "field": "境界",
+            "oldValue": "炼气",
+            "newValue": "筑基"
+        }))
+        .expect("state");
+        assert_eq!(state.chapter_id.as_deref(), Some("c3"));
+        assert_eq!(state.field, "境界");
+        assert_eq!(state.new_value.as_deref(), Some("筑基"));
     }
 
     #[test]

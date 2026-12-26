@@ -42,6 +42,7 @@ struct CreditRow {
     project_id: String,
     character_id: Option<String>,
     chapter: i64,
+    chapter_id: Option<String>,
     #[sqlx(rename = "type")]
     type_: String,
     amount: f64,
@@ -59,7 +60,8 @@ struct Credit {
     id: String,
     project_id: String,
     character_id: Option<String>,
-    chapter: i64,
+    chapter: Option<i64>,
+    chapter_id: Option<String>,
     #[serde(rename = "type")]
     type_: String,
     amount: Value,
@@ -70,13 +72,18 @@ struct Credit {
     updated_at: i64,
 }
 
-impl From<CreditRow> for Credit {
-    fn from(row: CreditRow) -> Self {
+impl Credit {
+    fn from_row(row: CreditRow, chapters: &common::ChapterIndex) -> Self {
+        let chapter = match row.chapter_id.as_deref() {
+            Some(chapter_id) => chapters.active_order_by_id.get(chapter_id).copied(),
+            None => Some(row.chapter),
+        };
         Self {
             id: row.id,
             project_id: row.project_id,
             character_id: row.character_id,
-            chapter: row.chapter,
+            chapter,
+            chapter_id: row.chapter_id,
             type_: row.type_,
             amount: json_number(row.amount),
             reason: row.reason,
@@ -95,7 +102,8 @@ struct CreditCreated {
     id: String,
     project_id: String,
     character_id: Option<String>,
-    chapter: i64,
+    chapter: Option<i64>,
+    chapter_id: Option<String>,
     #[serde(rename = "type")]
     type_: String,
     amount: Value,
@@ -108,8 +116,8 @@ struct CreditCreated {
     updated_at: i64,
 }
 
-const SELECT_CREDIT: &str = "SELECT id, project_id, character_id, chapter, type, amount, \
-     reason, related_item_id, tags, created_at, updated_at FROM credit_transactions";
+const SELECT_CREDIT: &str = "SELECT id, project_id, character_id, chapter, chapter_id, type, \
+     amount, reason, related_item_id, tags, created_at, updated_at FROM credit_transactions";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +126,7 @@ pub struct CreditInput {
     pub project_id: Option<String>,
     pub character_id: Option<String>,
     pub chapter: Option<i64>,
+    pub chapter_id: Option<String>,
     #[serde(rename = "type")]
     pub type_: Option<String>,
     pub amount: Option<f64>,
@@ -137,7 +146,11 @@ async fn list_credits(
     .bind(&project_id)
     .fetch_all(&pool)
     .await?;
-    let data: Vec<Credit> = rows.into_iter().map(Credit::from).collect();
+    let chapters = common::ChapterIndex::load(&pool, &project_id).await?;
+    let data: Vec<Credit> = rows
+        .into_iter()
+        .map(|row| Credit::from_row(row, &chapters))
+        .collect();
     Ok(Json(json!({ "data": data })))
 }
 
@@ -151,7 +164,10 @@ async fn get_credit(
     let row = fetch_credit(&pool, &id)
         .await?
         .ok_or_else(|| AppError::not_found("积分流水不存在"))?;
-    Ok(Json(json!({ "data": Credit::from(row) })))
+    let chapters = common::ChapterIndex::load(&pool, &project_id).await?;
+    Ok(Json(json!({
+        "data": Credit::from_row(row, &chapters)
+    })))
 }
 
 async fn create_credit(
@@ -171,12 +187,6 @@ async fn create_credit(
         .clone()
         .filter(|value| !value.is_empty())
         .ok_or_else(|| AppError::bad_request("积分持有者不能为空"))?;
-    let chapter = body
-        .chapter
-        .ok_or_else(|| AppError::bad_request("chapter 不能为空"))?;
-    if chapter < 1 {
-        return Err(AppError::bad_request("chapter 必须为正整数"));
-    }
     let type_ = body
         .type_
         .clone()
@@ -189,6 +199,11 @@ async fn create_credit(
         .ok_or_else(|| AppError::bad_request("amount 不能为空"))?;
     if amount < 0.0 {
         return Err(AppError::bad_request("积分数额不能为负"));
+    }
+    if let Some(order) = body.chapter {
+        if order < 1 {
+            return Err(AppError::bad_request("chapter 必须为正整数"));
+        }
     }
     common::validate_string_array(&body.tags, "tags")?;
 
@@ -215,6 +230,9 @@ async fn create_credit(
     }
 
     let pool = common::open_project(&state, &project_id).await?;
+    let chapters = common::ChapterIndex::load(&pool, &project_id).await?;
+    let (chapter_id, chapter) =
+        resolve_create_anchor(&body.chapter_id, body.chapter, &chapters)?;
     let id = common::resolve_entity_id(body.id.clone());
     let now = now_sec();
     let final_amount = if type_ == "gift" { 0.0 } else { amount };
@@ -229,6 +247,7 @@ async fn create_credit(
         &project_id,
         &character_id,
         chapter,
+        &chapter_id,
         &type_,
         final_amount,
         &body.reason,
@@ -246,7 +265,8 @@ async fn create_credit(
                 id,
                 project_id,
                 character_id: Some(character_id),
-                chapter,
+                chapter: Some(chapter),
+                chapter_id,
                 type_,
                 amount: json_number(final_amount),
                 reason: body.reason,
@@ -284,6 +304,11 @@ async fn update_credit(
             return Err(AppError::bad_request("chapter 必须为正整数"));
         }
     }
+    if let Some(value) = body.chapter_id.as_deref() {
+        if value.trim().is_empty() {
+            return Err(AppError::bad_request("chapterId 不能为空"));
+        }
+    }
     if let Some(value) = body.type_.as_deref() {
         if !is_valid_type(value) {
             return Err(AppError::bad_request("type 必须为 gain、spend 或 gift"));
@@ -309,8 +334,14 @@ async fn update_credit(
             body.amount
                 .ok_or_else(|| AppError::bad_request("amount 不能为空"))?
         };
-        let character_id = body.character_id.clone().unwrap_or_default();
-        let chapter = body.chapter.unwrap_or(1);
+        let character_id = body
+            .character_id
+            .clone()
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| AppError::bad_request("积分持有者不能为空"))?;
+        let chapters = common::ChapterIndex::load(&pool, &project_id).await?;
+        let (chapter_id, chapter) =
+            resolve_create_anchor(&body.chapter_id, body.chapter, &chapters)?;
         let tags = body
             .tags
             .clone()
@@ -322,6 +353,7 @@ async fn update_credit(
             &project_id,
             &character_id,
             chapter,
+            &chapter_id,
             &type_,
             amount,
             &body.reason,
@@ -338,7 +370,8 @@ async fn update_credit(
                     id,
                     project_id,
                     character_id: Some(character_id),
-                    chapter,
+                    chapter: Some(chapter),
+                    chapter_id,
                     type_,
                     amount: json_number(amount),
                     reason: body.reason,
@@ -370,7 +403,8 @@ async fn update_credit(
         .character_id
         .clone()
         .or_else(|| existing.character_id.clone());
-    let chapter = body.chapter.unwrap_or(existing.chapter);
+    let chapters = common::ChapterIndex::load(&pool, &project_id).await?;
+    let (chapter_id, chapter) = resolve_update_anchor(&body, &existing, &chapters)?;
     let amount = if next_type == "gift" { 0.0 } else { next_amount };
     let reason = body.reason.clone().or_else(|| existing.reason.clone());
     let related_item_id = body
@@ -380,13 +414,14 @@ async fn update_credit(
     let tags = common::merge_json_field(&body.tags, existing.tags.clone());
 
     sqlx::query(
-        "UPDATE credit_transactions SET project_id = ?, character_id = ?, chapter = ?, \
+        "UPDATE credit_transactions SET project_id = ?, character_id = ?, chapter = ?, chapter_id = ?, \
          type = ?, amount = ?, reason = ?, related_item_id = ?, tags = ?, updated_at = ? \
          WHERE id = ?",
     )
     .bind(&new_project_id)
     .bind(&character_id)
     .bind(chapter)
+    .bind(&chapter_id)
     .bind(&next_type)
     .bind(amount)
     .bind(&reason)
@@ -402,7 +437,9 @@ async fn update_credit(
         .ok_or_else(|| AppError::internal("积分流水更新后读取失败"))?;
     Ok((
         StatusCode::OK,
-        Json(json!({ "data": Credit::from(row) })),
+        Json(json!({
+            "data": Credit::from_row(row, &chapters)
+        })),
     ))
 }
 
@@ -445,6 +482,7 @@ async fn insert_credit(
     project_id: &str,
     character_id: &str,
     chapter: i64,
+    chapter_id: &Option<String>,
     type_: &str,
     amount: f64,
     reason: &Option<String>,
@@ -455,14 +493,15 @@ async fn insert_credit(
 ) -> AppResult<()> {
     let tags_json = serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_string());
     sqlx::query(
-        "INSERT INTO credit_transactions (id, project_id, character_id, chapter, type, amount, \
-         reason, related_item_id, tags, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO credit_transactions (id, project_id, character_id, chapter, chapter_id, type, \
+         amount, reason, related_item_id, tags, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(project_id)
     .bind(character_id)
     .bind(chapter)
+    .bind(chapter_id)
     .bind(type_)
     .bind(amount)
     .bind(reason)
@@ -481,4 +520,69 @@ async fn fetch_credit(pool: &sqlx::SqlitePool, id: &str) -> AppResult<Option<Cre
         .fetch_optional(pool)
         .await?;
     Ok(row)
+}
+
+/// 创建语义：`chapterId` 必须是活跃章节；只给 `chapter` 时映射到活跃章节，
+/// 映射不到则保留数字并让 `chapter_id = NULL`；两者都不给 → 400。
+fn resolve_create_anchor(
+    chapter_id: &Option<String>,
+    chapter: Option<i64>,
+    chapters: &common::ChapterIndex,
+) -> AppResult<(Option<String>, i64)> {
+    if let Some(raw) = chapter_id {
+        let chapter_id = raw.trim();
+        if chapter_id.is_empty() {
+            return Err(AppError::bad_request("chapterId 不能为空"));
+        }
+        let order = chapters
+            .active_order_by_id
+            .get(chapter_id)
+            .copied()
+            .ok_or_else(|| AppError::bad_request("章节不存在"))?;
+        return Ok((Some(chapter_id.to_string()), order));
+    }
+    let order = chapter.ok_or_else(|| AppError::bad_request("chapter 不能为空"))?;
+    if order < 1 {
+        return Err(AppError::bad_request("chapter 必须为正整数"));
+    }
+    Ok((
+        chapters.active_id_by_order.get(&order).cloned(),
+        order,
+    ))
+}
+
+/// 更新语义：显式 `chapterId` 优先；只给 `chapter` 时重新映射；都不给时保留锚点并
+/// 用活跃章节重解析数字。
+fn resolve_update_anchor(
+    body: &CreditInput,
+    existing: &CreditRow,
+    chapters: &common::ChapterIndex,
+) -> AppResult<(Option<String>, i64)> {
+    if let Some(raw) = &body.chapter_id {
+        let chapter_id = raw.trim();
+        if chapter_id.is_empty() {
+            return Err(AppError::bad_request("chapterId 不能为空"));
+        }
+        let order = chapters
+            .active_order_by_id
+            .get(chapter_id)
+            .copied()
+            .ok_or_else(|| AppError::bad_request("章节不存在"))?;
+        return Ok((Some(chapter_id.to_string()), order));
+    }
+    if let Some(order) = body.chapter {
+        if order < 1 {
+            return Err(AppError::bad_request("chapter 必须为正整数"));
+        }
+        return Ok((
+            chapters.active_id_by_order.get(&order).cloned(),
+            order,
+        ));
+    }
+    if let Some(chapter_id) = existing.chapter_id.as_deref() {
+        if let Some(order) = chapters.active_order_by_id.get(chapter_id) {
+            return Ok((Some(chapter_id.to_string()), *order));
+        }
+    }
+    Ok((existing.chapter_id.clone(), existing.chapter))
 }

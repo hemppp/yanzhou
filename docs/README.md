@@ -1,6 +1,6 @@
 # 砚舟 · 文档索引
 
-> 适用版本：1.5.0（2026-12）· 维护状态截至 2026-12-25
+> 适用版本：1.5.1（2026-12）· 维护状态截至 2026-12-26
 >
 > 本页是 `docs/` 的总入口。状态说明：
 >
@@ -14,7 +14,7 @@
 
 | 文档 | 说明 | 状态 |
 |---|---|---|
-| [features-detailed.md](features-detailed.md) | 用户向功能详解：各模块用法、细节与限制 | 现行（适用 1.5.0） |
+| [features-detailed.md](features-detailed.md) | 用户向功能详解：各模块用法、细节与限制 | 现行（适用 1.5.1） |
 | [design/yanzhou-visual-identity.md](design/yanzhou-visual-identity.md) | 视觉身份规范：色板、布局与反模式 | 现行（唯一生效的视觉规范） |
 | [design/chapter-volume-management-design.md](design/chapter-volume-management-design.md) | 卷 → 章两级章节管理设计 | 现行（已实施，2026-12-21） |
 | [design/character-module-p0-contract.md](design/character-module-p0-contract.md) | 角色模块 P0 契约：关系语义、级联与出场章节 | 现行（契约，2026-12-22） |

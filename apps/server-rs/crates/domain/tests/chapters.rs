@@ -558,12 +558,35 @@ async fn chapter_soft_delete_cascades_relations() {
         "引用清空后地点不应被删除"
     );
 
-    // items：孤儿物品删除，保留物品 chapters/holders/current_holders 全部清理并重算。
+    // items：孤儿物品保留（只清引用），保留物品 chapters/holders/current_holders 清理并重算。
     let item_ids: Vec<String> = sqlx::query_scalar("SELECT id FROM items ORDER BY id")
         .fetch_all(&pool)
         .await
         .expect("查询物品失败");
-    assert_eq!(item_ids, vec!["item-keep".to_string()]);
+    assert_eq!(
+        item_ids,
+        vec!["item-keep".to_string(), "item-orphan".to_string()]
+    );
+
+    let (orphan_item_chapters, orphan_holders, orphan_current): (String, String, String) =
+        sqlx::query_as(
+            "SELECT chapters, holders, current_holders FROM items WHERE id = 'item-orphan'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("查询孤儿物品失败");
+    assert_eq!(
+        serde_json::from_str::<Value>(&orphan_item_chapters).unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&orphan_holders).unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&orphan_current).unwrap(),
+        json!([])
+    );
 
     let (kept_item_chapters, kept_holders, kept_current): (String, String, String) =
         sqlx::query_as("SELECT chapters, holders, current_holders FROM items WHERE id = 'item-keep'")

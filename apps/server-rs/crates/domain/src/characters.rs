@@ -177,6 +177,7 @@ fn sanitize_relation(
     owner_id: &str,
     value: &Value,
     valid_targets: &HashSet<String>,
+    chapters: &common::ChapterIndex,
 ) -> Option<(String, Value)> {
     if value.get("mirror").and_then(Value::as_bool) == Some(true)
         || value.get("sourceId").is_some()
@@ -210,8 +211,10 @@ fn sanitize_relation(
             )),
         );
     }
-    if let Some(chapter) = value.get("chapter").filter(|value| value.is_number()) {
-        relation.insert("chapter".to_string(), chapter.clone());
+    if value.get("chapterId").is_some() || value.get("chapter").is_some() {
+        if let Some((chapter_id, _)) = common::normalize_anchor(value, chapters, false) {
+            relation.insert("chapterId".to_string(), Value::String(chapter_id));
+        }
     }
 
     Some((
@@ -242,13 +245,36 @@ fn sanitize_relations(
     owner_id: &str,
     values: &[Value],
     valid_targets: &HashSet<String>,
+    chapters: &common::ChapterIndex,
 ) -> Vec<Value> {
     finalize_relations(
         values
             .iter()
-            .filter_map(|value| sanitize_relation(owner_id, value, valid_targets))
+            .filter_map(|value| sanitize_relation(owner_id, value, valid_targets, chapters))
             .collect(),
     )
+}
+
+fn sanitize_states(values: &[Value], chapters: &common::ChapterIndex) -> Vec<Value> {
+    let mut out = Vec::new();
+    for value in values {
+        let Some(object) = value.as_object() else {
+            out.push(value.clone());
+            continue;
+        };
+        let mut object = object.clone();
+        if value.get("chapterId").is_some() || value.get("chapter").is_some() {
+            match common::normalize_anchor(value, chapters, false) {
+                Some((chapter_id, _)) => {
+                    object.insert("chapterId".to_string(), Value::String(chapter_id));
+                    object.remove("chapter");
+                }
+                None => continue,
+            }
+        }
+        out.push(Value::Object(object));
+    }
+    out
 }
 
 fn sanitize_chapters(values: &[Value], valid_chapters: &HashSet<String>) -> Vec<Value> {
@@ -268,6 +294,7 @@ fn rewrite_relations_for_merge(
     values: &[Value],
     merged_into: &HashMap<String, String>,
     valid_targets: &HashSet<String>,
+    chapters: &common::ChapterIndex,
 ) -> Vec<Value> {
     let rewritten: Vec<Value> = values
         .iter()
@@ -283,7 +310,7 @@ fn rewrite_relations_for_merge(
             Some(Value::Object(relation))
         })
         .collect();
-    sanitize_relations(owner_id, &rewritten, valid_targets)
+    sanitize_relations(owner_id, &rewritten, valid_targets, chapters)
 }
 
 fn flipped_direction(direction: &str) -> &str {
@@ -331,6 +358,9 @@ fn back_relations_by_character(rows: &[CharacterRow]) -> HashMap<String, Vec<Val
             }
             if let Some(chapter) = relation.get("chapter") {
                 item.insert("chapter".to_string(), chapter.clone());
+            }
+            if let Some(chapter_id) = relation.get("chapterId") {
+                item.insert("chapterId".to_string(), chapter_id.clone());
             }
             item.insert("mirror".to_string(), Value::Bool(true));
             back_relations
@@ -406,6 +436,15 @@ async fn list_characters(
         .into_iter()
         .map(|row| character_from_row_with_back_relations(row, &back_relations))
         .collect();
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let data = data
+        .iter()
+        .map(|character| {
+            let mut value = serde_json::to_value(character)?;
+            common::project_chapter_arrays(&mut value, chapter_index.active());
+            Ok::<Value, AppError>(value)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
     Ok(Json(json!({ "data": data })))
 }
 
@@ -429,6 +468,15 @@ async fn search_characters(
         .map(|row| character_from_row_with_back_relations(row, &back_relations))
         .filter(|character| matches_query(character, &query))
         .collect();
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let data = data
+        .iter()
+        .map(|character| {
+            let mut value = serde_json::to_value(character)?;
+            common::project_chapter_arrays(&mut value, chapter_index.active());
+            Ok::<Value, AppError>(value)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
     Ok(Json(json!({ "data": data })))
 }
 
@@ -465,9 +513,13 @@ async fn get_character(
         .into_iter()
         .find(|row| row.id == id)
         .ok_or_else(|| AppError::not_found("角色不存在"))?;
-    Ok(Json(json!({
-        "data": character_from_row_with_back_relations(row, &back_relations)
-    })))
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let mut data = serde_json::to_value(character_from_row_with_back_relations(
+        row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
+    Ok(Json(json!({ "data": data })))
 }
 
 async fn create_character(
@@ -496,6 +548,7 @@ async fn create_character(
     let id = common::resolve_entity_id(body.id.clone());
     let valid_targets = project_character_ids(&pool, &project_id).await?;
     let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
     let relations = sanitize_relations(
         &id,
         body.relations
@@ -504,6 +557,7 @@ async fn create_character(
             .map(Vec::as_slice)
             .unwrap_or_default(),
         &valid_targets,
+        &chapter_index,
     );
     let chapters = sanitize_chapters(
         body.chapters
@@ -513,6 +567,14 @@ async fn create_character(
             .unwrap_or_default(),
         &valid_chapters,
     );
+    let states = sanitize_states(
+        body.states
+            .as_ref()
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        &chapter_index,
+    );
     insert_character(
         &pool,
         &id,
@@ -521,6 +583,7 @@ async fn create_character(
         &body,
         &relations,
         &chapters,
+        &states,
     )
     .await?;
     let row = fetch_character(&pool, &project_id, &id)
@@ -530,7 +593,7 @@ async fn create_character(
     let back_relations = back_relations_by_character(&all_rows);
     let character = character_from_row_with_back_relations(row, &back_relations);
     // TS createCharacter 展开请求 DTO，未提供的可选字段是 undefined → 省略键。
-    let data = common::omit_null_keys(
+    let mut data = common::omit_null_keys(
         &character,
         &[
             "thumbnail",
@@ -546,6 +609,7 @@ async fn create_character(
             "speechStyle",
         ],
     )?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
     Ok((StatusCode::CREATED, Json(json!({ "data": data }))))
 }
 
@@ -570,6 +634,7 @@ async fn update_character(
             .to_string();
         let valid_targets = project_character_ids(&pool, &project_id).await?;
         let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+        let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
         let relations = sanitize_relations(
             &id,
             body.relations
@@ -578,6 +643,7 @@ async fn update_character(
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
             &valid_targets,
+            &chapter_index,
         );
         let chapters = sanitize_chapters(
             body.chapters
@@ -587,6 +653,14 @@ async fn update_character(
                 .unwrap_or_default(),
             &valid_chapters,
         );
+        let states = sanitize_states(
+            body.states
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            &chapter_index,
+        );
         insert_character(
             &pool,
             &id,
@@ -595,6 +669,7 @@ async fn update_character(
             &body,
             &relations,
             &chapters,
+            &states,
         )
         .await?;
         let row = fetch_character(&pool, &project_id, &id)
@@ -602,11 +677,14 @@ async fn update_character(
             .ok_or_else(|| AppError::internal("角色写入后读取失败"))?;
         let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
         let back_relations = back_relations_by_character(&all_rows);
+        let mut data = serde_json::to_value(character_from_row_with_back_relations(
+            row,
+            &back_relations,
+        ))?;
+        common::project_chapter_arrays(&mut data, chapter_index.active());
         return Ok((
             StatusCode::CREATED,
-            Json(json!({
-                "data": character_from_row_with_back_relations(row, &back_relations)
-            })),
+            Json(json!({ "data": data })),
         ));
     };
 
@@ -620,8 +698,11 @@ async fn update_character(
 
     let valid_targets = project_character_ids(&pool, &project_id).await?;
     let valid_chapters = project_chapter_ids(&pool, &project_id).await?;
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
     let relations = match body.relations.as_ref() {
-        Some(Value::Array(values)) => sanitize_relations(&id, values, &valid_targets),
+        Some(Value::Array(values)) => {
+            sanitize_relations(&id, values, &valid_targets, &chapter_index)
+        }
         Some(_) => Vec::new(),
         None => json_array(existing.relations.as_deref()),
     };
@@ -629,6 +710,11 @@ async fn update_character(
         Some(Value::Array(values)) => sanitize_chapters(values, &valid_chapters),
         Some(_) => Vec::new(),
         None => json_array(existing.chapters.as_deref()),
+    };
+    let states = match body.states.as_ref() {
+        Some(Value::Array(values)) => sanitize_states(values, &chapter_index),
+        Some(_) => Vec::new(),
+        None => json_array(existing.states.as_deref()),
     };
 
     sqlx::query(
@@ -650,7 +736,7 @@ async fn update_character(
     .bind(body.personality.or(existing.personality))
     .bind(body.backstory.or(existing.backstory))
     .bind(body.speech_style.or(existing.speech_style))
-    .bind(common::merge_json_field(&body.states, existing.states))
+    .bind(serde_json::to_string(&Value::Array(states))?)
     .bind(serde_json::to_string(&relations)?)
     .bind(serde_json::to_string(&chapters)?)
     .bind(common::merge_json_field(&body.tags, existing.tags))
@@ -665,12 +751,12 @@ async fn update_character(
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
     let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
     let back_relations = back_relations_by_character(&all_rows);
-    Ok((
-        StatusCode::OK,
-        Json(json!({
-            "data": character_from_row_with_back_relations(row, &back_relations)
-        })),
-    ))
+    let mut data = serde_json::to_value(character_from_row_with_back_relations(
+        row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
+    Ok((StatusCode::OK, Json(json!({ "data": data }))))
 }
 
 async fn delete_character(
@@ -763,11 +849,13 @@ async fn add_relation(
     if !valid_targets.contains(&target_id) {
         return Err(AppError::not_found("目标角色不存在"));
     }
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
 
     let mut relations = sanitize_relations(
         &id,
         &json_array(existing.relations.as_deref()),
         &valid_targets,
+        &chapter_index,
     );
     let existing_index = relations.iter().position(|relation| {
         relation.get("targetId").and_then(Value::as_str) == Some(target_id.as_str())
@@ -796,11 +884,11 @@ async fn add_relation(
                 }
             }
         }
-        if let Some(chapter) = body.get("chapter") {
-            if chapter.is_number() {
-                relation.insert("chapter".to_string(), chapter.clone());
-            } else {
-                relation.remove("chapter");
+        if body.get("chapterId").is_some() || body.get("chapter").is_some() {
+            relation.remove("chapter");
+            relation.remove("chapterId");
+            if let Some((chapter_id, _)) = common::normalize_anchor(&body, &chapter_index, false) {
+                relation.insert("chapterId".to_string(), Value::String(chapter_id));
             }
         }
         StatusCode::OK
@@ -821,8 +909,10 @@ async fn add_relation(
                 )),
             );
         }
-        if let Some(chapter) = body.get("chapter").filter(|value| value.is_number()) {
-            relation.insert("chapter".to_string(), chapter.clone());
+        if body.get("chapterId").is_some() || body.get("chapter").is_some() {
+            if let Some((chapter_id, _)) = common::normalize_anchor(&body, &chapter_index, false) {
+                relation.insert("chapterId".to_string(), Value::String(chapter_id));
+            }
         }
         relations.push(Value::Object(relation));
         StatusCode::CREATED
@@ -844,12 +934,12 @@ async fn add_relation(
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
     let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
     let back_relations = back_relations_by_character(&all_rows);
-    Ok((
-        status,
-        Json(json!({
-            "data": character_from_row_with_back_relations(row, &back_relations)
-        })),
-    ))
+    let mut data = serde_json::to_value(character_from_row_with_back_relations(
+        row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
+    Ok((status, Json(json!({ "data": data }))))
 }
 
 async fn remove_relation(
@@ -905,8 +995,14 @@ async fn remove_relation(
         .ok_or_else(|| AppError::internal("角色更新后读取失败"))?;
     let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
     let back_relations = back_relations_by_character(&all_rows);
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let mut data = serde_json::to_value(character_from_row_with_back_relations(
+        row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
     Ok(Json(json!({
-        "data": character_from_row_with_back_relations(row, &back_relations),
+        "data": data,
         "meta": { "deletedCount": deleted_count }
     })))
 }
@@ -1761,12 +1857,14 @@ async fn merge_similar_characters(
         .filter(|id| !merged_ids.contains(id))
         .collect();
     let valid_chapters = project_chapter_ids_conn(&mut tx, &project_id).await?;
+    let chapter_index = common::ChapterIndex::load_conn(&mut tx, &project_id).await?;
     for character in &mut merged_characters {
         character.relations = rewrite_relations_for_merge(
             &character.id,
             &character.relations,
             &merged_into,
             &merged_ids,
+            &chapter_index,
         );
         character.chapters = sanitize_chapters(&character.chapters, &valid_chapters);
     }
@@ -1790,7 +1888,8 @@ async fn merge_similar_characters(
 
     let final_rows = fetch_all_character_rows(&pool, &project_id).await?;
     let back_relations = back_relations_by_character(&final_rows);
-    let merged_responses: Vec<Character> = merged_characters
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let merged_responses: Vec<Value> = merged_characters
         .iter()
         .filter_map(|character| {
             final_rows
@@ -1799,7 +1898,12 @@ async fn merge_similar_characters(
                 .cloned()
                 .map(|row| character_from_row_with_back_relations(row, &back_relations))
         })
-        .collect();
+        .map(|character| {
+            let mut value = serde_json::to_value(&character)?;
+            common::project_chapter_arrays(&mut value, chapter_index.active());
+            Ok::<Value, AppError>(value)
+        })
+        .collect::<AppResult<Vec<_>>>()?;
     Ok(Json(json!({
         "data": {
             "mergeCount": merge_count,
@@ -1860,12 +1964,14 @@ async fn merge_character_into(
         valid_targets.remove(&secondary_id);
     }
     let valid_chapters = project_chapter_ids_conn(&mut tx, &project_id).await?;
+    let chapter_index = common::ChapterIndex::load_conn(&mut tx, &project_id).await?;
     let merged_into = HashMap::from([(secondary_id.clone(), primary_id.clone())]);
     merged.relations = rewrite_relations_for_merge(
         &merged.id,
         &merged.relations,
         &merged_into,
         &valid_targets,
+        &chapter_index,
     );
     merged.chapters = sanitize_chapters(&merged.chapters, &valid_chapters);
 
@@ -1875,8 +1981,13 @@ async fn merge_character_into(
         .filter(|row| row.id != primary_id && (!delete_merged || row.id != secondary_id))
     {
         let original = json_array(row.relations.as_deref());
-        let rewritten =
-            rewrite_relations_for_merge(&row.id, &original, &merged_into, &valid_targets);
+        let rewritten = rewrite_relations_for_merge(
+            &row.id,
+            &original,
+            &merged_into,
+            &valid_targets,
+            &chapter_index,
+        );
         if rewritten != original {
             sqlx::query(
                 "UPDATE characters SET relations = ?, updated_at = ? \
@@ -1909,12 +2020,18 @@ async fn merge_character_into(
         .ok_or_else(|| AppError::internal("角色合并后读取失败"))?;
     let final_rows = fetch_all_character_rows(&pool, &project_id).await?;
     let back_relations = back_relations_by_character(&final_rows);
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let mut character_value = serde_json::to_value(character_from_row_with_back_relations(
+        result_row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut character_value, chapter_index.active());
 
     Ok(Json(json!({
         "data": {
             "primaryId": primary_id,
             "deletedId": if delete_merged { json!(secondary_id) } else { Value::Null },
-            "character": character_from_row_with_back_relations(result_row, &back_relations),
+            "character": character_value,
             "mergedItems": items.iter().map(item_json).collect::<Vec<_>>(),
         }
     })))
@@ -1928,6 +2045,7 @@ async fn insert_character(
     body: &CharacterInput,
     relations: &[Value],
     chapters: &[Value],
+    states: &[Value],
 ) -> AppResult<()> {
     let now = now_sec();
     sqlx::query(
@@ -1951,7 +2069,7 @@ async fn insert_character(
     .bind(&body.personality)
     .bind(&body.backstory)
     .bind(&body.speech_style)
-    .bind(common::json_or_default(&body.states, "[]"))
+    .bind(serde_json::to_string(&Value::Array(states.to_vec()))?)
     .bind(serde_json::to_string(&Value::Array(relations.to_vec()))?)
     .bind(serde_json::to_string(&Value::Array(chapters.to_vec()))?)
     .bind(common::json_or_default(&body.tags, "[]"))

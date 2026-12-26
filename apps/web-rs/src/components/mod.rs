@@ -9,7 +9,7 @@ pub mod toast;
 
 pub use command_palette::CommandPalette;
 pub use icon::{icon_static, Icon};
-pub use toast::{push_toast, ToastHost, ToastKind};
+pub use toast::{push_toast, push_toast_with_action, ToastHost, ToastKind};
 
 use leptos::prelude::*;
 

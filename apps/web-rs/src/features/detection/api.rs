@@ -455,13 +455,20 @@ pub fn location_body(project_id: &str, name: &str, description: &str, chapter_or
 }
 
 /// 物品：`POST /api/items`（projectId + name 必填；type 缺省 `other`）。
+///
+/// 契约：物品 `chapters[]` 存章节 id 字符串（不再是数字章序）；没有当前章节时为空数组。
 pub fn item_body(
     project_id: &str,
     name: &str,
     description: &str,
-    chapter_order: i64,
+    chapter_id: Option<&str>,
     item_type: Option<&str>,
 ) -> Value {
+    let chapters = chapter_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| json!([id]))
+        .unwrap_or_else(|| json!([]));
     json!({
         "projectId": project_id,
         "name": name,
@@ -471,7 +478,7 @@ pub fn item_body(
         "holders": [],
         "currentHolders": [],
         "relations": [],
-        "chapters": [chapter_order],
+        "chapters": chapters,
         "tags": ["AI识别"],
     })
 }
@@ -572,5 +579,16 @@ mod tests {
 
         let body = character_body("project", "Alice", "desc", None, None, None, None, None);
         assert_eq!(body["chapters"], json!([]));
+    }
+
+    #[test]
+    fn item_body_stores_chapter_id_not_order() {
+        let body = item_body("project", "玉佩", "desc", Some(" chapter-2 "), None);
+        assert_eq!(body["chapters"], json!(["chapter-2"]));
+        assert_eq!(body["type"], "other");
+
+        let body = item_body("project", "玉佩", "desc", None, Some("treasure"));
+        assert_eq!(body["chapters"], json!([]));
+        assert_eq!(body["type"], "treasure");
     }
 }

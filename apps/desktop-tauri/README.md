@@ -238,7 +238,7 @@ cd apps/desktop-tauri && cargo tauri build --config tauri.package.conf.json
 
 ### 安装包体积
 
-> 注：以下 1.4.1 打包记录为 **2026-12-13 的历史实测记录**（当时版本 1.4.1）；当前发布版本见 `docs/features-detailed.md` / release notes（v1.5.0）。
+> 注：以下 1.4.1 打包记录为 **2026-12-13 的历史实测记录**（当时版本 1.4.1）；当前发布版本见 `docs/features-detailed.md` / release notes（v1.5.1）。
 
 2026-12-13 已实际产出完整包（含 Bun）：`target/release/bundle/nsis/砚舟_1.4.1_x64-setup.exe`
 **62.48 MiB**（NSIS, currentUser, 未签名）。以下为 2026-12-10 的测量明细，

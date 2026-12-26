@@ -7,19 +7,24 @@
 //! 设计稿：`docs/design/chapter-volume-management-design.md`。
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::{push_toast, EmptyState, ErrorBanner, Spinner, ToastKind};
+use crate::components::{
+    push_toast, push_toast_with_action, EmptyState, ErrorBanner, Spinner, ToastKind,
+};
 use crate::services::ApiError;
 
 use super::api::{
-    create_chapter, create_volume, delete_chapter, delete_volume, empty_trash, hard_delete_chapter,
-    list_chapters, list_trash, list_volumes, move_chapter, reorder_chapters, reorder_volumes,
-    restore_chapter, update_chapter, update_volume, CreateChapterBody, CreateVolumeBody,
-    UpdateChapterBody, UpdateVolumeBody,
+    create_chapter, create_volume, delete_chapter, delete_volume, empty_trash, get_delete_impact,
+    get_delete_log, hard_delete_chapter, list_chapters, list_trash, list_volumes, move_chapter,
+    notify_chapters_changed, reorder_chapters, reorder_volumes, restore_chapter, update_chapter,
+    update_volume, CreateChapterBody, CreateVolumeBody, DeleteImpact, DeleteImpactEntry,
+    DeleteImpactSection, UpdateChapterBody, UpdateVolumeBody,
 };
 use super::models::{Chapter, Volume};
 use super::ui::{format_timestamp, InlineError};
@@ -33,6 +38,288 @@ fn format_words(words: i64) -> String {
         format!("{:.1} 万字", words as f64 / 10_000.0)
     } else {
         format!("{words} 字")
+    }
+}
+
+fn chapter_display_title(title: &str) -> String {
+    let title = title.trim();
+    if title.is_empty() {
+        "未命名章节".to_string()
+    } else {
+        title.to_string()
+    }
+}
+
+/// 删除确认弹窗的数据：先打开弹窗展示「计算中」，再回填删除影响预览。
+#[derive(Clone, Debug, PartialEq)]
+struct PendingDeleteChapter {
+    chapter_id: String,
+    chapter_title: String,
+    word_count: i64,
+    loading: bool,
+    impact: Option<DeleteImpact>,
+    load_error: Option<String>,
+}
+
+/// 报告副标题口径：删除后（当时第 N 章）/ 已保存日志（删除于 时间 · 当时第 N 章）。
+#[derive(Clone, Debug, PartialEq)]
+enum ReportSubtitle {
+    Deleted,
+    Saved { created_at: i64 },
+}
+
+/// 查看删除报告的弹窗数据（回收站「删除影响」/ 删除后 toast「查看影响」）。
+#[derive(Clone, Debug, PartialEq)]
+struct DeleteReportView {
+    chapter_title: String,
+    loading: bool,
+    impact: Option<DeleteImpact>,
+    error: Option<String>,
+    subtitle: ReportSubtitle,
+    chapter_order: Option<i64>,
+    word_count: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DeleteModalMode {
+    /// 删除前确认：展示影响摘要 + 级联提示。
+    Confirm,
+    /// 查看已保存 / 删除接口返回的删除报告。
+    View,
+}
+
+fn delete_impact_error(err: &ApiError) -> String {
+    if err.status == 0 {
+        return "网络异常，无法读取删除影响。".to_string();
+    }
+    let message = err.message.trim();
+    if message.is_empty() {
+        format!("无法读取删除影响（{}）", err.code)
+    } else {
+        message.to_string()
+    }
+}
+
+/// 报告副标题：`删除于 {时间} · 当时第 {order} 章 · {wordCount} 字`（已保存日志）/
+/// `当时第 {order} 章 · {wordCount} 字`（删除接口返回）。
+fn report_subtitle_text(
+    subtitle: &ReportSubtitle,
+    order: Option<i64>,
+    word_count: Option<i64>,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let ReportSubtitle::Saved { created_at } = subtitle {
+        parts.push(format!("删除于 {}", format_timestamp(*created_at)));
+    }
+    if let Some(order) = order.filter(|order| *order > 0) {
+        parts.push(format!("当时第 {order} 章"));
+    }
+    if let Some(word_count) = word_count {
+        parts.push(format!("{word_count} 字"));
+    }
+    parts.join(" · ")
+}
+
+fn report_view_from_log(log: super::api::DeleteLogResponse, fallback_title: String) -> DeleteReportView {
+    let title = if log.chapter_title.trim().is_empty() {
+        fallback_title
+    } else {
+        log.chapter_title.trim().to_string()
+    };
+    let impact_order = log.impact.chapter.as_ref().map(|chapter| chapter.order);
+    let impact_words = log.impact.chapter.as_ref().map(|chapter| chapter.word_count);
+    let order = if log.chapter_order > 0 {
+        Some(log.chapter_order)
+    } else {
+        impact_order
+    };
+    let words = if log.word_count > 0 {
+        Some(log.word_count)
+    } else {
+        impact_words.or(Some(log.word_count))
+    };
+    DeleteReportView {
+        chapter_title: title,
+        loading: false,
+        impact: Some(log.impact),
+        error: None,
+        subtitle: ReportSubtitle::Saved {
+            created_at: log.created_at,
+        },
+        chapter_order: order,
+        word_count: words,
+    }
+}
+
+fn report_error_view(
+    chapter_title: String,
+    error: String,
+    subtitle: ReportSubtitle,
+) -> DeleteReportView {
+    DeleteReportView {
+        chapter_title,
+        loading: false,
+        impact: None,
+        error: Some(error),
+        subtitle,
+        chapter_order: None,
+        word_count: None,
+    }
+}
+
+/// 打开报告弹窗并读取已保存的删除日志（还原后的「查看影响」等场景）。
+fn open_saved_report_view(
+    project_id: String,
+    chapter_id: String,
+    chapter_title: String,
+    report_view: RwSignal<Option<DeleteReportView>>,
+    report_gen: Arc<AtomicU64>,
+) {
+    let generation = report_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = report_view.try_set(Some(DeleteReportView {
+        chapter_title: chapter_title.clone(),
+        loading: true,
+        impact: None,
+        error: None,
+        subtitle: ReportSubtitle::Saved { created_at: 0 },
+        chapter_order: None,
+        word_count: None,
+    }));
+    spawn_local(async move {
+        let result = get_delete_log(&project_id, &chapter_id).await;
+        if report_gen.load(Ordering::Relaxed) != generation {
+            return;
+        }
+        let view = match result {
+            Ok(Some(log)) => report_view_from_log(log, chapter_title.clone()),
+            Ok(None) => report_error_view(
+                chapter_title,
+                "这一章没有保存的删除记录".to_string(),
+                ReportSubtitle::Saved { created_at: 0 },
+            ),
+            Err(err) => report_error_view(
+                chapter_title,
+                delete_impact_error(&err),
+                ReportSubtitle::Saved { created_at: 0 },
+            ),
+        };
+        let _ = report_view.try_set(Some(view));
+    });
+}
+
+/// 删除成功后 toast「查看影响」：优先读最新删除日志（带删除时间），读不到时退回
+/// 删除接口响应里的 `impact`（副标题用「当时第 N 章」）。
+fn open_deleted_report_view(
+    project_id: String,
+    chapter_id: String,
+    chapter_title: String,
+    fallback_impact: Option<DeleteImpact>,
+    report_view: RwSignal<Option<DeleteReportView>>,
+    report_gen: Arc<AtomicU64>,
+) {
+    let generation = report_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = report_view.try_set(Some(DeleteReportView {
+        chapter_title: chapter_title.clone(),
+        loading: true,
+        impact: None,
+        error: None,
+        subtitle: ReportSubtitle::Deleted,
+        chapter_order: None,
+        word_count: None,
+    }));
+    spawn_local(async move {
+        let result = get_delete_log(&project_id, &chapter_id).await;
+        if report_gen.load(Ordering::Relaxed) != generation {
+            return;
+        }
+        let view = match result {
+            Ok(Some(log)) => report_view_from_log(log, chapter_title.clone()),
+            Ok(None) => match fallback_impact {
+                Some(impact) => {
+                    let order = impact.chapter.as_ref().map(|chapter| chapter.order);
+                    let words = impact.chapter.as_ref().map(|chapter| chapter.word_count);
+                    DeleteReportView {
+                        chapter_title: chapter_title.clone(),
+                        loading: false,
+                        impact: Some(impact),
+                        error: None,
+                        subtitle: ReportSubtitle::Deleted,
+                        chapter_order: order,
+                        word_count: words,
+                    }
+                }
+                None => report_error_view(
+                    chapter_title,
+                    "这一章没有保存的删除记录".to_string(),
+                    ReportSubtitle::Deleted,
+                ),
+            },
+            Err(err) => match fallback_impact {
+                Some(impact) => {
+                    let order = impact.chapter.as_ref().map(|chapter| chapter.order);
+                    let words = impact.chapter.as_ref().map(|chapter| chapter.word_count);
+                    DeleteReportView {
+                        chapter_title: chapter_title.clone(),
+                        loading: false,
+                        impact: Some(impact),
+                        error: None,
+                        subtitle: ReportSubtitle::Deleted,
+                        chapter_order: order,
+                        word_count: words,
+                    }
+                }
+                None => report_error_view(
+                    chapter_title,
+                    delete_impact_error(&err),
+                    ReportSubtitle::Deleted,
+                ),
+            },
+        };
+        let _ = report_view.try_set(Some(view));
+    });
+}
+
+/// 弹窗里展示的条目：`limit = Some(3)` 时只取前 3 条并返回剩余数量。
+fn preview_entries(
+    section: &DeleteImpactSection,
+    limit: Option<usize>,
+) -> (Vec<DeleteImpactEntry>, usize) {
+    let total = section.effective_count().max(section.entries.len());
+    let shown: Vec<DeleteImpactEntry> = match limit {
+        Some(limit) => section.entries.iter().take(limit).cloned().collect(),
+        None => section.entries.clone(),
+    };
+    let hidden = total.saturating_sub(shown.len());
+    (shown, hidden)
+}
+
+fn impact_summary_line(impact: &DeleteImpact) -> String {
+    let summary = &impact.summary;
+    let mut parts: Vec<String> = Vec::new();
+    if summary.entities_affected > 0 {
+        parts.push(format!("影响 {} 个实体", summary.entities_affected));
+    }
+    if summary.credits_deleted > 0 {
+        parts.push(format!("删除 {} 笔积分流水", summary.credits_deleted));
+    }
+    if summary.items_kept > 0 {
+        parts.push(format!("保留 {} 个物品", summary.items_kept));
+    }
+    if parts.is_empty() {
+        let content_sections = impact.sections.iter().filter(|s| s.has_content()).count();
+        if content_sections > 0 {
+            parts.push(format!("涉及 {content_sections} 类关联数据"));
+        }
+    }
+    parts.join(" · ")
+}
+
+/// 分区条目折叠后的「共 N 项」提示：截断时注明只列出前 100 项。
+fn section_more_text(section: &DeleteImpactSection, total: usize) -> String {
+    if section.is_truncated() {
+        format!("共 {total} 项（仅列出前 100 项）")
+    } else {
+        format!("共 {total} 项")
     }
 }
 
@@ -132,6 +419,16 @@ pub fn ChaptersPanel(
     // 打开弹窗前聚焦的元素：弹窗关闭后把焦点还回去（无障碍）。
     let delete_volume_trigger = StoredValue::new(None::<web_sys::Element>);
     let new_volume_btn_ref = NodeRef::<leptos::html::Button>::new();
+    let new_chapter_btn_ref = NodeRef::<leptos::html::Button>::new();
+
+    // 删除章节：先取删除影响预览，再在应用内弹窗确认（加载失败也退回简单确认，不静默删）。
+    let pending_delete_chapter = RwSignal::new(None::<PendingDeleteChapter>);
+    let delete_chapter_error = RwSignal::new(None::<String>);
+    let delete_chapter_trigger = StoredValue::new(None::<web_sys::Element>);
+    let delete_chapter_gen = Arc::new(AtomicU64::new(0));
+    // 查看已保存的删除报告（回收站「删除影响」/ 删除 / 还原后的「查看影响」）。
+    let report_view = RwSignal::new(None::<DeleteReportView>);
+    let report_gen = Arc::new(AtomicU64::new(0));
     let trash = LocalResource::new(move || {
         let open = show_trash.get();
         let pid = project_id.get_value();
@@ -189,6 +486,7 @@ pub fn ChaptersPanel(
                     set_new_title.set(String::new());
                     set_creating.set(false);
                     chapters.refetch();
+                    notify_chapters_changed();
                     // 新建的章节若落在折叠的卷里，展开它保证可见。
                     if let Some(vid) = volume_id {
                         collapsed.update(|set| {
@@ -227,6 +525,7 @@ pub fn ChaptersPanel(
                     // 第一个卷会自动收纳现有未分卷章节：章节列表一起刷新。
                     chapters.refetch();
                     volumes.refetch();
+                    notify_chapters_changed();
                 }
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -255,6 +554,7 @@ pub fn ChaptersPanel(
                 Ok(_) => {
                     editing.set(None);
                     chapters.refetch();
+                    notify_chapters_changed();
                 }
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -288,22 +588,185 @@ pub fn ChaptersPanel(
     });
 
     // ---- 删除章节（软删除 → 回收站） ----
+    // 两步走：点章节行 ✕ 先打开应用内确认弹窗并拉取删除影响预览，确认后才真正软删。
+    let delete_chapter_gen_for_open = Arc::clone(&delete_chapter_gen);
     let on_delete = Callback::new(move |id: String| {
+        let chapter = chapters
+            .get_untracked()
+            .and_then(|result| result.ok())
+            .and_then(|list| list.into_iter().find(|chapter| chapter.id == id));
+        let chapter_title = chapter
+            .as_ref()
+            .map(|chapter| chapter_display_title(&chapter.title))
+            .unwrap_or_else(|| "未命名章节".to_string());
+        let word_count = chapter.as_ref().map(|chapter| chapter.word_count).unwrap_or(0);
+        delete_chapter_trigger.set_value(
+            web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|document| document.active_element()),
+        );
+        delete_chapter_error.set(None);
+        pending_delete_chapter.set(Some(PendingDeleteChapter {
+            chapter_id: id.clone(),
+            chapter_title,
+            word_count,
+            loading: true,
+            impact: None,
+            load_error: None,
+        }));
+        let generation = delete_chapter_gen_for_open.fetch_add(1, Ordering::Relaxed) + 1;
         let pid = project_id.get_value();
+        let gen_for_task = Arc::clone(&delete_chapter_gen_for_open);
+        spawn_local(async move {
+            let result = get_delete_impact(&pid, &id).await;
+            if gen_for_task.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            pending_delete_chapter.update(|pending| {
+                let Some(pending) = pending.as_mut() else {
+                    return;
+                };
+                if pending.chapter_id != id {
+                    return;
+                }
+                pending.loading = false;
+                match &result {
+                    Ok(response) => {
+                        pending.impact = Some(response.impact.clone());
+                        pending.load_error = None;
+                    }
+                    Err(err) => {
+                        pending.impact = None;
+                        pending.load_error = Some(delete_impact_error(err));
+                    }
+                }
+            });
+        });
+    });
+
+    // 删除章节弹窗关闭：作废在途预览请求，焦点还给触发按钮（被删时退到「＋ 新建章节」）。
+    let delete_chapter_gen_for_close = Arc::clone(&delete_chapter_gen);
+    let close_delete_chapter = Callback::new(move |_: ()| {
+        delete_chapter_gen_for_close.fetch_add(1, Ordering::Relaxed);
+        pending_delete_chapter.set(None);
+        delete_chapter_error.set(None);
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let cb = wasm_bindgen::closure::Closure::once(move || {
+            if let Some(el) = delete_chapter_trigger.get_value() {
+                if el.is_connected() {
+                    if let Some(html) = el.dyn_ref::<web_sys::HtmlElement>() {
+                        let _ = html.focus();
+                        return;
+                    }
+                }
+            }
+            if let Some(button) = new_chapter_btn_ref.get() {
+                let _ = button.focus();
+            }
+        });
+        let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+        cb.forget();
+    });
+
+    // 确认移入回收站：真正发 DELETE，成功后提示「已移入回收站」+「查看影响」。
+    let report_gen_for_confirm = Arc::clone(&report_gen);
+    let confirm_delete_chapter = Callback::new(move |_: ()| {
+        let Some(pending) = pending_delete_chapter.get_untracked() else {
+            return;
+        };
+        if pending.loading || busy.get_untracked() {
+            return;
+        }
+        let id = pending.chapter_id.clone();
+        let chapter_title = pending.chapter_title.clone();
+        let preview_impact = pending.impact.clone();
+        let pid = project_id.get_value();
+        let gen_source = Arc::clone(&report_gen_for_confirm);
         busy.set(true);
-        error.set(None);
+        delete_chapter_error.set(None);
         spawn_local(async move {
             match delete_chapter(&pid, &id).await {
-                Ok(_) => {
+                Ok(result) => {
+                    let impact = result.impact.clone().or(preview_impact);
+                    pending_delete_chapter.set(None);
                     if selected.get_untracked().as_deref() == Some(id.as_str()) {
                         selected.set(None);
                     }
                     chapters.refetch();
                     trash.refetch();
+                    notify_chapters_changed();
+                    // 章节行随列表刷新移除：焦点落到始终存在的「＋ 新建章节」。
+                    if let Some(window) = web_sys::window() {
+                        let cb = wasm_bindgen::closure::Closure::once(move || {
+                            if let Some(button) = new_chapter_btn_ref.get() {
+                                let _ = button.focus();
+                            }
+                        });
+                        let _ = window.request_animation_frame(cb.as_ref().unchecked_ref());
+                        cb.forget();
+                    }
+                    // 轻提示 +「查看影响」：优先用响应里的 impact；没有则点开时再读 delete-log。
+                    if impact.is_some() || result.log_id.is_some() {
+                        let action_pid = pid.clone();
+                        let action_chapter_id = id.clone();
+                        let action_title = chapter_title.clone();
+                        let action_impact = impact.clone();
+                        let action_gen = Arc::clone(&gen_source);
+                        push_toast_with_action(
+                            ToastKind::Success,
+                            "已移入回收站",
+                            "查看影响",
+                            move || {
+                                open_deleted_report_view(
+                                    action_pid.clone(),
+                                    action_chapter_id.clone(),
+                                    action_title.clone(),
+                                    action_impact.clone(),
+                                    report_view,
+                                    Arc::clone(&action_gen),
+                                );
+                            },
+                        );
+                    } else {
+                        push_toast(ToastKind::Success, "已移入回收站");
+                    }
                 }
-                Err(err) => error.set(Some(err.to_string())),
+                Err(err) => delete_chapter_error.set(Some(if err.message.trim().is_empty() {
+                    "移入回收站失败，请重试".to_string()
+                } else {
+                    err.message.clone()
+                })),
             }
             busy.set(false);
+        });
+    });
+
+    let report_gen_for_close = Arc::clone(&report_gen);
+    let close_report_view = Callback::new(move |_: ()| {
+        report_gen_for_close.fetch_add(1, Ordering::Relaxed);
+        report_view.set(None);
+    });
+
+    // 回收站每行「删除影响」：读取保存的删除日志；没有日志时轻提示，不打开空弹窗。
+    let report_gen_for_view = Arc::clone(&report_gen);
+    let on_view_impact = Callback::new(move |(id, title): (String, String)| {
+        let pid = project_id.get_value();
+        let generation = report_gen_for_view.fetch_add(1, Ordering::Relaxed) + 1;
+        let gen_for_task = Arc::clone(&report_gen_for_view);
+        spawn_local(async move {
+            let result = get_delete_log(&pid, &id).await;
+            if gen_for_task.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            match result {
+                Ok(Some(log)) => {
+                    let _ = report_view.try_set(Some(report_view_from_log(log, title)));
+                }
+                Ok(None) => push_toast(ToastKind::Info, "这一章没有保存的删除记录"),
+                Err(err) => push_toast(ToastKind::Error, delete_impact_error(&err)),
+            }
         });
     });
 
@@ -383,6 +846,7 @@ pub fn ChaptersPanel(
                     focus_new_volume_after_delete();
                     chapters.refetch();
                     volumes.refetch();
+                    notify_chapters_changed();
                     push_toast(ToastKind::Success, format!("已删除卷「{title}」"));
                 }
                 // 失败时保留弹窗，错误显示在弹窗内（不会被 fixed 遮罩挡住）。
@@ -424,7 +888,10 @@ pub fn ChaptersPanel(
         error.set(None);
         spawn_local(async move {
             match reorder_chapters(&pid, &anchor, ids).await {
-                Ok(_) => chapters.refetch(),
+                Ok(_) => {
+                    chapters.refetch();
+                    notify_chapters_changed();
+                }
                 Err(err) => error.set(Some(err.to_string())),
             }
             busy.set(false);
@@ -457,6 +924,7 @@ pub fn ChaptersPanel(
                     }
                     chapters.refetch();
                     volumes.refetch();
+                    notify_chapters_changed();
                     let label = target_title
                         .map(|title| format!("已移到「{title}」"))
                         .unwrap_or_else(|| "已移到「未分卷」".to_string());
@@ -494,6 +962,7 @@ pub fn ChaptersPanel(
                 Ok(_) => {
                     chapters.refetch();
                     volumes.refetch();
+                    notify_chapters_changed();
                 }
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -502,6 +971,7 @@ pub fn ChaptersPanel(
     });
 
     // ---- 回收站 ----
+    let report_gen_for_restore = Arc::clone(&report_gen);
     let on_restore = Callback::new(move |id: String| {
         // 还原前记下章节原来所在的卷：还原后展开该卷并给出反馈。
         let restore_target = trash
@@ -510,11 +980,13 @@ pub fn ChaptersPanel(
             .and_then(|list| list.into_iter().find(|c| c.id == id))
             .map(|c| (c.volume_id, c.title));
         let pid = project_id.get_value();
+        let report_gen = Arc::clone(&report_gen_for_restore);
         busy.set(true);
         error.set(None);
         spawn_local(async move {
             match restore_chapter(&pid, &id).await {
-                Ok(_) => {
+                Ok(result) => {
+                    let chapter = result.chapter;
                     let (volume_id, title) = restore_target.unwrap_or((None, String::new()));
                     if let Some(vid) = volume_id {
                         collapsed.update(|set| {
@@ -523,12 +995,45 @@ pub fn ChaptersPanel(
                     }
                     chapters.refetch();
                     trash.refetch();
-                    let chapter_name = if title.is_empty() {
+                    notify_chapters_changed();
+                    let chapter_name = if title.trim().is_empty() {
                         "章节".to_string()
                     } else {
                         format!("「{title}」")
                     };
-                    push_toast(ToastKind::Success, format!("已还原{chapter_name}"));
+                    let base = format!("已还原{chapter_name}");
+                    // 契约：还原只恢复章节本身，删除时级联清理的关联不会恢复。
+                    let message = if result.cascade_restored == Some(true) {
+                        base
+                    } else {
+                        format!("{base}（删除时清理的关联数据不会恢复）")
+                    };
+                    if result.delete_log_id.is_some() {
+                        let report_pid = pid.clone();
+                        let report_chapter_id = id.clone();
+                        let report_title = if title.trim().is_empty() {
+                            chapter_display_title(&chapter.title)
+                        } else {
+                            title.clone()
+                        };
+                        let report_gen_for_action = Arc::clone(&report_gen);
+                        push_toast_with_action(
+                            ToastKind::Success,
+                            message,
+                            "查看影响",
+                            move || {
+                                open_saved_report_view(
+                                    report_pid.clone(),
+                                    report_chapter_id.clone(),
+                                    report_title.clone(),
+                                    report_view,
+                                    Arc::clone(&report_gen_for_action),
+                                );
+                            },
+                        );
+                    } else {
+                        push_toast(ToastKind::Success, message);
+                    }
                 }
                 Err(err) => error.set(Some(err.to_string())),
             }
@@ -542,7 +1047,10 @@ pub fn ChaptersPanel(
         error.set(None);
         spawn_local(async move {
             match hard_delete_chapter(&pid, &id).await {
-                Ok(_) => trash.refetch(),
+                Ok(_) => {
+                    trash.refetch();
+                    notify_chapters_changed();
+                }
                 Err(err) => error.set(Some(err.to_string())),
             }
             busy.set(false);
@@ -555,7 +1063,10 @@ pub fn ChaptersPanel(
         error.set(None);
         spawn_local(async move {
             match empty_trash(&pid).await {
-                Ok(_) => trash.refetch(),
+                Ok(_) => {
+                    trash.refetch();
+                    notify_chapters_changed();
+                }
                 Err(err) => error.set(Some(err.to_string())),
             }
             busy.set(false);
@@ -595,7 +1106,10 @@ pub fn ChaptersPanel(
     // 用 Effect 直接增删属性（HTML 布尔属性看「存在与否」，不能写 inert="false"）。
     let panel_body_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
-        let open = show_trash.get() || pending_delete_volume.get().is_some();
+        let open = show_trash.get()
+            || pending_delete_volume.get().is_some()
+            || pending_delete_chapter.get().is_some()
+            || report_view.get().is_some();
         if let Some(el) = panel_body_ref.get() {
             let el: &web_sys::Element = &el;
             if open {
@@ -932,6 +1446,7 @@ pub fn ChaptersPanel(
                 </Show>
                 <div class="flex items-center gap-1.5">
                     <button
+                        node_ref=new_chapter_btn_ref
                         class="nm-btn-apple nm-btn-apple-secondary flex-1 justify-center text-xs py-2"
                         title="新建章节"
                         aria-label="新建章节"
@@ -1004,6 +1519,8 @@ pub fn ChaptersPanel(
                                         {list.into_iter().map(|chapter| {
                                             let id_restore = chapter.id.clone();
                                             let id_hard = chapter.id.clone();
+                                            let id_impact = chapter.id.clone();
+                                            let title_impact = chapter_display_title(&chapter.title);
                                             view! {
                                                 <div class="nm-modal-item flex items-center gap-2 rounded-lg px-2 py-1.5">
                                                     <div class="flex-1 min-w-0">
@@ -1015,6 +1532,15 @@ pub fn ChaptersPanel(
                                                             <span>{chapter.deleted_at.map(format_timestamp).unwrap_or_else(|| "—".into())}</span>
                                                         </div>
                                                     </div>
+                                                    <button
+                                                        class="shrink-0 flex items-center gap-1 px-2 py-1 text-xs rounded-xl transition-colors hover:bg-[hsl(var(--yz-azurite)/0.12)] disabled:opacity-40"
+                                                        title="查看删除影响"
+                                                        aria-label=format!("查看章节「{title_impact}」的删除影响")
+                                                        disabled=move || busy.get()
+                                                        on:click=move |_| on_view_impact.run((id_impact.clone(), title_impact.clone()))
+                                                    >
+                                                        "删除影响"
+                                                    </button>
                                                     <button
                                                         class="shrink-0 flex items-center gap-1 px-2 py-1 text-xs rounded-xl transition-colors hover:bg-[hsl(var(--willow-pale)/0.7)] disabled:opacity-40"
                                                         title="还原章节"
@@ -1069,6 +1595,49 @@ pub fn ChaptersPanel(
                             error=error
                             on_cancel=close_delete_volume
                             on_confirm=confirm_delete_volume
+                        />
+                    }
+                })}
+            </Show>
+
+            // 删除章节确认：先展示删除影响预览（加载失败退回简单确认，不静默删）。
+            <Show when=move || pending_delete_chapter.get().is_some()>
+                {move || pending_delete_chapter.get().map(|pending| view! {
+                    <DeleteImpactModal
+                        mode=DeleteModalMode::Confirm
+                        chapter_title=pending.chapter_title
+                        word_count=pending.word_count
+                        view_subtitle=None
+                        loading=pending.loading
+                        impact=pending.impact
+                        load_error=pending.load_error
+                        busy=busy
+                        error=delete_chapter_error
+                        on_cancel=close_delete_chapter
+                        on_confirm=confirm_delete_chapter
+                    />
+                })}
+            </Show>
+
+            // 查看删除报告（回收站「删除影响」/ 删除或还原后的「查看影响」）。
+            <Show when=move || report_view.get().is_some()>
+                {move || report_view.get().map(|report| {
+                    let view_subtitle = (!report.loading && report.error.is_none()).then(|| {
+                        report_subtitle_text(&report.subtitle, report.chapter_order, report.word_count)
+                    });
+                    view! {
+                        <DeleteImpactModal
+                            mode=DeleteModalMode::View
+                            chapter_title=report.chapter_title
+                            word_count=report.word_count.unwrap_or(0)
+                            view_subtitle=view_subtitle
+                            loading=report.loading
+                            impact=report.impact
+                            load_error=report.error
+                            busy=busy
+                            error=delete_chapter_error
+                            on_cancel=close_report_view
+                            on_confirm=Callback::new(move |_: ()| {})
                         />
                     }
                 })}
@@ -1233,6 +1802,368 @@ fn DeleteVolumeModal(
                     >
                         {move || if busy.get() { "删除中…" } else { "删除卷" }}
                     </button>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+/// 删除章节 / 查看删除影响弹窗。
+///
+/// - `Confirm`：删除前确认，按 section 分组展示影响摘要（前 3 条 + 「共 N 项」），
+///   明确提示「移入回收站会立即清理这些关联，还原章节不会恢复」；
+/// - `View`：展示已保存的删除报告（或回收站章节按当前数据现算的预览），列出全部条目。
+///
+/// 交互与删除卷弹窗一致：打开聚焦「取消」、Tab 焦点陷阱、Escape 关闭；
+/// 删除失败时错误显示在弹窗内（不会被 fixed 遮罩挡住）。
+#[component]
+fn DeleteImpactModal(
+    mode: DeleteModalMode,
+    chapter_title: String,
+    word_count: i64,
+    view_subtitle: Option<String>,
+    loading: bool,
+    impact: Option<DeleteImpact>,
+    load_error: Option<String>,
+    busy: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    on_cancel: Callback<()>,
+    on_confirm: Callback<()>,
+) -> impl IntoView {
+    let dialog_ref = NodeRef::<leptos::html::Div>::new();
+    let cancel_ref = NodeRef::<leptos::html::Button>::new();
+    let notes_expanded = RwSignal::new(false);
+
+    // 破坏性操作默认落点放在「取消」，避免误按 Enter 直接移入回收站。
+    cancel_ref.on_load(|el| {
+        let _ = el.focus();
+    });
+
+    let on_keydown = move |ev: web_sys::KeyboardEvent| {
+        if ev.key() == "Escape" {
+            if busy.get_untracked() {
+                return;
+            }
+            ev.prevent_default();
+            ev.stop_propagation();
+            on_cancel.run(());
+            return;
+        }
+        if ev.key() != "Tab" {
+            return;
+        }
+        let Some(dialog) = dialog_ref.get() else {
+            return;
+        };
+        let Ok(list) = dialog.query_selector_all(
+            "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\"-1\"])",
+        ) else {
+            return;
+        };
+        let count = list.length();
+        if count == 0 {
+            ev.prevent_default();
+            return;
+        }
+        let item = |index: u32| list.get(index).and_then(|n| n.dyn_into::<web_sys::Element>().ok());
+        let (Some(first), Some(last)) = (item(0), item(count - 1)) else {
+            return;
+        };
+        let same = |a: &web_sys::Element, b: &web_sys::Element| -> bool {
+            js_sys::Object::is(
+                a.unchecked_ref::<wasm_bindgen::JsValue>(),
+                b.unchecked_ref::<wasm_bindgen::JsValue>(),
+            )
+        };
+        let focus = |el: &web_sys::Element| {
+            if let Some(html) = el.dyn_ref::<web_sys::HtmlElement>() {
+                let _ = html.focus();
+            }
+        };
+        let active = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element());
+        let Some(active) = active else {
+            ev.prevent_default();
+            focus(&first);
+            return;
+        };
+        if ev.shift_key() {
+            if same(&active, &first) {
+                ev.prevent_default();
+                focus(&last);
+            }
+        } else if same(&active, &last) {
+            ev.prevent_default();
+            focus(&first);
+        }
+    };
+
+    // 键盘处理挂在 window 上：焦点落到 body（例如删除按钮 busy 后变 disabled）时
+    // Escape / Tab 陷阱仍然生效；组件卸载时移除监听。
+    {
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "keydown",
+            move |ev| {
+                let ev: web_sys::KeyboardEvent = ev.unchecked_into();
+                on_keydown(ev);
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
+
+    let is_confirm = mode == DeleteModalMode::Confirm;
+    let title_id = if is_confirm {
+        "delete-chapter-dialog-title"
+    } else {
+        "delete-impact-dialog-title"
+    };
+    let desc_id = if is_confirm {
+        "delete-chapter-dialog-desc"
+    } else {
+        "delete-impact-dialog-desc"
+    };
+    let dialog_title = if is_confirm {
+        format!("删除章节「{chapter_title}」？")
+    } else {
+        format!("删除影响 · {chapter_title}")
+    };
+    let confirm_subtitle = if word_count > 0 {
+        format!("这一章有 {word_count} 字。移入回收站会立即清理下列关联数据：")
+    } else {
+        "移入回收站会立即清理下列关联数据：".to_string()
+    };
+    let fallback_body = "暂时无法读取删除影响。移入回收站仍会清理本章关联的角色状态、物品流转与积分流水，且还原章节不会恢复。";
+    let description = if is_confirm {
+        confirm_subtitle
+    } else {
+        view_subtitle.unwrap_or_default()
+    };
+    let warning = if is_confirm {
+        "移入回收站会立即清理这些关联，还原章节不会恢复。"
+    } else {
+        "以上为删除章节时清理的关联记录；还原章节不会恢复这些关联。"
+    };
+    let entries_limit = if is_confirm { Some(3) } else { None };
+    let confirm_disabled = move || busy.get() || loading;
+    let cancel_label = if is_confirm { "取消" } else { "关闭" };
+
+    let notes: Vec<String> = impact
+        .as_ref()
+        .map(|impact| impact.notes.clone())
+        .unwrap_or_default();
+    let impact_body = impact.map(|impact| {
+        let summary = impact_summary_line(&impact);
+        let sections: Vec<DeleteImpactSection> = impact
+            .sections
+            .into_iter()
+            .filter(|section| section.has_content())
+            .collect();
+        let has_sections = !sections.is_empty();
+        let section_views = sections
+            .into_iter()
+            .map(|section| {
+                let label = section.display_label();
+                let policy = section.policy_label();
+                let policy_class = section.policy_class();
+                let count = section.effective_count();
+                let (entries, hidden) = preview_entries(&section, entries_limit);
+                let total = entries.len() + hidden;
+                let more_text = (hidden > 0).then(|| section_more_text(&section, total));
+                view! {
+                    <div class="yz-del-impact-section">
+                        <div class="yz-del-impact-section-head">
+                            <span class="yz-del-impact-label">{label}</span>
+                            {policy.map(|policy_label| view! {
+                                <span class=policy_class>{policy_label}</span>
+                            })}
+                            {if count > 0 {
+                                view! { <span class="yz-del-impact-count">{format!("{count} 项")}</span> }.into_any()
+                            } else {
+                                view! {}.into_any()
+                            }}
+                        </div>
+                        {entries
+                            .into_iter()
+                            .map(|entry| {
+                                let line = entry.display_line();
+                                let balance = entry.balance_line();
+                                view! {
+                                    <div class="yz-del-impact-entry">
+                                        <span class="yz-del-impact-entry-text">{line}</span>
+                                        {balance.map(|balance| view! {
+                                            <span class="yz-del-impact-entry-balance">{balance}</span>
+                                        })}
+                                    </div>
+                                }
+                            })
+                            .collect_view()}
+                        {more_text.map(|text| view! {
+                            <div class="yz-del-impact-more">{text}</div>
+                        })}
+                    </div>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="yz-del-impact">
+                {if summary.is_empty() {
+                    view! {}.into_any()
+                } else {
+                    view! { <div class="yz-del-impact-summary">{summary}</div> }.into_any()
+                }}
+                {if has_sections {
+                    view! { <div class="yz-del-impact-sections">{section_views}</div> }.into_any()
+                } else {
+                    let empty_text = if is_confirm {
+                        "这一章没有关联的角色、物品、积分等数据，可以放心移入回收站。"
+                    } else {
+                        "这一章没有关联的角色、物品、积分等数据。"
+                    };
+                    view! { <div class="yz-del-impact-empty">{empty_text}</div> }.into_any()
+                }}
+            </div>
+        }
+    });
+
+    let notes_view = if notes.is_empty() {
+        view! {}.into_any()
+    } else {
+        let first = notes.first().cloned().unwrap_or_default();
+        let rest = StoredValue::new(notes.into_iter().skip(1).collect::<Vec<String>>());
+        let has_more = rest.with_value(|items| !items.is_empty());
+        view! {
+            <div class="yz-del-impact-notes">
+                <p class="yz-del-impact-note">{first}</p>
+                {move || {
+                    if notes_expanded.get() {
+                        rest.with_value(|items| {
+                            items
+                                .iter()
+                                .map(|note| view! { <p class="yz-del-impact-note">{note.clone()}</p> })
+                                .collect_view()
+                                .into_any()
+                        })
+                    } else {
+                        view! {}.into_any()
+                    }
+                }}
+                {if has_more {
+                    view! {
+                        <button
+                            type="button"
+                            class="yz-del-impact-notes-toggle"
+                            on:click=move |_| notes_expanded.update(|expanded| *expanded = !*expanded)
+                        >
+                            {move || if notes_expanded.get() { "收起" } else { "更多" }}
+                        </button>
+                    }
+                    .into_any()
+                } else {
+                    view! {}.into_any()
+                }}
+            </div>
+        }
+        .into_any()
+    };
+
+    let body_view = if is_confirm {
+        if let Some(message) = load_error.clone() {
+            view! {
+                <div class="yz-del-impact-fallback">{fallback_body}</div>
+                <div class="yz-del-impact-error-detail" role="alert">{message}</div>
+            }
+            .into_any()
+        } else if let Some(body) = impact_body {
+            body.into_any()
+        } else if !loading {
+            view! { <div class="yz-del-impact-fallback">{fallback_body}</div> }.into_any()
+        } else {
+            view! {}.into_any()
+        }
+    } else if let Some(message) = load_error.clone() {
+        view! { <div class="yz-char-modal-error" role="alert">{message}</div> }.into_any()
+    } else {
+        match impact_body {
+            Some(body) => body.into_any(),
+            None => view! {}.into_any(),
+        }
+    };
+
+    view! {
+        <div class="nm-modal-overlay" role="presentation" on:click=move |_| on_cancel.run(())>
+            <div
+                node_ref=dialog_ref
+                class="nm-modal-card yz-del-impact-card"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby=title_id
+                aria-describedby=desc_id
+                tabindex="-1"
+                on:click=move |ev| ev.stop_propagation()
+            >
+                <div class="nm-modal-header flex items-center gap-2">
+                    <h2 id=title_id class="nm-modal-title flex-1">{dialog_title}</h2>
+                    <button
+                        type="button"
+                        class="nm-modal-close"
+                        aria-label="关闭"
+                        disabled=move || busy.get()
+                        on:click=move |_| on_cancel.run(())
+                    >
+                        "✕"
+                    </button>
+                </div>
+                <div class="nm-modal-body px-3 py-3 space-y-2.5 yz-del-impact-body">
+                    {if description.is_empty() {
+                        view! {}.into_any()
+                    } else {
+                        view! { <p id=desc_id class="text-xs text-tone">{description}</p> }.into_any()
+                    }}
+                    <Show when=move || loading>
+                        <div class="yz-del-impact-loading" role="status">
+                            <span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></span>
+                            <span>"正在计算删除影响…"</span>
+                        </div>
+                    </Show>
+                    {body_view}
+                    {notes_view}
+                    {if is_confirm || load_error.is_none() {
+                        view! { <div class="yz-del-impact-warning" role="note">{warning}</div> }.into_any()
+                    } else {
+                        view! {}.into_any()
+                    }}
+                    <Show when=move || error.get().is_some()>
+                        <div class="yz-char-modal-error" role="alert">
+                            {move || error.get().unwrap_or_default()}
+                        </div>
+                    </Show>
+                </div>
+                <div class="nm-modal-footer">
+                    <button
+                        type="button"
+                        node_ref=cancel_ref
+                        class="nm-modal-btn"
+                        disabled=move || busy.get()
+                        on:click=move |_| on_cancel.run(())
+                    >
+                        {cancel_label}
+                    </button>
+                    {if is_confirm {
+                        view! {
+                            <button
+                                type="button"
+                                class="nm-modal-btn border-transparent bg-[hsl(var(--yz-cinnabar))] text-[hsl(var(--yz-on-cinnabar))] hover:bg-[hsl(var(--yz-cinnabar)/0.9)] disabled:opacity-40"
+                                disabled=confirm_disabled
+                                on:click=move |_| on_confirm.run(())
+                            >
+                                {move || if busy.get() { "移入回收站中…" } else { "移入回收站" }}
+                            </button>
+                        }
+                        .into_any()
+                    } else {
+                        view! {}.into_any()
+                    }}
                 </div>
             </div>
         </div>
@@ -1703,5 +2634,116 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert!(groups[0].volume.is_none());
         assert_eq!(groups[0].chapters.len(), 2);
+    }
+
+    fn entry(name: &str, detail: &str) -> DeleteImpactEntry {
+        DeleteImpactEntry {
+            name: name.to_string(),
+            detail: detail.to_string(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn preview_entries_truncates_to_three_and_reports_remaining() {
+        let section = DeleteImpactSection {
+            key: "items".into(),
+            label: "物品".into(),
+            policy: "keep".into(),
+            count: 5,
+            entries: (1..=5).map(|i| entry(&format!("物品{i}"), "本章关联 -1")).collect(),
+            truncated: None,
+        };
+        let (shown, hidden) = preview_entries(&section, Some(3));
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[0].name, "物品1");
+        assert_eq!(hidden, 2);
+        assert_eq!(section_more_text(&section, 5), "共 5 项");
+        // 查看完整报告时不截断。
+        let (all, hidden) = preview_entries(&section, None);
+        assert_eq!(all.len(), 5);
+        assert_eq!(hidden, 0);
+        // 后端只给 count、不给 entries 时仍能报出总数。
+        let count_only = DeleteImpactSection {
+            count: 4,
+            entries: Vec::new(),
+            truncated: None,
+            ..section
+        };
+        let (shown, hidden) = preview_entries(&count_only, Some(3));
+        assert!(shown.is_empty());
+        assert_eq!(hidden, 4);
+        // 超过 100 条被后端截断时注明只列出前 100 项。
+        let truncated = DeleteImpactSection {
+            count: 150,
+            truncated: Some(true),
+            ..count_only
+        };
+        assert_eq!(section_more_text(&truncated, 150), "共 150 项（仅列出前 100 项）");
+    }
+
+    #[test]
+    fn summary_line_and_report_subtitles_describe_impact() {
+        let impact = DeleteImpact {
+            chapter: Some(super::super::api::DeleteImpactChapter {
+                id: "c1".into(),
+                title: "雨夜收徒".into(),
+                order: 3,
+                word_count: 3200,
+                volume_id: None,
+            }),
+            word_count_delta: -3200,
+            sections: Vec::new(),
+            summary: super::super::api::DeleteImpactSummary {
+                sections: 7,
+                records: 11,
+                entities_affected: 6,
+                credits_deleted: 3,
+                items_kept: 2,
+            },
+            notes: Vec::new(),
+        };
+        assert_eq!(
+            impact_summary_line(&impact),
+            "影响 6 个实体 · 删除 3 笔积分流水 · 保留 2 个物品"
+        );
+
+        // 删除后 / 已保存日志两种副标题。
+        assert_eq!(
+            report_subtitle_text(&ReportSubtitle::Deleted, Some(5), Some(3200)),
+            "当时第 5 章 · 3200 字"
+        );
+        let saved = report_subtitle_text(
+            &ReportSubtitle::Saved { created_at: 1766630400000 },
+            Some(5),
+            Some(3200),
+        );
+        assert!(saved.starts_with("删除于 "));
+        assert!(saved.ends_with(" · 当时第 5 章 · 3200 字"));
+
+        let empty = DeleteImpact::default();
+        assert_eq!(impact_summary_line(&empty), "");
+    }
+
+    #[test]
+    fn delete_impact_error_surfaces_network_and_server_messages() {
+        let network = ApiError {
+            status: 0,
+            code: "NETWORK_ERROR".into(),
+            message: "offline".into(),
+        };
+        assert!(delete_impact_error(&network).contains("网络异常"));
+        let missing_chapter = ApiError {
+            status: 404,
+            code: "NOT_FOUND".into(),
+            message: "章节不存在".into(),
+        };
+        assert_eq!(delete_impact_error(&missing_chapter), "章节不存在");
+        let blank = ApiError {
+            status: 500,
+            code: "INTERNAL".into(),
+            message: "  ".into(),
+        };
+        assert_eq!(delete_impact_error(&blank), "无法读取删除影响（INTERNAL）");
     }
 }
