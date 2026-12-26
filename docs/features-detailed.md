@@ -1,6 +1,6 @@
 # 砚舟 · 功能详解
 
-> 适用版本：1.5.2（2026-12）· Rust 全栈（server-rs + web-rs + Tauri）
+> 适用版本：1.5.3（2026-12）· Rust 全栈（server-rs + web-rs + Tauri）
 >
 > 砚舟是本地优先的小说写作台：没有账号、没有激活码、没有每日额度；
 > AI / 联网搜索 / 续写不限次，只保留分钟级限流（AI 20 次/分、ghost 40 次/分、搜索 10 次/分）。
@@ -183,6 +183,6 @@
 
 ## 获取
 
-- 桌面版：GitHub Releases 的 `v1.5.2`（`yanzhou_1.5.2_x64-setup.exe`）
+- 桌面版：GitHub Releases 的 `v1.5.3`（`yanzhou_1.5.3_x64-setup.exe`）
 - 源码：`main` 分支（`apps/server-rs` + `apps/web-rs` + `apps/desktop-tauri`）
 - 仓库：https://github.com/hemppp/yanzhou

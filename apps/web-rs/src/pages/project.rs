@@ -975,7 +975,9 @@ fn render_panel(
                         if diff_open.get() {
                             "mx-auto w-full max-w-5xl px-8 py-6"
                         } else {
-                            "mx-auto w-full max-w-xl px-8 py-6"
+                            // 编辑态撑满停靠面板：正文下方的空白也属于稿纸，
+                            // 否则信纸横线只铺到正文末尾就断了。
+                            "mx-auto flex h-full min-h-0 w-full max-w-xl flex-col px-8 py-6"
                         }
                     }>
                         <h1
@@ -991,7 +993,10 @@ fn render_panel(
                             <crate::features::editor::ChapterDiffButton open=diff_open/>
                         </div>
                         // 对照开启时保留编辑器挂载，只隐藏，退出对照后原样显示。
-                        <div style=move || if diff_open.get() { "display:none" } else { "" }>
+                        <div
+                            class="flex min-h-0 flex-1 flex-col"
+                            style=move || if diff_open.get() { "display:none" } else { "" }
+                        >
                         // 编辑器增强（headless / 浮层）：查找替换、选区气泡菜单、AI 续写。
                         <crate::features::editor::FindReplaceBar/>
                         <crate::features::editor::SelectionMenu/>

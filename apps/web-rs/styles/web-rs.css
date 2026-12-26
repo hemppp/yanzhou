@@ -69,6 +69,56 @@
   text-align: right;
 }
 
+/* ---- 连续视图：整块编辑区铺信纸横线 ----
+   原实现只给每个 <p> 画自己的行线：段落之间的 0.75em 外边距、正文结束后的
+   空白都没有线，读起来像纸被切成几段。这里把横线提到滚动宿主
+   .nm-editor-host 上，用与正文相同的字号/行高（17px × 1.9）铺满整个可视高度。
+   ⚠️ 字号必须取正文的 clamp 值，不能用宿主自身的 13px；后者会与
+      17px 正文的 1.9 行高错位（globals.css 里已有同样的踩坑记录）。 */
+.nm-editor-panel {
+  --nm-editor-rule-size: clamp(15px, 1.6vw, 17px);
+  --nm-editor-rule-line: calc(var(--nm-editor-rule-size) * 1.9);
+}
+/* 编辑态外层已改为 flex 列：让编辑器吃完标题/信息条之外的高度。 */
+.nm-dock-panel .nm-editor-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.nm-editor-panel .nm-editor-host {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--nm-editor-rule-line) - 1px),
+    hsl(var(--ink-pale) / 0.3) calc(var(--nm-editor-rule-line) - 1px),
+    hsl(var(--ink-pale) / 0.3) var(--nm-editor-rule-line)
+  );
+  background-attachment: local;
+}
+/* 横线改由宿主统一铺，段落自身不再画线，也不留外边距：
+   任何非整行高的外边距都会让后续段落偏离纸张网格。JS 版编辑器样式
+   （js/editor.ts 的 `.nm-editor-surface .ProseMirror p`）带同等特异性且后注入，
+   故这里提高一级特异性。 */
+.nm-editor-panel .nm-editor-surface .ProseMirror p,
+.nm-editor-panel .nm-editor-surface .ProseMirror .is-empty {
+  margin-bottom: 0;
+  background-image: none;
+}
+/* 页面视图例外：正文按列分页，纸张各自独立，仍由段落画线。 */
+.nm-page-view .nm-editor-panel .nm-editor-host {
+  background-image: none;
+}
+.nm-page-view .nm-editor-panel .nm-editor-surface .ProseMirror p,
+.nm-page-view .nm-editor-panel .nm-editor-surface .ProseMirror .is-empty {
+  margin-bottom: 0;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(1.9em - 1px),
+    hsl(var(--ink-pale) / 0.3) calc(1.9em - 1px),
+    hsl(var(--ink-pale) / 0.3) 1.9em
+  );
+}
+
 /* ---- 书架书库切换（手写台 / AI 自动写作）----
    规则与 React 版 BookshelfPage 内联 <style> 逐条一致（那些规则不在 Tailwind 产物里）。 */
 /* 书库切换（手写台 / AI 自动写作）。
