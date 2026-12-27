@@ -2,7 +2,7 @@
 
 > 版本：v1（2026-12-25）
 > 范围：`apps/server-rs/crates/domain/src/{chapters,chapter_impact,characters,items,credits,locations,foreshadows}.rs`、`apps/server-rs/crates/db/src/lib.rs`、`packages/db/drizzle/project_tables.sql`、`apps/web-rs/src/features/{writing,entities,credits,detection}`
-> 状态：设计稿（契约，待实施）；前后端共同依据
+> 状态：已实施（2026-12-27 与工作区代码对齐）；前后端共同依据
 > 关联：`docs/design/character-module-p0-contract.md`（P0 关系语义 / 出场章节 ID 化）、`docs/design/chapter-volume-management-design.md` §6.1（按章序号引用的存量风险）、`.tmp/chapter-deletion-brief.md`（工作简报）
 
 ---
@@ -20,18 +20,19 @@
    | 伏笔 | 播种删除 / 回收置空 | 现状不变，报告描述摘要 |
    | 角色实体 | **保留** | 移除 `chapters` 出场引用、删除本章 `states` 条目、清空本章 `relations` 锚点 |
    | 物品实体 | **保留（不再静默删除）** | 清空本章 `chapters` / `holders` / `states`，重算 `current_holders` |
-   | 地点实体 | 保留 | 移除本章 `chapters` 引用 |
+   | 地点实体 | 保留 | 移除本章 `chapters` 引用；`Delete` 模式清空本章 `relations` 锚点（关系保留） |
    | 批注 / 划线 / 快照 / 笔记 / 大纲关联 / 写作统计 / AI 会话 | 软删阶段保留 | 便于还原；硬删 / 清空回收站时随章节删除（详见 §3、§5） |
 
-4. **章节引用 ID 化（本批）**：角色 `relations[].chapter` / `states[].chapter` → `chapterId`；物品 `chapters[]` → 章节 id 字符串、`holders[].chapter` / `states[].chapter` → `chapterId`；`credit_transactions` 新增 `chapter_id` 并回填。旧数据在项目库打开时幂等迁移；无法映射的旧引用按 §7.3 清理并记 warn 日志。
+4. **章节引用 ID 化（本批）**：角色 `relations[].chapter` / `states[].chapter` → `chapterId`；物品 `chapters[]` → 章节 id 字符串、`holders[].chapter` / `states[].chapter` → `chapterId`；地点 `chapters[]` → 章节 id 字符串、`relations[].chapter` → `chapterId`；`credit_transactions` 新增 `chapter_id` 并回填。旧数据在项目库打开时幂等迁移；无法映射的旧引用按 §7.3 清理并记 warn 日志。
 5. **可解释**：`chapter_delete_logs` 保存每次删除（及清空正文联动清理）的 `Impact`；回收站可回看，硬删 / 清空回收站后日志仍可读（按项目保留最近 500 条）。
-6. **已知限制**：`locations.chapters`、`foreshadows.seed_chapter/payoff_chapter`、`timeline_events.chapter`、`story_events.chapter` 仍按 `order` 存储，本次只按 order 命中并报告，不迁移（§10.1）。
+6. **已知限制**：`foreshadows.seed_chapter/payoff_chapter`、`timeline_events.chapter`、`story_events.chapter` 仍按 `order` 存储，本次只按 order 命中并报告，不迁移（§10.1）。
 
 ---
 
 ## 1. 现状盘点（代码依据）
 
 > 行号会漂移，以符号名为准。以下均已对照 `apps/server-rs` 当前代码核实。
+> 本节是**设计时的现状基线（2026-12-25）**；实施后的行为以 §2–§7 为准（地点章节引用与关系锚点现已 ID 化，见 §3 / §7.2）。
 
 | 现状 | 位置 |
 |---|---|
@@ -46,7 +47,7 @@
 | 迁移钩子：`apply_project_compat_patches` 每次 `project_pool` 打开项目库执行；`migrate_character_json_references` 目前只迁移 `characters.chapters` 与清洗 `characters.relations`（保留数字 `chapter`），不改 `updated_at` | `db/src/lib.rs` |
 | 前端删除章节：点删除直接 `DELETE`，无预览、无确认弹窗；回收站只有「还原 / 彻底删除」 | `web-rs/src/features/writing/chapters.rs` |
 | 前端关系表单按数字章序号提交 `chapter`；积分表单硬编码 `chapter: 1`；积分表按 `c.chapter` 排序并显示「第 N 章」 | `web-rs/src/features/entities/panel.rs`、`characters.rs`、`credits/mod.rs` |
-| detection 前端写物品 `chapters: [chapter_order]`（数字）；写地点 / 事件仍用 order（本次不迁移） | `web-rs/src/features/detection/api.rs` |
+| detection 前端原写物品 `chapters: [chapter_order]`（数字）；写地点 / 事件用 order（实施后：角色 / 物品 / 地点 `chapters` 均写章节 id，事件仍用 order，见 §7.6） | `web-rs/src/features/detection/api.rs` |
 | 现有测试断言「孤儿物品删除」：`item-orphan` 期望被删 | `domain/tests/chapters.rs` `chapter_soft_delete_cascades_relations` |
 
 ---
@@ -64,10 +65,13 @@
 | `characters.states[]` | 同上 |
 | `items.chapters[]` | 字符串 `== chapter.id`；或数字 `== chapter.order` |
 | `items.holders[]` / `items.states[]` | `chapterId == chapter.id`；或（无 `chapterId` 时）旧数字 `chapter == chapter.order` |
-| `locations.chapters[]` | 数字 `== chapter.order`；或字符串 `== chapter.id`（防御性） |
+| `locations.chapters[]` | 字符串 `== chapter.id`；或旧数字 `== chapter.order`（防御，迁移后不应存在） |
+| `locations.relations[]` | `chapterId == chapter.id`；或（无 `chapterId` 时）旧数字 `chapter == chapter.order` |
 | `timeline_events.chapter` / `story_events.chapter` | `chapter == chapter.order` |
 | `foreshadows.seed_chapter` / `payoff_chapter` | `== chapter.order`（`seed` 优先：同一条两者都命中时按 seed 处理） |
 | `credit_transactions` | `chapter_id == chapter.id`；或 `chapter_id IS NULL AND chapter == chapter.order`。**`chapter_id` 非空时绝不按数字兜底** |
+
+> 旧数字匹配统一经 `integral_i64`：JSON 整数或**整值浮点**（如 `3.0`）都按 `3` 匹配；非整值 / 超出 `i64` 不命中。锚点类字段只要存在 `chapterId` 键（即使为空串或非字符串）就只按 id 命中，不回退到数字 `chapter`。
 
 ### 2.2 各数据的具体变更
 
@@ -78,12 +82,12 @@
 | `foreshadows` | `seed_chapter` 命中 → 删除整条；`payoff_chapter` 命中 → `payoff_chapter = NULL`，其余字段保留 | 部分删除 / 保留 |
 | `characters` | `chapters[]` 移除命中项；`states[]` 删除命中条目；`relations[]` 命中条目只删除 `chapter` / `chapterId` 键（关系保留）；`updated_at = now` | **保留** |
 | `items` | `chapters[]` 移除命中项；`holders[]` 删除命中条目；`states[]` 删除命中条目；按剩余 holders 重算 `current_holders`；`updated_at = now`。**即使三者为空也不删除物品** | **保留** |
-| `locations` | `chapters[]` 移除命中项；`updated_at = now` | **保留** |
+| `locations` | `chapters[]` 移除命中项；`relations[]` 命中条目只删除 `chapter` / `chapterId` 键（关系保留）；`updated_at = now` | **保留** |
 | `annotations` / `earmarks` / `snapshots` / `text_markers` | 软删不动；硬删删除（FK + 显式兜底） | 软删保留 / 硬删删除 |
 | `notes.linked_chapter_id` | 软删不动；硬删置 NULL（FK + 显式兜底） | 同上 |
 | `outline_nodes.linked_chapter_ids`、`writing_stats.chapter_id`、`ai_conversations.chapter_id` | 始终保留（id 引用；还原后重新关联；统计 / 会话属历史） | 保留 |
 
-> 上表为 `scope = Delete`（删章）口径。`scope = ContentCleared`（清空正文联动，§5.5）只执行其中 `timeline_events` / `story_events`、`foreshadows`、`characters.chapters[]`、`locations.chapters[]`、`items.chapters[]` + `items.holders[]` 五项；**不删 `credit_transactions`、不删 `characters.states[]`、不清 `characters.relations[]` 锚点、不删 `items.states[]`**，且物品同样保留。
+> 上表为 `scope = Delete`（删章）口径。`scope = ContentCleared`（清空正文联动，§5.5）只执行其中 `timeline_events` / `story_events`、`foreshadows`、`characters.chapters[]`、`locations.chapters[]`、`items.chapters[]` + `items.holders[]` 五项；**不删 `credit_transactions`、不删 `characters.states[]`、不清 `characters.relations[]` 锚点、不清 `locations.relations[]` 锚点、不删 `items.states[]`**，且物品同样保留。
 
 ### 2.3 积分方向与结余
 
@@ -117,23 +121,24 @@
 | 9 | `items.holders[].chapter` | JSON 数字 `order` | 按 order 移除 | 删除本章流转记录；重算 `current_holders` | `items` | **本次：→ `chapterId`** |
 | 10 | `items.states[].chapter` | JSON 数字 `order` | 未处理 | 删除本章条目 | `items` | **本次：→ `chapterId`** |
 | 11 | `items.current_holders` | JSON 角色 id 数组（派生） | 重算 | 按剩余 holders 重算（§7.5） | `items` | 派生 |
-| 12 | `locations.chapters[]` | JSON 数字 `order` | 按 order 移除，保留地点 | 不变（+防御性匹配 id 字符串） | `locations` | 不迁移（限制 §10.1） |
-| 13 | `locations.states` / `locations.relations` | JSON，无章节引用约定 | 不处理 | 不处理 | — | — |
-| 14 | `credit_transactions.chapter` | INTEGER `order` | **未处理** | **删除本章流水**；报告结余 | `credits` | **本次：加 `chapter_id` 并回填** |
-| 15 | `foreshadows.seed_chapter` | INTEGER `order` | 命中删除 | 不变 | `foreshadows` | 不迁移（限制 §10.1） |
-| 16 | `foreshadows.payoff_chapter` | INTEGER `order`，可空 | 命中置空 | 不变 | `foreshadows` | 不迁移 |
-| 17 | `foreshadows.seed_annotation_id` / `payoff_annotation_id` | 批注 id | 不处理 | 不处理（软删批注仍在） | — | — |
-| 18 | `annotations.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 软删保留；硬删删除 | `notes` | — |
-| 19 | `earmarks.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
-| 20 | `snapshots.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
-| 21 | `text_markers.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
-| 22 | `notes.linked_chapter_id` | TEXT `id`，FK SET NULL | 保留 | 软删保留；硬删置 NULL | `notes` | — |
-| 23 | `outline_nodes.linked_chapter_ids` | JSON `id[]` | 保留 | 始终保留（还原后可重新关联） | `notes` | — |
-| 24 | `writing_stats.chapter_id` | TEXT `id` | 保留 | 始终保留（历史统计） | `notes` | — |
-| 25 | `ai_conversations.chapter_id` | TEXT `id` | 保留 | 始终保留（历史会话） | `notes` | — |
-| 26 | `chapters.volume_id` | 卷 id | — | 不涉及（卷删除走 `volumes.rs`） | — | — |
-| 27 | `reference_books.chapters` / `current_chapter` | 参考书自身章节 | — | 不涉及（不是项目章节） | — | — |
-| 28 | `plugin_kv` / `agent_memory` / `memory_audit` / `fact_conflicts` | 无章节字段 | — | 不涉及 | — | — |
+| 12 | `locations.chapters[]` | JSON 章节 `id` 字符串（旧数据数字 `order` 兼容） | 按 order 移除，保留地点 | 按 `id` 移除，保留地点（防御性兼容旧数字 order） | `locations` | **本次：数字 → id 字符串** |
+| 13 | `locations.relations[].chapter` | JSON 数字 `order` | 未处理 | 清空锚点（保留关系）；存储改 `chapterId` | `locations` | **本次：→ `chapterId`** |
+| 14 | `locations.states` | JSON，无章节引用约定 | 不处理 | 不处理 | — | — |
+| 15 | `credit_transactions.chapter` | INTEGER `order` | **未处理** | **删除本章流水**；报告结余 | `credits` | **本次：加 `chapter_id` 并回填** |
+| 16 | `foreshadows.seed_chapter` | INTEGER `order` | 命中删除 | 不变 | `foreshadows` | 不迁移（限制 §10.1） |
+| 17 | `foreshadows.payoff_chapter` | INTEGER `order`，可空 | 命中置空 | 不变 | `foreshadows` | 不迁移 |
+| 18 | `foreshadows.seed_annotation_id` / `payoff_annotation_id` | 批注 id | 不处理 | 不处理（软删批注仍在） | — | — |
+| 19 | `annotations.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 软删保留；硬删删除 | `notes` | — |
+| 20 | `earmarks.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
+| 21 | `snapshots.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
+| 22 | `text_markers.chapter_id` | TEXT `id`，FK CASCADE | 保留 | 同上 | `notes` | — |
+| 23 | `notes.linked_chapter_id` | TEXT `id`，FK SET NULL | 保留 | 软删保留；硬删置 NULL | `notes` | — |
+| 24 | `outline_nodes.linked_chapter_ids` | JSON `id[]` | 保留 | 始终保留（还原后可重新关联） | `notes` | — |
+| 25 | `writing_stats.chapter_id` | TEXT `id` | 保留 | 始终保留（历史统计） | `notes` | — |
+| 26 | `ai_conversations.chapter_id` | TEXT `id` | 保留 | 始终保留（历史会话） | `notes` | — |
+| 27 | `chapters.volume_id` | 卷 id | — | 不涉及（卷删除走 `volumes.rs`） | — | — |
+| 28 | `reference_books.chapters` / `current_chapter` | 参考书自身章节 | — | 不涉及（不是项目章节） | — | — |
+| 29 | `plugin_kv` / `agent_memory` / `memory_audit` / `fact_conflicts` | 无章节字段 | — | 不涉及 | — | — |
 
 > `items.relations`（物品间关系）与 `characters.relations` 不同，当前没有 `chapter` / `chapterId` 约定，不在本次范围。
 >
@@ -372,8 +377,14 @@
 **`locations`** — label「地点」，policy `keep`：
 
 ```json
-{ "id": "loc-temple", "name": "破庙", "detail": "章节引用 -1（保留地点）" }
+{ "id": "loc-temple", "name": "破庙", "detail": "章节引用 -1；关系锚点 -1（nearby → 渡口）（保留地点）" }
+{ "id": "loc-ferry", "name": "渡口", "detail": "章节引用 -1（保留地点）" }
 ```
+
+- `detail` 只列非零项，用 `；` 连接，末尾固定 `（保留地点）`：
+  - `章节引用 -N`（从 `chapters[]` 移除的条数）；
+  - `关系锚点 -N（类型 → 对方名）`（仅 `Delete` 模式；最多列 2 条，其余用「等 N 条」；对方名按 `targetKind` 取角色名或地点名，找不到用 `targetId`）。
+- `ContentCleared` 只清 `chapters[]`，不输出「关系锚点」，也不改动 `relations[]`。
 
 ### 4.6 `POST /api/chapters/{id}/restore`
 
@@ -396,13 +407,13 @@
 
 ### 4.7 `PUT /api/chapters/{id}`（清空正文联动，补充）
 
-见 §5.5。联动清理使用 planner 的 `ContentCleared` 安全范围：**只清理现有级联本来就会清理的类别**（时间线 / 故事事件、伏笔、角色出场引用、地点引用、物品 `chapters` / `holders` 引用；物品保留），**不删积分流水、不删角色 `states`、不清关系锚点、不删物品 `states`**。发生联动清理时，响应为：
+见 §5.5。联动清理使用 planner 的 `ContentCleared` 安全范围：**只清理现有级联本来就会清理的类别**（时间线 / 故事事件、伏笔、角色出场引用、地点章节引用、物品 `chapters` / `holders` 引用；物品保留），**不删积分流水、不删角色 `states`、不清角色关系锚点、不清地点关系锚点、不删物品 `states`**。发生联动清理时，响应为：
 
 ```json
 { "data": { /* Chapter */ }, "impact": { /* §4.4，ContentCleared 范围 */ } }
 ```
 
-- `impact` 只包含本次真正清理的类别（不出现 `credits`；`characters` 只有出场引用；`items` 只有章节引用 / 流转记录）；`summary.creditsDeleted` 恒为 `0`。
+- `impact` 只包含本次真正清理的类别（不出现 `credits`；`characters` 只有出场引用；`items` 只有章节引用 / 流转记录；`locations` 只有章节引用，不出现关系锚点）；`summary.creditsDeleted` 恒为 `0`。
 - 未发生联动时响应与现在完全一致（不出现顶层 `impact` 键）。
 
 ### 4.8 `DELETE /api/chapters/projects/{project_id}/trash`（清空回收站）
@@ -477,6 +488,7 @@
   - `credit_transactions`：不删积分流水；
   - `characters.states[]`：不删本章状态；
   - `characters.relations[]`：不清关系章节锚点；
+  - `locations.relations[]`：不清关系章节锚点；
   - `items.states[]`：不删物品状态。
 - 对**活跃章节**执行 planner(`ContentCleared`) → apply → 写日志（`reason = "content_cleared"`），章节保持活跃、不写 `deleted_at`；
 - 与章节更新合并为**同一事务**（先清理后更新正文，失败一起回滚）；
@@ -557,14 +569,16 @@ ORDER BY "order" ASC,
 | `items.holders[]` | `chapterId` / 数字 `chapter` 按上面规则规范化为 `chapterId` 并删除数字 `chapter`；有锚点但映射不到 → **删除该 holder 条目**；无锚点 → 原样 |
 | `items.states[]` | 同 `characters.states[]` |
 | `items.current_holders` | 若该物品的 `holders` 发生变化 → 按 §7.5 重算并写回 |
+| `locations.chapters[]` | 字符串且 `valid_ids` → 保留（去重保序）；数字 → 映射为 id；字符串无效 / 数字映射不到 / 其他类型 → 丢弃并计数 |
+| `locations.relations[]` | 已有合法 `chapterId` → 保留 `chapterId`、删除数字 `chapter`；否则数字 `chapter` → 映射为 `chapterId`、删除数字 `chapter`；映射不到 → **只删除锚点**（`chapter` / `chapterId`），关系保留；无锚点 → 原样 |
 | `credit_transactions.chapter_id` | `chapter_id IS NULL` 的行：按 `chapter`（order）查映射，命中 → 写 `chapter_id`；未命中 → 保持 NULL（旧行保留，不丢数据）；`chapter_id` 已有值但章节不存在的行 → 保留并 warn |
 
 ### 7.3 无法映射的旧值（清理口径）
 
 | 位置 | 处理 | 日志 |
 |---|---|---|
-| `characters.chapters[]` / `items.chapters[]` | 丢弃该引用 | warn：`project_id`、表、丢弃条数 |
-| `characters.relations[]` / `items.holders[]` / `states[]` | 关系只删锚点；states / holders 删除该条目 | warn 同上 |
+| `characters.chapters[]` / `items.chapters[]` / `locations.chapters[]` | 丢弃该引用 | warn：`project_id`、表、丢弃条数 |
+| `characters.relations[]` / `items.holders[]` / `states[]` / `locations.relations[]` | 关系只删锚点；states / holders 删除该条目 | warn 同上 |
 | `credit_transactions.chapter_id` | 保留旧行（`chapter_id` 留 NULL，`chapter` 数字保留） | warn 计数 |
 
 - 日志用 `tracing::warn!`（`project_id`、`table`、`dropped`），不写入 `chapter_delete_logs`。
@@ -575,7 +589,7 @@ ORDER BY "order" ASC,
 存储只保留 `chapterId`；所有返回实体的接口在序列化前做统一投影：
 
 - 取当前项目**活跃**章节（`deleted_at IS NULL`）的 `id → order` 映射。
-- 角色 `relations[]` / `backRelations[]` / `states[]`、物品 `holders[]` / `states[]`：
+- 角色 `relations[]` / `backRelations[]` / `states[]`、物品 `holders[]` / `states[]`、地点 `relations[]`（`project_location_relations`）：
   - 有 `chapterId` 且能解析到活跃章节 → 输出 `"chapter": order`（数字）；
   - 有 `chapterId` 但解析不到（已删 / 回收站 / 不存在）→ 输出 `"chapter": null`；
   - 没有 `chapterId`（旧数字行）→ 原样保留存储里的数字 `chapter`（若有）。
@@ -583,7 +597,7 @@ ORDER BY "order" ASC,
   - `chapter_id` 非空 → `"chapter"` = 活跃章节当前 order，否则 `null`；
   - `chapter_id` 为空 → `"chapter"` = 数据库中的 `chapter` 数字（旧行兼容）。
 - 覆盖接口：角色列表 / 详情 / 创建 / 更新 / 合并 / 加删关系；物品列表 / 详情 / 创建 / 更新；积分列表 / 详情 / 创建 / 更新；以及 `backRelations`。
-- `chapters`（角色出场）与 `items.chapters` 仍是 id 字符串数组，不做数字投影。
+- `chapters`（角色出场）、`items.chapters`、`locations.chapters` 仍是 id 字符串数组，不做数字投影。
 
 ### 7.5 `current_holders` 重算
 
@@ -612,6 +626,12 @@ ORDER BY "order" ASC,
 - `currentHolders`：请求显式提供则按原样保存（兼容现有调用方）；`holders` 提供而 `currentHolders` 未提供时，按 §7.5 由 sanitize 后的 holders 重算；两者都未提供 → 保留原值。
 - 响应经 §7.4 投影。
 
+**地点**（`POST/PUT /api/locations`）：
+
+- `chapters[]`：字符串且是有效章节 id → 保留（去重保序）；数字 → 按 §7.1 映射为 id；无效 → 丢弃。
+- `relations[]`：`chapterId` 优先；仅数字 `chapter` → 按 §7.1 映射；无效锚点 → 只删锚点（`chapter` / `chapterId`），关系保留；落库只写 `chapterId`，响应经 §7.4 投影补回 `chapter`。
+- 响应经 §7.4 投影。
+
 **积分**（`POST /api/credits`、`PUT /api/credits/{id}`）：
 
 - 输入新增 `chapterId: Option<String>`。
@@ -625,7 +645,7 @@ ORDER BY "order" ASC,
   - 都不给：若已有 `chapter_id` → `chapter` 重解析为该章当前 order（不丢锚点）；否则保持原 `chapter`。
 - 响应字段：`chapterId: string | null`、`chapter: number | null`（§7.4）。
 
-**前端写入方**：`detection/api.rs` 的 `item_body` 改为接收 `chapter_id` 并写 `"chapters": [chapter_id]`；`location_body` / `event_body` 仍写 order（§10.1）。
+**前端写入方**：`detection/api.rs` 的 `character_body` / `item_body` / `location_body` 接收 `chapter_id` 并写 `"chapters": [chapter_id]`；`event_body` 仍写 order（§10.1）。
 
 ---
 
@@ -702,7 +722,7 @@ pub struct RestoreChapterResult { /* flatten Chapter */ cascade_restored: bool, 
   - 记一笔表单增加「章节」下拉（活跃章节，默认当前章节或第一项，必选）；提交 `chapterId`；项目没有章节时保留旧行为 `chapter: 1` 并在表单下提示「尚未创建章节，暂记为第 1 章」；
   - 表格「章节」列：`chapterId` 命中 → 标题（空标题用「第 N 章」）；未命中 → `—`；旧数字 → 「第 N 章」；
   - 结余重放排序：按解析后的当前章节 order（未命中 / 旧数字用其数字，都没有用 `i64::MAX`），再按 `created_at`；结余公式不变（`spend` 减、`gift` 0、其余加）。
-- **detection**：`item_body` 改为接收 `chapter_id`（调用方 `detector.rs` 已有 `chapter_id`），`"chapters": [chapter_id]`；`location_body` / `event_body` 不改（order 口径，§10.1）。
+- **detection**：`character_body` / `item_body` / `location_body` 改为接收 `chapter_id`（调用方 `detector.rs` 已有 `chapter_id`），`"chapters": [chapter_id]`；`event_body` 不改（order 口径，§10.1）。
 - **导出**：`features/export` 原样序列化 JSON，不改。
 
 ### 8.6 文案汇总
@@ -743,14 +763,16 @@ pub struct RestoreChapterResult { /* flatten Chapter */ cascade_restored: bool, 
 7. **ID 迁移**（`project_pool` 打开旧库）：
    - 角色 `relations[].chapter` / `states[].chapter` → `chapterId`；数字 `chapter` 移除；
    - 物品 `chapters` 数字 → id；`holders` / `states` → `chapterId`；`current_holders` 重算；
+   - 地点 `chapters` 数字 → id、字符串合法 id 保留并去重；`relations[].chapter` → `chapterId`，数字 `chapter` 移除；
    - `credit_transactions.chapter_id` 回填；重复 order 未删除优先；回收站章节可映射；
-   - 无法映射：关系只删锚点、states / holders 删条目、`chapters` 丢引用、积分留 NULL；不炸；
+   - 无法映射：关系只删锚点（含地点关系）、states / holders 删条目、`chapters` 丢引用、积分留 NULL；不炸；
    - 幂等：第二次打开零写入（字符串完全一致）、`updated_at` 不变；`characters.chapters` 既有 P0 断言不回归。
 8. **重排后仍指向原章**：创建章节插队（后续 `order + 1`）、`move_chapter`、`reorder`、还原触发 `renumber_chapters_by_volumes` 后，关系锚点 / 状态 / 物品引用 / 积分仍解析到原章节的新 order；`GET /api/characters`、`/api/items`、`/api/credits` 返回的 `chapter` 是新 order。
 9. **写入规范化**：关系 / 状态 / 物品传 `chapterId` 与旧数字 `chapter` 两种输入；非法锚点按 §7.6 处理；积分 `chapterId` 活跃校验（回收站 / 不存在 → 400）；只给 `chapter` 且无对应章节 → 旧行 `chapter_id = NULL` 仍可创建（现有 `credits_crud_validation_and_scope` 不回归）。
-10. **清空正文联动（ContentCleared 安全范围）**：`PUT` 把正文改空 → planner(`ContentCleared`) 只清理事件 / 伏笔 / 角色出场引用 / 地点引用 / 物品 `chapters`+`holders` 引用（物品保留），**积分流水、角色 `states`、关系锚点、物品 `states` 数量保持不变**；写 `reason: "content_cleared"` 日志 + 顶层 `impact`（不含 `credits`，`summary.creditsDeleted == 0`）；章节仍活跃；回收站章节编辑不触发。
+10. **清空正文联动（ContentCleared 安全范围）**：`PUT` 把正文改空 → planner(`ContentCleared`) 只清理事件 / 伏笔 / 角色出场引用 / 地点引用 / 物品 `chapters`+`holders` 引用（物品保留），**积分流水、角色 `states`、角色关系锚点、地点关系锚点、物品 `states` 数量保持不变**；写 `reason: "content_cleared"` 日志 + 顶层 `impact`（不含 `credits`，`summary.creditsDeleted == 0`）；章节仍活跃；回收站章节编辑不触发。
 11. **回归**：`domain/tests/chapters.rs` 的 `chapter_soft_delete_cascades_relations` 按新策略更新（`item-orphan` 保留、数字引用迁移/兼容）；`characters_p0.rs`、`merges.rs`、`volumes.rs`、`misc.rs` 全绿；`cargo test --workspace` 通过。
 12. **旧库补表**：旧项目库（无 `chapter_delete_logs`、无 `credit_transactions.chapter_id`）经 `project_pool` 打开后自动补齐，重复打开幂等。
+13. **地点章节引用 / 关系锚点**（`domain/tests/map_locations.rs`）：写入规范化（章节 id 字符串、关系锚点 `chapterId` 优先、数字兼容、无效只删锚点）；读投影（回收站章节 `chapter: null`、`chapterId` 保留）；删章清 `locations.relations[].chapterId` 保留关系、报告含「章节引用 -1；关系锚点 -1（类型 → 对方名）（保留地点）」；清空正文只清 `chapters[]`、不动关系锚点；整值浮点章序（如 `3.0`）兜底命中。
 
 ### 9.2 前端
 
@@ -781,9 +803,10 @@ pub struct RestoreChapterResult { /* flatten Chapter */ cascade_restored: bool, 
 
 ### 10.1 仍按章序号引用的字段（本次不迁移）
 
-- `locations.chapters[]`、`foreshadows.seed_chapter` / `payoff_chapter`、`timeline_events.chapter`、`story_events.chapter`。
-- 删除时按**当前 order** 命中并报告；但 `create_chapter` 插队会让后续章节 `order + 1`，`reorder` / `move` / `restore` / 卷排序 / 删卷会压紧重排，这些引用仍会漂移。**这是存量风险（`chapter-volume-management-design.md` §6.1），本批不修**，建议下一批加 `chapter_id` 列并迁移（`timeline_events` / `story_events` 可直接加列；`foreshadows` 加 `seed_chapter_id` / `payoff_chapter_id`；`locations.chapters` 改 id 数组）。
+- `foreshadows.seed_chapter` / `payoff_chapter`、`timeline_events.chapter`、`story_events.chapter`。
+- 删除时按**当前 order** 命中并报告；但 `create_chapter` 插队会让后续章节 `order + 1`，`reorder` / `move` / `restore` / 卷排序 / 删卷会压紧重排，这些引用仍会漂移。**这是存量风险（`chapter-volume-management-design.md` §6.1），本批不修**，建议下一批加 `chapter_id` 列并迁移（`timeline_events` / `story_events` 可直接加列；`foreshadows` 加 `seed_chapter_id` / `payoff_chapter_id`）。
 - 影响：删章报告里这几类按 order 命中，可能因历史重排而命中错行；本契约不改变该语义，仅在 Impact 中如实报告。
+- 地点 `chapters[]` / `relations[]` 已 ID 化，不在此限制内。
 
 ### 10.2 保留 id 引用、软删不清理
 
@@ -794,7 +817,7 @@ pub struct RestoreChapterResult { /* flatten Chapter */ cascade_restored: bool, 
 ### 10.3 其他
 
 - TS 后端（`apps/server`）不同步本次校验 / 迁移 / 级联；Rust 后端为唯一真值（与 P0 一致）。
-- `items.relations`、`locations.states` / `relations` 无章节引用约定，不在本次范围。
+- `items.relations`、`locations.states` 无章节引用约定，不在本次范围（`locations.relations` 的章节锚点已 ID 化）。
 - 手动删除物品不会清理 `credit_transactions.related_item_id`（既有行为，不在本次范围）。
 - 还原不恢复关联（产品决策，UI 明示）；日志保留上限 500 条 / 项目，超出丢弃最旧。
 - 回收站章节仍可通过 `PUT /api/chapters/{id}` 编辑（现有行为），但清空正文不触发联动清理。
@@ -822,6 +845,6 @@ pub struct RestoreChapterResult { /* flatten Chapter */ cascade_restored: bool, 
 | 5 | `GET delete-impact`「返回统一 Impact 结构」 | `data = { impact, alreadyDeleted, logId, reportSource }`；`impact` 本身不含时间戳与来源标记（§4.1、§4.4） | 与 `DELETE` 响应字段对齐；保证预览与实删 Impact 可深比较 |
 | 6 | 未提硬删后日志读取 | `GET delete-log` 不要求章节行存在；`delete-impact` 仍要求章节行存在（§4.1、§4.2） | 硬删 / 清空回收站后仍能解释「为什么少了」 |
 | 7 | 物品写入未提 | 物品写路径同样规范化（旧数字自动映射为 id；`holders` 提供且未给 `currentHolders` 时重算）（§7.6） | 防止旧客户端继续写数字 order 造成新脏数据 |
-| 8 | `locations.chapters` 按 order 命中 | 防御性同时匹配 id 字符串（§2.1） | 若未来 / 旧数据出现 id 字符串也能命中，不影响现有 order 行为 |
+| 8 | `locations.chapters` 按 order 命中 | 已改为 ID 化：`chapters[]` 存章节 id 字符串、`relations[].chapter` 存 `chapterId`；旧数字按 order 兜底（§2.1、§7.2） | 与角色 / 物品 / 积分口径一致，重排后不漂移 |
 | 9 | `DELETE` 响应增加 `impact` | 同时增加 `reportSource`（`computed` / `saved`）与 `hard`（已有） | 区分实时计算与日志回放，便于 UI 与排查 |
 | 10 | 未提日志条目上限 | 每 section `entries` 最多 100 条，`count` 保持真实总数，超出标 `truncated: true`（§4.5） | 防止单章关联过多导致弹窗 / 日志 JSON 膨胀 |

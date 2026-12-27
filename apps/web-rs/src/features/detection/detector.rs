@@ -9,10 +9,10 @@
 //!
 //! Rust/WASM 版刻意改成「显式面板 + 可选自动」：
 //! - 默认只扫描用户点「扫描当前章节」的章节，结果先列出来，勾选后才写入；
-//! - `/ai/scan` 是非流式接口，一次返回全部候选，写入走各 domain 的 POST；
+//! - 先用 `/ai/scan-locations`（算法，不需要 AI 配置）识别地点，配置了 AI 时再调
+//!   `/ai/scan` 兜底核对并识别角色 / 物品 / 事件；
 //! - 「保存后自动」由 [`AUTO_AFTER_SAVE`] 这个 `AtomicBool` 控制，默认 **关**，
-//!   避免用户没配 key 时每次保存都刷错误；调用方保存后调用
-//!   [`detection_after_save`] 即可（开关关时立即返回）。
+//!   调用方保存后调用 [`detection_after_save`] 即可（开关关时立即返回）。
 //!
 //! 状态机由 `RwSignal<DetectionState>` 驱动：
 //! `Idle -> Scanning -> Ready -> Saving -> Ready`，错误写入 `state.error`。
@@ -131,6 +131,24 @@ pub enum CandidatePayload {
     },
 }
 
+/// 候选的来源：算法先扫地点，AI 兜底核对 / 补充。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CandidateSource {
+    Algorithm,
+    Ai,
+    AlgorithmAndAi,
+}
+
+impl CandidateSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Algorithm => "算法",
+            Self::Ai => "AI",
+            Self::AlgorithmAndAi => "算法+AI",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub kind: CandidateKind,
@@ -143,6 +161,7 @@ pub struct Candidate {
     pub selected: bool,
     pub chapter_order: i64,
     pub payload: CandidatePayload,
+    pub source: CandidateSource,
 }
 
 impl Candidate {
@@ -333,35 +352,18 @@ impl EntityDetector {
             state.notice = None;
         });
 
-        let detector = self.clone();
+        let detector = *self;
         spawn_local(async move {
-            match detector.perform_scan(source).await {
-                Ok((input, candidates, existing)) => {
-                    detector.state.update(|state| {
-                        state.status = ScanStatus::Ready;
-                        state.error = None;
-                        state.chapter_id = Some(input.chapter_id.clone());
-                        state.chapter_title = input.title.clone();
-                        state.chapter_order = input.order;
-                        state.character_ids = existing.character_ids;
-                        state.candidates = candidates;
-                        state.notice = Some(state.summary());
-                    });
-                }
-                Err(error) => {
-                    detector.state.update(|state| {
-                        state.status = ScanStatus::Idle;
-                        state.error = Some(error.to_string());
-                    });
-                }
+            if let Err(error) = detector.perform_scan(source).await {
+                detector.state.update(|state| {
+                    state.status = ScanStatus::Idle;
+                    state.error = Some(error.to_string());
+                });
             }
         });
     }
 
-    async fn perform_scan(
-        &self,
-        source: InputSource,
-    ) -> Result<(PreparedInput, Vec<Candidate>, ExistingEntities), crate::services::ApiError> {
+    async fn perform_scan(&self, source: InputSource) -> Result<(), crate::services::ApiError> {
         let project_id = self.project_id.get_untracked();
         let input = match source {
             InputSource::Content(input) => input,
@@ -400,9 +402,75 @@ impl EntityDetector {
             previous_summary: None,
             existing_entities: existing_prompt,
         };
-        let result = api::scan(&request, &project_id).await?;
-        let candidates = build_candidates(result, &existing, &input);
-        Ok((input, candidates, existing))
+
+        // 1. 算法先扫地点：不依赖 AI 配置，先展示候选。
+        let algorithm_result = api::scan_locations(&request, &project_id).await?;
+        let algorithm_candidates =
+            build_candidates(algorithm_result, &existing, &input, CandidateSource::Algorithm);
+        let location_count = algorithm_candidates.len();
+        let algorithm_notice = if location_count == 0 {
+            "未识别到地点，正在核对…".to_string()
+        } else {
+            format!("算法识别到 {location_count} 个地点，正在核对…")
+        };
+        self.state.update(|state| {
+            state.chapter_id = Some(input.chapter_id.clone());
+            state.chapter_title = input.title.clone();
+            state.chapter_order = input.order;
+            state.character_ids = existing.character_ids.clone();
+            state.candidates = algorithm_candidates.clone();
+            state.error = None;
+            state.notice = Some(algorithm_notice);
+        });
+
+        // 2. 明确未配置 AI：保留算法地点，明确告知而不报错。
+        //    配置读取失败（Unknown）不视为未配置，继续尝试 AI 核对。
+        if api::check_ai_availability().await == api::AiAvailability::NotConfigured {
+            self.state.update(|state| {
+                state.status = ScanStatus::Ready;
+                state.notice = Some(
+                    "未配置 AI：已用算法识别地点；配置 AI 后可识别角色 / 物品 / 事件并兜底核对地点"
+                        .to_string(),
+                );
+            });
+            return Ok(());
+        }
+
+        // 3. AI 兜底核对：成功则与算法地点合并，失败则保留算法地点。
+        self.state.update(|state| {
+            state.notice = Some(if location_count == 0 {
+                "未识别到地点，正在用 AI 核对…".to_string()
+            } else {
+                format!("算法识别到 {location_count} 个地点，正在用 AI 核对…")
+            });
+        });
+        match api::scan(&request, &project_id).await {
+            Ok(ai_result) => {
+                let ai_candidates =
+                    build_candidates(ai_result, &existing, &input, CandidateSource::Ai);
+                let merged = merge_candidates(algorithm_candidates, ai_candidates);
+                self.state.update(|state| {
+                    state.status = ScanStatus::Ready;
+                    state.error = None;
+                    state.candidates = merged;
+                    state.notice = Some(state.summary());
+                });
+            }
+            Err(error) => {
+                let reason = if error.message.trim().is_empty() {
+                    error.to_string()
+                } else {
+                    error.message
+                };
+                self.state.update(|state| {
+                    state.status = ScanStatus::Ready;
+                    state.notice = None;
+                    state.error =
+                        Some(format!("AI 核对失败：{reason}（已保留算法识别的地点）"));
+                });
+            }
+        }
+        Ok(())
     }
 
     // ---- 写入 ----
@@ -543,6 +611,7 @@ fn build_candidates(
     result: ScanResult,
     existing: &ExistingEntities,
     input: &PreparedInput,
+    source: CandidateSource,
 ) -> Vec<Candidate> {
     let mut candidates = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -595,6 +664,7 @@ fn build_candidates(
             selected: !duplicate,
             chapter_order: input.order,
             payload,
+            source,
         });
     }
 
@@ -630,10 +700,87 @@ fn build_candidates(
                 chapter_order,
                 character_names: event.character_names,
             },
+            source,
         });
     }
 
     candidates
+}
+
+/// 与后端 `location_filter::location_key_from_normalized` 一致的紧凑地点键：
+/// 转半角、小写、去掉空白与包裹标点，只保留字母数字。
+fn location_key(name: &str) -> String {
+    name.chars()
+        .map(|character| {
+            if ('\u{ff01}'..='\u{ff5e}').contains(&character) {
+                char::from_u32(character as u32 - 0xfee0).unwrap_or(character)
+            } else if character == '\u{3000}' {
+                ' '
+            } else {
+                character
+            }
+        })
+        .flat_map(char::to_lowercase)
+        .filter(|character| {
+            !character.is_whitespace()
+                && !matches!(
+                    character,
+                    '「' | '」'
+                        | '『'
+                        | '』'
+                        | '“'
+                        | '”'
+                        | '‘'
+                        | '’'
+                        | '"'
+                        | '\''
+                        | '《'
+                        | '》'
+                        | '〈'
+                        | '〉'
+                        | '【'
+                        | '】'
+                        | '['
+                        | ']'
+                        | '（'
+                        | '）'
+                        | '('
+                        | ')'
+                        | '·'
+                        | '・'
+                )
+        })
+        .filter(|character| character.is_alphanumeric())
+        .collect()
+}
+
+/// 合并算法地点与 AI 结果：
+/// - 角色 / 物品 / 事件直接用 AI 结果；
+/// - 地点取并集，按 [`location_key`] 去重；两边都有时合并为一条，
+///   描述优先 AI 的非空描述，否则保留算法描述，来源记为 `算法+AI`。
+fn merge_candidates(algorithm: Vec<Candidate>, ai: Vec<Candidate>) -> Vec<Candidate> {
+    let mut merged = algorithm;
+    for candidate in ai {
+        if candidate.kind == CandidateKind::Location {
+            let key = location_key(&candidate.name);
+            if let Some(existing) = merged.iter_mut().find(|item| {
+                item.kind == CandidateKind::Location && location_key(&item.name) == key
+            }) {
+                existing.source = CandidateSource::AlgorithmAndAi;
+                if !candidate.description.trim().is_empty() {
+                    existing.description = candidate.description;
+                }
+                if candidate.confidence.is_some() {
+                    existing.confidence = candidate.confidence;
+                }
+                continue;
+            }
+        }
+        if !merged.iter().any(|item| item.key() == candidate.key()) {
+            merged.push(candidate);
+        }
+    }
+    merged
 }
 
 fn create_body(
@@ -662,7 +809,7 @@ fn create_body(
             project_id,
             &candidate.name,
             &candidate.description,
-            candidate.chapter_order,
+            chapter_id,
         ),
         CandidatePayload::Item { item_type } => api::item_body(
             project_id,
@@ -685,5 +832,62 @@ fn create_body(
                 &participants,
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn location(name: &str, description: &str, source: CandidateSource) -> Candidate {
+        Candidate {
+            kind: CandidateKind::Location,
+            name: name.to_string(),
+            description: description.to_string(),
+            confidence: None,
+            duplicate: false,
+            selected: true,
+            chapter_order: 1,
+            payload: CandidatePayload::Location,
+            source,
+        }
+    }
+
+    #[test]
+    fn location_key_matches_backend_compact_rules() {
+        assert_eq!(location_key("圣·玛丽医院"), "圣玛丽医院");
+        assert_eq!(location_key("「圣玛丽医院」"), "圣玛丽医院");
+        assert_eq!(location_key("Ａ区"), "a区");
+        assert_eq!(location_key("（旧） 货市场"), "旧货市场");
+    }
+
+    #[test]
+    fn merge_combines_punctuation_variants_into_algorithm_and_ai() {
+        let algorithm = vec![location("圣·玛丽医院", "算法描述", CandidateSource::Algorithm)];
+        let ai = vec![location("圣玛丽医院", "AI 描述", CandidateSource::Ai)];
+        let merged = merge_candidates(algorithm, ai);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].source, CandidateSource::AlgorithmAndAi);
+        assert_eq!(merged[0].description, "AI 描述");
+    }
+
+    #[test]
+    fn merge_keeps_algorithm_description_when_ai_empty() {
+        let algorithm = vec![location("「城隍庙」", "算法描述", CandidateSource::Algorithm)];
+        let ai = vec![location("城隍庙", "", CandidateSource::Ai)];
+        let merged = merge_candidates(algorithm, ai);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].source, CandidateSource::AlgorithmAndAi);
+        assert_eq!(merged[0].description, "算法描述");
+    }
+
+    #[test]
+    fn merge_keeps_algorithm_only_and_ai_only_locations() {
+        let algorithm = vec![location("青山村", "村", CandidateSource::Algorithm)];
+        let ai = vec![location("落霞镇", "镇", CandidateSource::Ai)];
+        let merged = merge_candidates(algorithm, ai);
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0].source, CandidateSource::Algorithm);
+        assert_eq!(merged[1].source, CandidateSource::Ai);
     }
 }

@@ -413,14 +413,15 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
    *  dockview 8.4 的 group header 支持 attachHeaderAction；这里用
    *  createRightHeaderActionComponent 在组头右侧挂一个按钮容器。 */
   const syncHeaderActions = () => {
-    // dockview 的组头 DOM 不带 group id 属性；每个组各有一个 right-actions 容器，
-    // 直接按 DOM 顺序与 api.groups 对应（dockview 也是按此顺序渲染）。
-    const hosts = Array.from(container.querySelectorAll('.dv-right-actions-container'));
-    hosts.forEach((host, index) => {
-      if (host.querySelector('.nm-dock-actions')) return;
-      const group = api.groups[index];
+    // dockview 的组头 DOM 不带 group id 属性，而 api.groups 的顺序与 DOM 顺序
+    // 并不保证一致（按索引配对会把按钮挂到隐藏的侧栏组头，用户看不到）。
+    // 改为按 DOM 归属找组：right-actions 容器在哪一组的 element 里就属于哪一组。
+    const hosts = Array.from(container.querySelectorAll<HTMLElement>('.dv-right-actions-container'));
+    for (const host of hosts) {
+      if (host.querySelector('.nm-dock-actions')) continue;
+      const group = api.groups.find((candidate) => candidate.element.contains(host));
       // 侧栏组头是隐藏的，不需要挂「分屏 / +」。
-      if (group?.model.header.hidden) return;
+      if (!group || group.model.header.hidden) continue;
       const box = document.createElement('div');
       box.className = 'nm-dock-actions';
       box.style.cssText = 'display:flex;align-items:center;gap:4px;padding-right:4px';
@@ -452,7 +453,7 @@ export function createDock(container: HTMLElement, options: DockOptions = {}): D
       box.appendChild(addBtn);
 
       host.appendChild(box);
-    });
+    }
   };
 
   /** 「+」菜单：列出全部面板（已打开的标记出来），点击打开。 */

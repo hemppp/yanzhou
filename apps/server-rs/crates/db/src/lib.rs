@@ -909,6 +909,9 @@ async fn apply_project_compat_patches(pool: &SqlitePool) {
     if let Err(err) = migrate_character_json_references(pool).await {
         warn!(error = %err, "角色 JSON 数据迁移失败，已保留原值");
     }
+    if let Err(err) = migrate_location_json_references(pool).await {
+        warn!(error = %err, "地点 JSON 数据迁移失败，已保留原值");
+    }
 
     // 旧项目库可能缺少 project_tables.sql 后续补充的索引，统一补一遍。
     safe_exec(
@@ -1007,6 +1010,21 @@ enum MigrationAnchor {
     Invalid,
 }
 
+fn migration_chapter_order(value: &Value) -> Option<i64> {
+    if let Some(order) = value.as_i64() {
+        return Some(order);
+    }
+    let number = value.as_f64()?;
+    if !number.is_finite()
+        || number.fract() != 0.0
+        || number < i64::MIN as f64
+        || number > i64::MAX as f64
+    {
+        return None;
+    }
+    Some(number as i64)
+}
+
 fn migration_anchor(value: &Value, chapters: &MigrationChapterIndex) -> MigrationAnchor {
     if value.get("chapterId").is_some() {
         let Some(chapter_id) = value
@@ -1023,7 +1041,7 @@ fn migration_anchor(value: &Value, chapters: &MigrationChapterIndex) -> Migratio
         // chapterId 一旦给出就以它为准：无效 id 不得回退到旧数字 chapter。
         return MigrationAnchor::Invalid;
     }
-    if let Some(order) = value.get("chapter").and_then(Value::as_i64) {
+    if let Some(order) = value.get("chapter").and_then(migration_chapter_order) {
         if let Some(chapter_id) = chapters.order_to_id.get(&order) {
             return MigrationAnchor::Valid(chapter_id.clone());
         }
@@ -1130,8 +1148,7 @@ fn migration_sanitize_chapters(
                 }
                 return None;
             }
-            value
-                .as_i64()
+            migration_chapter_order(&value)
                 .and_then(|order| order_to_id.get(&order))
                 .filter(|chapter_id| valid_chapters.contains(*chapter_id))
                 .cloned()
@@ -1170,6 +1187,65 @@ fn migration_sanitize_anchored_entries(
         out.push(Value::Object(object));
     }
     out
+}
+
+fn migration_sanitize_location_chapters(
+    raw: &Option<String>,
+    chapters: &MigrationChapterIndex,
+) -> (Vec<Value>, usize) {
+    let mut seen = HashSet::new();
+    let mut dropped = 0;
+    let mut out = Vec::new();
+    for value in migration_json_array(raw) {
+        let chapter_id = if let Some(chapter_id) = value.as_str().map(str::trim) {
+            chapters
+                .valid_ids
+                .contains(chapter_id)
+                .then(|| chapter_id.to_string())
+        } else {
+            migration_chapter_order(&value)
+                .and_then(|order| chapters.order_to_id.get(&order).cloned())
+        };
+        let Some(chapter_id) = chapter_id else {
+            dropped += 1;
+            continue;
+        };
+        if seen.insert(chapter_id.clone()) {
+            out.push(Value::String(chapter_id));
+        }
+    }
+    (out, dropped)
+}
+
+fn migration_sanitize_location_relations(
+    raw: &Option<String>,
+    chapters: &MigrationChapterIndex,
+) -> (Vec<Value>, usize) {
+    let mut invalid_anchors = 0;
+    let mut out = Vec::new();
+    for value in migration_json_array(raw) {
+        let Some(object) = value.as_object() else {
+            out.push(value);
+            continue;
+        };
+        if !object.contains_key("chapterId") && !object.contains_key("chapter") {
+            out.push(value);
+            continue;
+        }
+        let mut object = object.clone();
+        match migration_anchor(&value, chapters) {
+            MigrationAnchor::Valid(chapter_id) => {
+                object.insert("chapterId".to_string(), Value::String(chapter_id));
+            }
+            MigrationAnchor::Invalid | MigrationAnchor::None => {
+                invalid_anchors += 1;
+                object.remove("chapterId");
+            }
+        }
+        object.remove("chapter");
+        out.push(Value::Object(object));
+    }
+    (out, invalid_anchors)
 }
 
 fn migration_value_changed(raw: &Option<String>, next: &Value) -> bool {
@@ -1431,6 +1507,81 @@ async fn migrate_character_json_references(pool: &SqlitePool) -> Result<()> {
         );
     }
 
+    tx.commit().await?;
+    Ok(())
+}
+
+/// 地点旧数据迁移：`chapters` 数字章序 → 章节 id；`relations[].chapter` → `chapterId`。
+///
+/// 迁移保持幂等、不修改 `updated_at`；无法映射的章节引用会被丢弃，
+/// 但地点关系本身保留（只删除无效锚点）。
+async fn migrate_location_json_references(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let chapter_rows = sqlx::query(
+        "SELECT id, project_id, \"order\" AS chapter_order FROM chapters \
+         ORDER BY project_id ASC, \"order\" ASC, \
+         CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END ASC, created_at ASC, id ASC",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut project_indexes: HashMap<String, MigrationChapterIndex> = HashMap::new();
+    for row in chapter_rows {
+        let project_id: String = row.get("project_id");
+        let chapter_id: String = row.get("id");
+        let order: i64 = row.get("chapter_order");
+        let index = project_indexes.entry(project_id).or_default();
+        index
+            .order_to_id
+            .entry(order)
+            .or_insert_with(|| chapter_id.clone());
+        index.valid_ids.insert(chapter_id.clone());
+        index.id_to_order.entry(chapter_id).or_insert(order);
+    }
+
+    let location_rows = sqlx::query(
+        "SELECT id, project_id, chapters, relations FROM locations",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in location_rows {
+        let location_id: String = row.get("id");
+        let project_id: String = row.get("project_id");
+        let raw_chapters: Option<String> = row.get("chapters");
+        let raw_relations: Option<String> = row.get("relations");
+        let empty_index = MigrationChapterIndex::default();
+        let chapter_index = project_indexes.get(&project_id).unwrap_or(&empty_index);
+
+        let (next_chapters, dropped_chapters) =
+            migration_sanitize_location_chapters(&raw_chapters, chapter_index);
+        let (next_relations, invalid_anchors) =
+            migration_sanitize_location_relations(&raw_relations, chapter_index);
+        let next_chapters_value = Value::Array(next_chapters);
+        let next_relations_value = Value::Array(next_relations);
+        let chapters_changed = migration_value_changed(&raw_chapters, &next_chapters_value);
+        let relations_changed = migration_value_changed(&raw_relations, &next_relations_value);
+        if !chapters_changed && !relations_changed {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE locations SET chapters = ?, relations = ? \
+             WHERE id = ? AND project_id = ?",
+        )
+        .bind(serde_json::to_string(&next_chapters_value)?)
+        .bind(serde_json::to_string(&next_relations_value)?)
+        .bind(&location_id)
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+        if dropped_chapters > 0 || invalid_anchors > 0 {
+            warn!(
+                location_id = %location_id,
+                project_id = %project_id,
+                dropped_chapters,
+                invalid_anchors,
+                "地点章节引用迁移：丢弃无法映射的引用"
+            );
+        }
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -2574,6 +2725,172 @@ mod tests {
         .unwrap();
         assert_eq!(credits_again, credits, "积分迁移必须幂等");
 
+        db.close_all().await;
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn project_pool_migrates_location_chapter_ids_and_relation_anchors() {
+        let root = std::env::temp_dir().join(format!(
+            "novel-db-location-migration-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let projects_dir = root.join("projects");
+        std::fs::create_dir_all(&projects_dir).unwrap();
+        let main_path = root.join("main.db");
+        let migrations_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../packages/db/drizzle");
+        let legacy_path = projects_dir.join("legacy.db");
+
+        {
+            let pool = open_pool(&legacy_path).await.unwrap();
+            run_project_migrations(&pool, &migrations_dir)
+                .await
+                .unwrap();
+            for (id, order, deleted_at, created_at) in [
+                ("c1", 1_i64, None::<i64>, 10_i64),
+                ("c1-deleted", 1, Some(1), 1),
+                ("c2", 2, None, 20),
+            ] {
+                sqlx::query(
+                    "INSERT INTO chapters \
+                     (id, project_id, title, \"order\", deleted_at, created_at, updated_at) \
+                     VALUES (?, 'legacy', ?, ?, ?, ?, 1)",
+                )
+                .bind(id)
+                .bind(id)
+                .bind(order)
+                .bind(deleted_at)
+                .bind(created_at)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+
+            let loc_a_relations = serde_json::json!([
+                {
+                    "targetId": "loc-b",
+                    "targetKind": "location",
+                    "type": "nearby",
+                    "chapter": 1,
+                    "description": "keep",
+                    "extra": { "x": 1 }
+                },
+                {
+                    "targetId": "char-a",
+                    "targetKind": "character",
+                    "type": "located_in",
+                    "chapterId": "c2",
+                    "chapter": 2
+                },
+                {
+                    "targetId": "loc-c",
+                    "targetKind": "location",
+                    "type": "related_to",
+                    "chapterId": "missing",
+                    "chapter": 2,
+                    "description": "drop anchor"
+                },
+                {
+                    "targetId": "loc-d",
+                    "targetKind": "location",
+                    "type": "routes_to",
+                    "description": "no anchor"
+                },
+                "passthrough"
+            ]);
+            for (id, chapters, relations, updated_at) in [
+                (
+                    "loc-a",
+                    serde_json::json!([1, 2, 1, "c2", "missing", 1.0, 2.0, "c1-deleted"]),
+                    loc_a_relations,
+                    7_i64,
+                ),
+                (
+                    "loc-b",
+                    serde_json::json!(["c1", "missing", 2.0]),
+                    serde_json::json!([]),
+                    8,
+                ),
+            ] {
+                sqlx::query(
+                    "INSERT INTO locations \
+                     (id, project_id, name, chapters, relations, created_at, updated_at) \
+                     VALUES (?, 'legacy', ?, ?, ?, 1, ?)",
+                )
+                .bind(id)
+                .bind(id)
+                .bind(chapters.to_string())
+                .bind(relations.to_string())
+                .bind(updated_at)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            pool.close().await;
+        }
+
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+        let (chapters, relations, updated_at): (String, String, i64) =
+            sqlx::query_as("SELECT chapters, relations, updated_at FROM locations WHERE id = 'loc-a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&chapters).unwrap(),
+            serde_json::json!(["c1", "c2", "c1-deleted"])
+        );
+        let relations = serde_json::from_str::<Value>(&relations).unwrap();
+        let relations = relations.as_array().unwrap();
+        assert_eq!(relations.len(), 5, "关系本身不得被删除: {relations:?}");
+        assert_eq!(relations[0]["chapterId"], "c1");
+        assert!(relations[0].get("chapter").is_none());
+        assert_eq!(relations[0]["description"], "keep");
+        assert_eq!(relations[0]["extra"], serde_json::json!({ "x": 1 }));
+        assert_eq!(relations[1]["chapterId"], "c2");
+        assert!(relations[1].get("chapter").is_none());
+        assert!(
+            relations[2].get("chapterId").is_none() && relations[2].get("chapter").is_none(),
+            "无效锚点应删除字段但保留关系: {relations:?}"
+        );
+        assert_eq!(relations[2]["description"], "drop anchor");
+        assert_eq!(relations[3]["type"], "routes_to");
+        assert_eq!(relations[4], "passthrough");
+        assert_eq!(updated_at, 7, "迁移不应改写 updated_at");
+        let first = (chapters, relations.to_vec());
+
+        let (chapters, updated_at): (String, i64) =
+            sqlx::query_as("SELECT chapters, updated_at FROM locations WHERE id = 'loc-b'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&chapters).unwrap(),
+            serde_json::json!(["c1", "c2"])
+        );
+        assert_eq!(updated_at, 8);
+        db.close_all().await;
+
+        let db = Db::open(&main_path, &projects_dir, &migrations_dir)
+            .await
+            .unwrap();
+        let pool = db.project_pool("legacy").await.unwrap();
+        let (chapters, relations, updated_at): (String, String, i64) =
+            sqlx::query_as("SELECT chapters, relations, updated_at FROM locations WHERE id = 'loc-a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(chapters, first.0, "二次打开必须幂等");
+        assert_eq!(
+            serde_json::from_str::<Value>(&relations).unwrap(),
+            Value::Array(first.1),
+            "二次打开不得重复改写关系"
+        );
+        assert_eq!(updated_at, 7);
         db.close_all().await;
         let _ = std::fs::remove_dir_all(&root);
     }

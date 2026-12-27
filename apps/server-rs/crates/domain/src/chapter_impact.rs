@@ -148,7 +148,8 @@ struct ItemUpdate {
 #[derive(Debug, Clone)]
 struct LocationUpdate {
     id: String,
-    chapters: String,
+    chapters: Option<String>,
+    relations: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -177,12 +178,6 @@ pub(crate) struct ChapterDeleteLog {
 }
 
 #[derive(Debug, FromRow)]
-struct NameRow {
-    id: String,
-    name: String,
-}
-
-#[derive(Debug, FromRow)]
 struct CharacterRow {
     id: String,
     name: String,
@@ -198,6 +193,14 @@ struct ItemRow {
     chapters: Option<String>,
     holders: Option<String>,
     states: Option<String>,
+}
+
+#[derive(Debug, FromRow)]
+struct LocationRow {
+    id: String,
+    name: String,
+    chapters: Option<String>,
+    relations: Option<String>,
 }
 
 #[derive(Debug, FromRow)]
@@ -283,6 +286,21 @@ fn credit_delta(type_: &str, amount: f64) -> f64 {
     }
 }
 
+fn integral_i64(value: &Value) -> Option<i64> {
+    if let Some(number) = value.as_i64() {
+        return Some(number);
+    }
+    let number = value.as_f64()?;
+    if !number.is_finite()
+        || number.fract() != 0.0
+        || number < i64::MIN as f64
+        || number > i64::MAX as f64
+    {
+        return None;
+    }
+    Some(number as i64)
+}
+
 fn anchor_matches(value: &Value, chapter_id: &str, chapter_order: i64) -> bool {
     if let Some(raw_chapter_id) = value.get("chapterId").and_then(Value::as_str) {
         let trimmed = raw_chapter_id.trim();
@@ -295,12 +313,12 @@ fn anchor_matches(value: &Value, chapter_id: &str, chapter_order: i64) -> bool {
         // chapterId 字段存在但不是非空字符串 → 无效锚点，不回退数字 chapter。
         return false;
     }
-    value.get("chapter").and_then(Value::as_i64) == Some(chapter_order)
+    value.get("chapter").and_then(integral_i64) == Some(chapter_order)
 }
 
 fn chapter_ref_matches(value: &Value, chapter_id: &str, chapter_order: i64) -> bool {
     value.as_str().map(str::trim) == Some(chapter_id)
-        || value.as_i64() == Some(chapter_order)
+        || integral_i64(value) == Some(chapter_order)
 }
 
 fn state_field(value: &Value) -> String {
@@ -827,41 +845,99 @@ pub(crate) async fn plan_chapter_cleanup(
         });
     }
 
-    // 6) 地点：仍按 order 存储（已知限制），防御性匹配 id 字符串。
-    let location_rows = sqlx::query_as::<_, NameRow>(
-        "SELECT id, name FROM locations WHERE project_id = ? ORDER BY name ASC, id ASC",
+    // 6) 地点：清理 chapters 引用；删章时同步清关系锚点，保留关系与实体。
+    let location_rows = sqlx::query_as::<_, LocationRow>(
+        "SELECT id, name, chapters, relations FROM locations \
+         WHERE project_id = ? ORDER BY name ASC, id ASC",
     )
     .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
+    let location_names: HashMap<String, String> = location_rows
+        .iter()
+        .map(|row| (row.id.clone(), row.name.clone()))
+        .collect();
     let mut location_entries = Vec::new();
     for row in &location_rows {
-        let raw_chapters: Option<String> = sqlx::query_scalar(
-            "SELECT chapters FROM locations WHERE id = ? AND project_id = ?",
-        )
-        .bind(&row.id)
-        .bind(project_id)
-        .fetch_one(&mut *conn)
-        .await?;
-        let chapters = json_array(&raw_chapters);
+        let chapters = json_array(&row.chapters);
         let next_chapters: Vec<Value> = chapters
             .iter()
             .filter(|value| !chapter_ref_matches(value, &chapter.id, chapter.order))
             .cloned()
             .collect();
-        let removed = chapters.len() - next_chapters.len();
-        if removed == 0 {
+        let chapter_removed = chapters.len() - next_chapters.len();
+
+        let mut relation_labels = Vec::new();
+        let next_relations = if mode == CleanupMode::Delete {
+            json_array(&row.relations)
+                .into_iter()
+                .map(|value| {
+                    if anchor_matches(&value, &chapter.id, chapter.order) {
+                        let target_id = value
+                            .get("targetId")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        let target_kind = value
+                            .get("targetKind")
+                            .and_then(Value::as_str)
+                            .unwrap_or("location");
+                        let target_name = if target_kind == "character" {
+                            character_names
+                                .get(target_id)
+                                .cloned()
+                                .or_else(|| location_names.get(target_id).cloned())
+                        } else {
+                            location_names
+                                .get(target_id)
+                                .cloned()
+                                .or_else(|| character_names.get(target_id).cloned())
+                        }
+                        .unwrap_or_else(|| target_id.to_string());
+                        let relation_type = value
+                            .get("type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("关系");
+                        relation_labels.push(format!("{relation_type} → {target_name}"));
+                        let mut object = value.as_object().cloned().unwrap_or_default();
+                        object.remove("chapter");
+                        object.remove("chapterId");
+                        Value::Object(object)
+                    } else {
+                        value
+                    }
+                })
+                .collect()
+        } else {
+            json_array(&row.relations)
+        };
+        let relation_removed = relation_labels.len();
+        if chapter_removed == 0 && relation_removed == 0 {
             continue;
         }
+        let mut detail_parts = Vec::new();
+        if chapter_removed > 0 {
+            detail_parts.push(format!("章节引用 -{chapter_removed}"));
+        }
+        if relation_removed > 0 {
+            detail_parts.push(format!(
+                "关系锚点 -{relation_removed}（{}）",
+                join_limited(&relation_labels, 2)
+            ));
+        }
+        let mut detail = detail_parts.join("；");
+        detail.push_str("（保留地点）");
         location_entries.push(ImpactEntry {
             id: Some(row.id.clone()),
             name: row.name.clone(),
-            detail: format!("章节引用 -{removed}（保留地点）"),
+            detail,
             ..ImpactEntry::default()
         });
         location_updates.push(LocationUpdate {
             id: row.id.clone(),
-            chapters: serde_json::to_string(&next_chapters).unwrap_or_default(),
+            chapters: (chapter_removed > 0)
+                .then(|| serde_json::to_string(&next_chapters).unwrap_or_default()),
+            relations: (relation_removed > 0)
+                .then(|| serde_json::to_string(&next_relations).unwrap_or_default()),
         });
     }
 
@@ -1023,12 +1099,16 @@ pub(crate) async fn apply_chapter_cleanup(
         .await?;
     }
     for update in &plan.locations {
-        sqlx::query("UPDATE locations SET chapters = ?, updated_at = ? WHERE id = ?")
-            .bind(&update.chapters)
-            .bind(now)
-            .bind(&update.id)
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query(
+            "UPDATE locations SET chapters = COALESCE(?, chapters), \
+             relations = COALESCE(?, relations), updated_at = ? WHERE id = ?",
+        )
+        .bind(&update.chapters)
+        .bind(&update.relations)
+        .bind(now)
+        .bind(&update.id)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

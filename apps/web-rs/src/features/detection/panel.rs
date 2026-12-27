@@ -7,7 +7,8 @@
 //! 3. 全选 / 反选 / 逐项勾选；
 //! 4. 「写入所选」批量走 domain 的 POST 接口，成功 toast、失败留在面板。
 //!
-//! 「保存后自动扫描」是可选开关（默认关），避免未配置 API key 时每次保存都刷错误。
+//! 先用算法识别地点（不需要配置 AI），配置了 AI 时会再识别角色 / 物品 / 事件并兜底核对地点。
+//! 「保存后自动扫描」是可选开关（默认关）。
 
 use leptos::prelude::*;
 
@@ -93,7 +94,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                     <div class="min-w-0">
                         <div class="nm-panel-title">"自动实体识别"</div>
                         <div class="mt-0.5 text-xs text-muted-foreground">
-                            "扫描选中章节（读取已保存正文），识别新的角色 / 地点 / 物品 / 事件，勾选后写入项目。"
+                            "先用算法识别地点（无需配置 AI），勾选后写入项目；配置 AI 后会再识别角色 / 物品 / 事件并兜底核对地点。"
                         </div>
                     </div>
                     <button
@@ -168,7 +169,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                         }
                     />
                     <span>
-                        "保存后自动扫描（默认关闭，避免未配置 API key 时反复报错）"
+                        "保存后自动扫描（未配置 AI 时只识别地点）"
                     </span>
                 </label>
             </div>
@@ -206,7 +207,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                                     {if state.status == ScanStatus::Scanning {
                                         "正在扫描，请稍候…".to_string()
                                     } else {
-                                        "还没有扫描结果。选择章节后点击「扫描当前章节」。".to_string()
+                                        "还没有扫描结果。选择章节后点击「扫描当前章节」，没有配置 AI 也能识别地点。".to_string()
                                     }}
                                 </div>
                             </div>
@@ -376,6 +377,9 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
                     <span class="text-sm text-foreground break-words">{candidate.name}</span>
                     <span class="rounded bg-foreground/5 px-1.5 py-0.5 text-xs text-muted-foreground">
                         {candidate.kind.label()}
+                    </span>
+                    <span class="rounded border border-border/60 px-1.5 py-0.5 text-xs text-muted-foreground">
+                        {candidate.source.label()}
                     </span>
                     <span class="text-xs text-muted-foreground">
                         {format!("置信度 {confidence}")}

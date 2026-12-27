@@ -79,6 +79,123 @@ async fn mock_chat(State(_): State<MockState>, Json(body): Json<Value>) -> Respo
             "keyLines": ["陈星推开藏经阁的木门"]
         })
         .to_string(),
+        "scan-location-filter" => json!({
+            "entities": [
+                {
+                    "type":"character",
+                    "name":"陈默",
+                    "description":"赶路的少年",
+                    "context":"陈默带着狗尾巴草和玄铁匣走进玄毒山脉",
+                    "mentioned":true,
+                    "active":true
+                },
+                {"type":"character","name":"爷爷","description":"同行老人","mentioned":true,"active":true},
+                {
+                    "type":"item",
+                    "name":"玄铁匣",
+                    "description":"随身的铁匣",
+                    "context":"陈默带着狗尾巴草和玄铁匣",
+                    "mentioned":true,
+                    "active":true
+                },
+                {"type":"item","name":"狗尾巴草","description":"路边的草","mentioned":true,"active":true},
+                {
+                    "type":"location",
+                    "name":"玄毒山脉",
+                    "description":"少年进入的山脉",
+                    "context":"陈默带着狗尾巴草和玄铁匣走进玄毒山脉",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"巨石",
+                    "description":"山中的巨石",
+                    "context":"巨石滚落",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"青山村",
+                    "description":"章节标题所指的村庄",
+                    "context":"青山村",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"远处",
+                    "description":"远处的动静",
+                    "context":"远处传来喊声",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"黑风寨",
+                    "description":"山寨",
+                    "context":"黑风寨的人赶来",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"陈默",
+                    "description":"同响应角色名误识别为地点",
+                    "context":"陈默带着狗尾巴草和玄铁匣走进玄毒山脉",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"玄铁匣",
+                    "description":"同响应物品名误识别为地点",
+                    "context":"陈默带着狗尾巴草和玄铁匣",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"爷爷",
+                    "description":"亲属称谓误识别为地点",
+                    "context":"爷爷站在远处喊他",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"老陈",
+                    "description":"JSON 已有角色误识别为地点",
+                    "context":"老陈捧着青瓷瓶站在山口",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"location",
+                    "name":"青瓷瓶",
+                    "description":"JSON 已有物品误识别为地点",
+                    "context":"老陈捧着青瓷瓶站在山口",
+                    "mentioned":true,
+                    "active":true
+                }
+            ],
+            "events": [{
+                "title":"少年进入玄毒山脉",
+                "description":"陈默走进玄毒山脉，巨石滚落，黑风寨的人赶来。",
+                "type":"event",
+                "characterNames":["陈默"],
+                "chapterOrder":1,
+                "timestamp":""
+            }],
+            "stateChanges": [],
+            "foreshadows": [],
+            "consistencyIssues": [],
+            "themes": ["冒险"],
+            "tone": "紧张",
+            "keyLines": ["陈默带着狗尾巴草和玄铁匣走进玄毒山脉"]
+        })
+        .to_string(),
         "scan-stream" => [
             r#"{"entityType":"character","name":"陈星","description":"少年","context":"陈星推开门"}"#,
             r#"{"aliasType":"alias_match","primaryName":"陈星","aliases":["星儿"],"context":"星儿唤他"}"#,
@@ -303,6 +420,114 @@ async fn scan_success_shape() {
 }
 
 #[tokio::test]
+async fn scan_filters_location_candidates_deterministically() {
+    let upstream = start_mock_upstream().await;
+    let app = start_app("scan-location-filter", &upstream).await;
+    let body = json!({
+        "chapterContent": "陈默带着狗尾巴草和玄铁匣走进玄毒山脉，爷爷站在远处喊他，巨石滚落，黑风寨的人赶来，老陈捧着青瓷瓶站在山口。",
+        "chapterTitle": "第一章 青山村",
+        "chapterOrder": 1,
+        "projectName": "测试书",
+        "existingEntities": "{\"characters\":[{\"name\":\"老陈\"}],\"items\":[\"青瓷瓶\"],\"locations\":[\"玄毒山脉\"]}",
+        "projectId": PROJECT_ID,
+    });
+
+    let (status, _, text) =
+        post_json(&format!("{}/api/ai/scan", app.base_url), body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let entities = value["data"]["entities"].as_array().unwrap();
+
+    let locations: Vec<&Value> = entities
+        .iter()
+        .filter(|entity| entity["type"] == "location")
+        .collect();
+    let location_names: Vec<&str> = locations
+        .iter()
+        .map(|entity| entity["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(location_names, vec!["玄毒山脉", "黑风寨"]);
+    assert!(entities.iter().all(|entity| entity.get("context").is_none()));
+
+    assert!(entities.contains(&json!({
+        "type":"character",
+        "name":"陈默",
+        "description":"赶路的少年",
+        "mentioned":true,
+        "active":true
+    })));
+    assert!(entities.contains(&json!({
+        "type":"character",
+        "name":"爷爷",
+        "description":"同行老人",
+        "mentioned":true,
+        "active":true
+    })));
+    assert!(entities.contains(&json!({
+        "type":"item",
+        "name":"玄铁匣",
+        "description":"随身的铁匣",
+        "mentioned":true,
+        "active":true
+    })));
+    assert!(entities.contains(&json!({
+        "type":"item",
+        "name":"狗尾巴草",
+        "description":"路边的草",
+        "mentioned":true,
+        "active":true
+    })));
+    assert_eq!(value["data"]["events"][0]["title"], json!("少年进入玄毒山脉"));
+    assert_eq!(value["data"]["themes"], json!(["冒险"]));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_locations_runs_without_calling_the_model() {
+    let upstream = start_mock_upstream().await;
+    let app = start_app("error", &upstream).await;
+    let body = json!({
+        "chapterContent": "玄毒山脉前的小少年看见巨石滚落，远处传来喊声，黑风寨的人赶来。"
+    });
+
+    let (status, headers, text) =
+        post_json(&format!("{}/api/ai/scan-locations", app.base_url), body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(!headers.contains_key("x-ratelimit-limit"));
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["success"], true);
+
+    let entities = value["data"]["entities"].as_array().unwrap();
+    let names: Vec<&str> = entities
+        .iter()
+        .map(|entity| entity["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["玄毒山脉", "黑风寨"]);
+    for entity in entities {
+        assert_eq!(entity["type"], "location");
+        assert_eq!(entity["mentioned"], true);
+        assert_eq!(entity["active"], true);
+        assert!(entity["description"]
+            .as_str()
+            .is_some_and(|description| description.contains(entity["name"].as_str().unwrap())));
+        let mut keys: Vec<&str> = entity
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            vec!["active", "description", "mentioned", "name", "type"]
+        );
+    }
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
 async fn scan_stream_emits_all_record_kinds_then_done() {
     let upstream = start_mock_upstream().await;
     let app = start_app("scan-stream", &upstream).await;
@@ -445,6 +670,16 @@ async fn scanner_feature_frozen_returns_skipped_json() {
 
     let (status, _, text) =
         post_json(&format!("{}/api/ai/scan", app.base_url), scan_body(PROJECT_ID)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["skipped"], true);
+    assert_eq!(value["reason"], "功能已关闭");
+
+    let (status, _, text) = post_json(
+        &format!("{}/api/ai/scan-locations", app.base_url),
+        json!({ "chapterContent": "玄毒山脉前有一块巨石。" }),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{text}");
     let value: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["skipped"], true);

@@ -40,11 +40,13 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::features::entities::{characters, events, items, locations};
+use crate::features::settings::ai::{fetch_config, AiConfigDto};
 use crate::features::writing::models::Chapter;
 use crate::models::Project;
 use crate::services::{api_get, set_current_project_id, ApiError};
 
 const SCAN_PATH: &str = "/api/ai/scan";
+const SCAN_LOCATIONS_PATH: &str = "/api/ai/scan-locations";
 
 /// 一次扫描所需的章节输入。
 ///
@@ -176,9 +178,60 @@ fn network_error(message: impl Into<String>) -> ApiError {
 
 /// 调用 `POST /api/ai/scan`，返回候选实体与事件。
 pub async fn scan(request: &ScanRequest<'_>, project_id: &str) -> Result<ScanResult, ApiError> {
+    post_scan(SCAN_PATH, request, project_id).await
+}
+
+/// 调用 `POST /api/ai/scan-locations`：不依赖 AI 配置，由算法识别地点候选。
+pub async fn scan_locations(
+    request: &ScanRequest<'_>,
+    project_id: &str,
+) -> Result<ScanResult, ApiError> {
+    post_scan(SCAN_LOCATIONS_PATH, request, project_id).await
+}
+
+/// AI 配置是否足以发起 `/api/ai/scan`（与聊天面板预检同一规则）：
+/// Ollama / Magpie 视为本地可用；其它提供商需要已配置 API Key；Magpie 还需要选定模型。
+pub fn ai_available(config: &AiConfigDto) -> bool {
+    let local_provider = matches!(config.provider.as_str(), "ollama" | "magpie");
+    if !local_provider && !config.api_key_configured {
+        return false;
+    }
+    !(config.provider == "magpie" && config.model.trim().is_empty())
+}
+
+/// AI 可用性三态。
+///
+/// 配置接口读取失败时不能断定「未配置」，与聊天面板预检一致：继续尝试 `/ai/scan`，
+/// 失败时再由扫描流程保留算法地点并给出「AI 核对失败」。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiAvailability {
+    Available,
+    NotConfigured,
+    /// 配置接口读取失败：按可用处理，继续尝试 `/ai/scan`。
+    Unknown,
+}
+
+fn classify_ai_config(result: Result<AiConfigDto, ApiError>) -> AiAvailability {
+    match result {
+        Ok(config) if ai_available(&config) => AiAvailability::Available,
+        Ok(_) => AiAvailability::NotConfigured,
+        Err(_) => AiAvailability::Unknown,
+    }
+}
+
+/// 读取当前 AI 配置并返回可用性三态。
+pub async fn check_ai_availability() -> AiAvailability {
+    classify_ai_config(fetch_config().await)
+}
+
+async fn post_scan(
+    path: &str,
+    request: &ScanRequest<'_>,
+    project_id: &str,
+) -> Result<ScanResult, ApiError> {
     let body = serde_json::to_value(request)
         .map_err(|error| network_error(format!("序列化扫描请求失败: {error}")))?;
-    let builder = Request::post(SCAN_PATH)
+    let builder = Request::post(path)
         .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .header("X-Project-Id", project_id);
@@ -442,14 +495,27 @@ pub fn character_body(
 }
 
 /// 地点：`POST /api/locations`（projectId + name 必填）。
-pub fn location_body(project_id: &str, name: &str, description: &str, chapter_order: i64) -> Value {
+/// 地点：`POST /api/locations`（projectId + name 必填）。
+///
+/// 契约：地点 `chapters[]` 存章节 id 字符串（不再是数字章序）；没有当前章节时为空数组。
+pub fn location_body(
+    project_id: &str,
+    name: &str,
+    description: &str,
+    chapter_id: Option<&str>,
+) -> Value {
+    let chapters = chapter_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(|id| json!([id]))
+        .unwrap_or_else(|| json!([]));
     json!({
         "projectId": project_id,
         "name": name,
         "description": description,
         "states": [],
         "relations": [],
-        "chapters": [chapter_order],
+        "chapters": chapters,
         "tags": ["AI识别"],
     })
 }
@@ -590,5 +656,61 @@ mod tests {
         let body = item_body("project", "玉佩", "desc", None, Some("treasure"));
         assert_eq!(body["chapters"], json!([]));
         assert_eq!(body["type"], "treasure");
+    }
+
+    #[test]
+    fn location_body_stores_chapter_id_not_order() {
+        let body = location_body("project", "山神庙", "desc", Some(" chapter-3 "));
+        assert_eq!(body["chapters"], json!(["chapter-3"]));
+
+        let body = location_body("project", "山神庙", "desc", None);
+        assert_eq!(body["chapters"], json!([]));
+
+        let body = location_body("project", "山神庙", "desc", Some("  "));
+        assert_eq!(body["chapters"], json!([]));
+    }
+
+    #[test]
+    fn ai_available_matches_chat_precheck() {
+        let cfg = |provider: &str, key: bool, model: &str| AiConfigDto {
+            provider: provider.into(),
+            api_key_configured: key,
+            model: model.into(),
+            ..AiConfigDto::default()
+        };
+        assert!(!ai_available(&cfg("openai", false, "gpt-4-turbo")));
+        assert!(ai_available(&cfg("openai", true, "gpt-4-turbo")));
+        assert!(ai_available(&cfg("ollama", false, "")));
+        assert!(ai_available(&cfg("magpie", false, "qwen")));
+        assert!(!ai_available(&cfg("magpie", false, "  ")));
+    }
+
+    #[test]
+    fn availability_classifies_configured_unconfigured_and_read_failure() {
+        let configured = AiConfigDto {
+            provider: "openai".into(),
+            api_key_configured: true,
+            model: "gpt-4-turbo".into(),
+            ..AiConfigDto::default()
+        };
+        let unconfigured = AiConfigDto {
+            provider: "openai".into(),
+            api_key_configured: false,
+            model: "gpt-4-turbo".into(),
+            ..AiConfigDto::default()
+        };
+        assert_eq!(classify_ai_config(Ok(configured)), AiAvailability::Available);
+        assert_eq!(
+            classify_ai_config(Ok(unconfigured)),
+            AiAvailability::NotConfigured
+        );
+        assert_eq!(
+            classify_ai_config(Err(ApiError {
+                status: 0,
+                code: "NETWORK_ERROR".into(),
+                message: "配置读取失败".into(),
+            })),
+            AiAvailability::Unknown
+        );
     }
 }

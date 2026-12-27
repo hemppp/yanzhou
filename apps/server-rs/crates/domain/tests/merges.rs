@@ -288,13 +288,20 @@ fn find_location<'a>(body: &'a Value, id: &str) -> &'a Value {
 async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
     let app = setup().await;
     let project = app.project_id.clone();
+    let chapter1 = create_chapter_fixture(&app).await;
+    let chapter2 = create_chapter_fixture(&app).await;
+    let chapter3 = create_chapter_fixture(&app).await;
 
     let forest_id = created_id(
         &post(
             &app,
             "/api/locations",
             Some(&project),
-            json!({ "projectId": project, "name": "Forest", "chapters": [1] }),
+            json!({
+                "projectId": project,
+                "name": "Forest",
+                "chapters": [chapter1]
+            }),
         )
         .await
         .1,
@@ -304,12 +311,16 @@ async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
             &app,
             "/api/locations",
             Some(&project),
-            json!({ "projectId": project, "name": "Hill", "chapters": [2] }),
+            json!({
+                "projectId": project,
+                "name": "Hill",
+                "chapters": [chapter2]
+            }),
         )
         .await
         .1,
     );
-    // 没有章节的地点不参与自动分配。
+    // v2：没有 world、没有章节的地点也要分配坐标。
     let no_chapters_id = created_id(
         &post(
             &app,
@@ -321,7 +332,8 @@ async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
         .1,
     );
 
-    // 1) 无坐标：两个有章节的地点被分配。
+    // 1) 缺坐标：所有地点都被分配；无 world 的 Forest/Hill/Void
+    //    共用「未分世界」地图，不能再从同一原点重叠铺开。
     let (status, body) = post(
         &app,
         "/api/locations/assign-coords",
@@ -330,7 +342,7 @@ async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
-    assert_eq!(body["data"]["assignedCount"], 2, "body={body}");
+    assert_eq!(body["data"]["assignedCount"], 3, "body={body}");
 
     let forest = find_location(&body, &forest_id);
     let hill = find_location(&body, &hill_id);
@@ -340,8 +352,26 @@ async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
     assert_eq!(forest["mapZoom"], 8);
     assert!(hill["latitude"].is_number(), "hill={hill}");
     assert!(hill["longitude"].is_number(), "hill={hill}");
-    assert!(void["latitude"].is_null(), "void={void}");
-    assert!(void["longitude"].is_null(), "void={void}");
+    assert!(void["latitude"].is_number(), "void={void}");
+    assert!(void["longitude"].is_number(), "void={void}");
+    let mut points = Vec::new();
+    for value in [forest, hill, void] {
+        points.push((
+            value["latitude"].as_f64().unwrap(),
+            value["longitude"].as_f64().unwrap(),
+        ));
+    }
+    for left in 0..points.len() {
+        for right in (left + 1)..points.len() {
+            let distance = ((points[left].0 - points[right].0).powi(2)
+                + (points[left].1 - points[right].1).powi(2))
+            .sqrt();
+            assert!(
+                distance >= 2.0,
+                "无 world 地点不得重叠: {points:?}"
+            );
+        }
+    }
 
     // 直接查库确认已持久化。
     let pool = app.db.project_pool(&project).await.expect("项目库");
@@ -382,7 +412,7 @@ async fn assign_coords_handles_missing_partial_and_complete_coordinates() {
                 "projectId": project,
                 "name": "Valley",
                 "latitude": 12.5,
-                "chapters": [3],
+                "chapters": [chapter3],
             }),
         )
         .await

@@ -22,6 +22,8 @@ mod extract;
 mod gateway;
 mod generate;
 mod inline_ai;
+mod location_filter;
+mod location_scan;
 mod prompts;
 mod prompts_analysis;
 mod rate_limit;

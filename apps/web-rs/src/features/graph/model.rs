@@ -128,6 +128,21 @@ pub struct Location {
     pub world: Option<String>,
     #[serde(default)]
     pub relations: Vec<LocationRelation>,
+    // 地图 2.0 追加字段（`#[serde(default)]` 向后兼容；图谱构图不读这些字段）。
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
+    /// 旧列：地图忽略、不读不写（视图状态只进 localStorage）。
+    #[serde(default)]
+    pub map_zoom: Option<i64>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// 章节 id 字符串数组（旧数字章序由后端写入规范化兜底）。
+    #[serde(default)]
+    pub chapters: Vec<Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -141,7 +156,10 @@ pub struct LocationRelation {
     pub rel_type: String,
     #[serde(default)]
     pub description: Option<String>,
-    /// 地点关系只有旧数字章节序（无 chapterId）。
+    /// 关系章节锚点（后端按活跃章节投影 `chapter`：章序或 null）。
+    #[serde(default)]
+    pub chapter_id: Option<String>,
+    /// 兼容旧数据：数字章序（迁移后不再为数字 order 做 UI 兼容）。
     #[serde(default, deserialize_with = "deserialize_present")]
     pub chapter: Option<Value>,
 }
@@ -1087,7 +1105,12 @@ pub fn build_location_graph(
                 rel_type: rel_type.clone(),
                 directed,
                 description: opt_trim(&relation.description),
-                chapter_id: None,
+                chapter_id: relation
+                    .chapter_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string),
                 chapter: relation.chapter.clone(),
                 dashed: false,
                 parallel_index: 0,

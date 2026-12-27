@@ -4489,3 +4489,361 @@ button.mc-hotbar-btn:focus-visible {
     transition: none;
   }
 }
+
+/* =====================================================================
+   世界地图 2.0（.yz-map-*）—— 复用 .yz-graph-* 的 Tab/工具条/搜索/详情骨架
+   ===================================================================== */
+.yz-map {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.yz-map-head {
+  align-items: baseline;
+}
+
+/* Tab 上的「本章」数量徽标：石青实心小圆角，与灰色地点计数区分；仅 N > 0 显示 */
+.yz-map-tab-chapter {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 2px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: hsl(var(--yz-azurite));
+  color: hsl(var(--yz-surface));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.yz-map-tab-chapter[hidden] {
+  display: none;
+}
+
+/* 主体：宽屏 画布 + 320 侧栏；窄面板（面板根宽 < 860px）上下堆叠，不加遮罩 */
+.yz-map-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+.yz-map-body > * {
+  min-width: 0;
+}
+.yz-map-body[data-narrow="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.yz-map-canvas-card {
+  position: relative;
+  height: clamp(420px, 62vh, 760px);
+  min-height: 420px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-lg);
+  background: hsl(var(--yz-ground));
+}
+.yz-map-body[data-narrow="true"] .yz-map-canvas-card {
+  height: clamp(300px, 46vh, 420px);
+  min-height: 300px;
+}
+.yz-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.yz-map-svg:active {
+  cursor: grabbing;
+}
+.yz-map-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 120ms ease-out;
+}
+.yz-map-node:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-map-marker {
+  pointer-events: none;
+}
+.yz-map-node-label {
+  font-family: var(--yz-font-display);
+}
+.yz-map-edge-label {
+  font-family: var(--yz-font-ui);
+  pointer-events: none;
+}
+.yz-map-edge {
+  transition: opacity 120ms ease-out;
+}
+
+/* 图例：画布左下角浮层 */
+.yz-map-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: calc(100% - 20px);
+  padding: 5px 8px;
+  border: 1px solid hsl(var(--yz-line));
+  border-radius: var(--r-md);
+  background: hsl(var(--yz-surface) / 0.92);
+  font-size: 12px;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink-2));
+  pointer-events: none;
+}
+.yz-map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.yz-map-legend-item svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+/* 画布内的状态（空 / 无坐标 / 加载 / 错误） */
+.yz-map-canvas-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  overflow: auto;
+  text-align: center;
+}
+.yz-map-canvas-state.is-error {
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+}
+.yz-map-canvas-state.is-error .yz-graph-btn {
+  align-self: flex-start;
+}
+.yz-map-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid hsl(var(--yz-ink-2));
+  border-top-color: transparent;
+  border-radius: 999px;
+  animation: yz-map-spin 0.9s linear infinite;
+}
+@keyframes yz-map-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 侧栏：地点一览 / 地点详情 */
+.yz-map-side-host {
+  min-width: 0;
+}
+.yz-map-side {
+  max-height: clamp(420px, 62vh, 760px);
+  overflow-y: auto;
+}
+.yz-map-body[data-narrow="true"] .yz-map-side {
+  max-height: none;
+}
+.yz-map-side-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yz-map-side-subhead {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid hsl(var(--yz-line));
+}
+.yz-map-side-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-map-side-meta {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.yz-map-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: hsl(var(--yz-ink));
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.yz-map-list-row:hover {
+  border-color: hsl(var(--yz-line));
+  background: hsl(var(--yz-sunken) / 0.55);
+}
+.yz-map-list-row:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 1px;
+}
+.yz-map-list-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.yz-map-list-row.is-chapter .yz-map-list-name {
+  text-decoration: underline;
+  text-decoration-color: hsl(var(--yz-azurite));
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.yz-map-list-tag {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: hsl(var(--yz-sunken));
+  color: hsl(var(--yz-ink-2));
+  font-size: 12px;
+  line-height: 1.5;
+}
+.yz-map-glyph {
+  flex-shrink: 0;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 2px;
+  background: hsl(var(--yz-malachite));
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+.yz-map-glyph.is-unlocated {
+  background: transparent;
+  border: 1.5px dashed hsl(var(--yz-ink-3));
+}
+/* 合法 hex 只在详情/列表以 8px 色点出现；画布一律墨绿 */
+.yz-map-color-dot {
+  flex-shrink: 0;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid hsl(var(--yz-line));
+}
+.yz-map-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yz-map-coord {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-map-coord.is-missing {
+  font-style: normal;
+  color: hsl(var(--yz-ink-2));
+}
+.yz-map-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.yz-map-chip {
+  display: inline-flex;
+  align-items: baseline;
+  padding: 1px 7px;
+  border: 1px solid hsl(var(--yz-azurite) / 0.35);
+  border-radius: 999px;
+  background: hsl(var(--yz-azurite) / 0.06);
+  color: hsl(var(--yz-azurite));
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.yz-map-chip:hover {
+  background: hsl(var(--yz-azurite) / 0.14);
+}
+.yz-map-chip:focus-visible {
+  outline: 2px solid hsl(var(--yz-azurite));
+  outline-offset: 2px;
+}
+.yz-map-chip.is-deleted {
+  border-color: hsl(var(--yz-line));
+  border-style: dashed;
+  background: transparent;
+  color: hsl(var(--yz-ink-2));
+  cursor: default;
+}
+.yz-map-char-row {
+  cursor: default;
+}
+.yz-map-char-name {
+  color: hsl(var(--yz-ink));
+}
+.yz-map-char-row .yz-graph-rel-type {
+  font-size: 12px;
+}
+.yz-map-inline-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.yz-map-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.yz-graph-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.yz-graph-btn:disabled:hover {
+  background: hsl(var(--yz-surface));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yz-map-node,
+  .yz-map-edge,
+  .yz-graph-tab,
+  .yz-graph-btn,
+  .yz-map-list-row {
+    transition: none;
+  }
+  .yz-map-spinner {
+    animation-duration: 2.4s;
+  }
+}

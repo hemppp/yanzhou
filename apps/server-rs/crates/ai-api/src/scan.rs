@@ -13,9 +13,9 @@
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use axum::Router;
+use axum::{Json, Router};
 use novel_ai::{ChatMessage, ChatOptions};
 use novel_core::{AppError, AppResult};
 use serde::Deserialize;
@@ -27,6 +27,8 @@ use crate::chat::{
     resolve_authorized_project, sse_response, success_json,
 };
 use crate::extract::{stream_events_by_keyword, KeywordExtractInput};
+use crate::location_filter::filter_scan_locations;
+use crate::location_scan::scan_locations as scan_locations_algorithm;
 use crate::prompts_analysis::{js_or, js_truthy};
 use crate::scan_prompts::SCAN_SYSTEM_PROMPT;
 use crate::scanner::{stream_timeline_events, ScanStreamError, ScannerInput};
@@ -35,6 +37,7 @@ use crate::{local_user_id, AiApiState};
 pub(crate) fn router() -> Router<AiApiState> {
     Router::new()
         .route("/api/ai/scan", post(scan))
+        .route("/api/ai/scan-locations", post(scan_locations))
         .route("/api/ai/scan-timeline-stream", post(scan_timeline_stream))
         .route("/api/ai/extract-events-stream", post(extract_events_stream))
 }
@@ -55,6 +58,18 @@ struct ScanRequest {
     #[serde(default)]
     existing_entities: Option<String>,
     /// 用 `Value` 接收以区分「缺失 / null / 非字符串」，对齐 zod 的 `.uuid().optional()`。
+    #[serde(default)]
+    project_id: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LocationScanRequest {
+    chapter_content: String,
+    #[serde(default)]
+    chapter_order: i64,
+    #[serde(default)]
+    existing_entities: Option<String>,
     #[serde(default)]
     project_id: Option<Value>,
 }
@@ -117,6 +132,19 @@ fn parse_project_id(value: Option<&Value>, required: bool) -> AppResult<Option<S
 }
 
 fn validate_scan(request: &ScanRequest) -> AppResult<()> {
+    if request.chapter_content.is_empty() {
+        return Err(AppError::bad_request("章节内容不能为空"));
+    }
+    if js_len(&request.chapter_content) > 500_000 {
+        return Err(AppError::bad_request("chapterContent 长度不能超过 500000"));
+    }
+    if request.chapter_order < 0 {
+        return Err(AppError::bad_request("chapterOrder 不能为负数"));
+    }
+    Ok(())
+}
+
+fn validate_location_scan(request: &LocationScanRequest) -> AppResult<()> {
     if request.chapter_content.is_empty() {
         return Err(AppError::bad_request("章节内容不能为空"));
     }
@@ -192,6 +220,7 @@ const SCAN_OUTPUT_FORMAT_SECTION: &str = r#"
       "type": "character|item|location",
       "name": "string",
       "description": "string",
+      "context": "string（location 必填：逐字摘录包含该地名的原文句子或短语；character/item 可省略）",
       "mentioned": true/false,
       "active": true/false
     }
@@ -421,12 +450,56 @@ async fn scan(
         response.content.as_deref().unwrap_or_default(),
         "ScannerAgent",
     )?;
-    let data = scan_result_from_parsed(&parsed, input.chapter_order);
+    let mut data = scan_result_from_parsed(&parsed, input.chapter_order);
+    filter_scan_locations(
+        &mut data,
+        &input.chapter_content,
+        input.existing_entities.as_deref(),
+    );
 
     Ok(success_json(
         json!({ "success": true, "data": data }),
         &outcome,
     ))
+}
+
+async fn scan_locations(
+    State(state): State<AiApiState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> AppResult<Response> {
+    let user_id = local_user_id(&state).await?;
+    let request: LocationScanRequest = parse_json(&body, "请求体校验失败")?;
+    validate_location_scan(&request)?;
+
+    if feature_frozen(&state, &user_id, "scanner").await {
+        return Ok(Json(json!({ "skipped": true, "reason": "功能已关闭" })).into_response());
+    }
+
+    let project_id = parse_project_id(request.project_id.as_ref(), false)?;
+    resolve_authorized_project(&state, &headers, project_id.as_deref(), false).await?;
+
+    let entities: Vec<Value> = scan_locations_algorithm(
+        &request.chapter_content,
+        request.existing_entities.as_deref(),
+    )
+    .into_iter()
+    .map(|candidate| {
+        json!({
+            "type": "location",
+            "name": candidate.name,
+            "description": candidate.description,
+            "mentioned": true,
+            "active": true
+        })
+    })
+    .collect();
+
+    Ok(Json(json!({
+        "success": true,
+        "data": { "entities": entities }
+    }))
+    .into_response())
 }
 
 // ============================================================
@@ -599,6 +672,8 @@ mod tests {
     fn scan_output_format_is_embedded_with_leading_newline() {
         assert!(SCAN_OUTPUT_FORMAT_SECTION.starts_with('\n'));
         assert!(SCAN_OUTPUT_FORMAT_SECTION.contains("\"keyLines\""));
+        assert!(SCAN_OUTPUT_FORMAT_SECTION.contains("\"context\": \"string\""));
+        assert!(SCAN_OUTPUT_FORMAT_SECTION.contains("location 必填"));
     }
 
     #[test]
@@ -614,6 +689,42 @@ mod tests {
         let prompt = build_scan_user_prompt(&input);
         assert!(prompt.contains("- 前一章节摘要：无"));
         assert!(!prompt.contains("已有实体列表"));
+    }
+
+    #[test]
+    fn scan_request_keeps_required_chapter_metadata() {
+        let missing_title = serde_json::from_value::<ScanRequest>(json!({
+            "chapterContent": "正文",
+            "chapterOrder": 1,
+            "projectName": "项目"
+        }));
+        assert!(missing_title.is_err());
+
+        let missing_order = serde_json::from_value::<ScanRequest>(json!({
+            "chapterContent": "正文",
+            "chapterTitle": "标题",
+            "projectName": "项目"
+        }));
+        assert!(missing_order.is_err());
+
+        let missing_project_name = serde_json::from_value::<ScanRequest>(json!({
+            "chapterContent": "正文",
+            "chapterTitle": "标题",
+            "chapterOrder": 1
+        }));
+        assert!(missing_project_name.is_err());
+    }
+
+    #[test]
+    fn location_scan_request_defaults_optional_metadata() {
+        let request = serde_json::from_value::<LocationScanRequest>(json!({
+            "chapterContent": "正文"
+        }))
+        .unwrap();
+        assert_eq!(request.chapter_content, "正文");
+        assert_eq!(request.chapter_order, 0);
+        assert!(request.existing_entities.is_none());
+        assert!(request.project_id.is_none());
     }
 
     #[test]

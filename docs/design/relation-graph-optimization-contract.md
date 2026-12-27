@@ -4,7 +4,7 @@
 > **这份文档是什么**：`apps/web-rs/src/features/graph/` 关系图谱改造的**唯一执行口径**——三视图数据映射、边/方向/多关系规则、布局算法、视觉规范、交互与详情、空态、验收矩阵、已知限制。
 > **这份文档不是什么**：不是实现代码；不是后端 API 契约（后端不改，沿用现有接口）。
 >
-> 关联：[优化简报](../../.tmp/graph-optimization-brief.md) · [视觉身份规范](yanzhou-visual-identity.md) · [章节删除影响契约](chapter-deletion-impact-contract.md)（§10 已知限制：物品/地点/伏笔/事件仍按章节 order） · 旧 React 参考：`apps/plugins/manual/workbench/web/knowledge/{RelationGraph,ItemGraph,LocationGraph}.tsx`（只参考业务口径，不移植框架）
+> 关联：[优化简报](../../.tmp/graph-optimization-brief.md) · [视觉身份规范](yanzhou-visual-identity.md) · [章节删除影响契约](chapter-deletion-impact-contract.md)（§10 已知限制：伏笔/事件仍按章节 order；角色/物品/地点章节引用已 ID 化） · 旧 React 参考：`apps/plugins/manual/workbench/web/knowledge/{RelationGraph,ItemGraph,LocationGraph}.tsx`（只参考业务口径，不移植框架）
 >
 > 范围：`apps/web-rs/src/features/graph/`（`mod.rs` 拆分）、`apps/web-rs/styles/web-rs.css`（新增 `.yz-graph-*`）。**不改后端、不引新依赖（不引 d3 / xyflow / three）、不加写操作、不 commit / push / 打包。**
 
@@ -22,7 +22,7 @@
 8. **工具栏**：标题 + 「N 个节点 · M 条关系」+ Tab；搜索（名字/别名/物品标签，命中环 + 结果列表 + 回车选中并居中）；`适配` / `重置布局` / `－ 100% ＋`；图例按当前视图切换。
 9. **详情侧栏**：宽屏（≥ 900px）画布右侧 288px，窄屏画布下方；节点与边均可点选，边详情含「同一对节点的全部关系」；宽屏常驻占位「点选节点或关系查看详情」，点击空白 / `Esc` / 「清除选择」清除。
 10. **刷新**：`nm:entities-changed` 按 `detail.kind`（characters / items / locations）刷新对应资源（无 kind 刷新全部），事件刷新走 `api_get_fresh`；内容签名不变则不动布局；选中/悬停/搜索态在数据刷新、Tab 切换、项目切换后按 §7.6 清理。
-11. **已知限制不扩大**：物品/地点/伏笔/事件仍按章节 order 的遗留字段不解析标题、不修数据；不导出图片、不拖拽建边/删边（写操作仍在资料面板）。
+11. **已知限制不扩大**：伏笔/事件仍按章节 order 的遗留字段不解析标题、不修数据；物品/地点关系的章节锚点已按 `chapterId` 投影（未命中显示「章节已删除」）；不导出图片、不拖拽建边/删边（写操作仍在资料面板）。
 12. **与简报的 13 处口径细化**见 §12，前端/QA 按本契约执行。
 
 ---
@@ -552,7 +552,7 @@ RelationGraphPanel(project_id)
 
 1. **只读展示**：不做拖拽建边/删边/改关系（写操作仍走「角色 / 物品 / 地点」面板）；不做导出图片/JSON。
 2. **不解析章节标题**：章节徽标只用后端投影的 `chapter` 数字（`第 N 章`）或「章节已删除」；不额外请求章节接口。
-3. **旧数字序字段**：物品 `relations[].chapter`、地点 `relations[].chapter`、`locations.chapters[]` 仍是章节 order（见 `chapter-deletion-impact-contract.md` §10）；删章/重排后可能漂移，图谱不修正数据。
+3. **旧数字序字段**：物品 `relations[]` 无章节引用约定；地点 `relations[].chapter` 与 `locations.chapters[]` 已 ID 化（`chapterId` / 章节 id 数组，删章清锚点并保留关系，见 `chapter-deletion-impact-contract.md` §10）；仅伏笔/事件仍按章节 order，重排后可能漂移，图谱不修正数据。
 4. **角色 `states`、物品 `states`、`chapters[]`、`creditPrice`、`item.color`、`location.color` 不上图**；`backRelations` 不参与构图（只用 `relations`）。
 5. **关系类型自由文本**：未知类型原样显示，不做映射/合并。
 6. **规模**：面向几十节点/几十条边；> 150 节点时布局为 O(n²) 每轮迭代，未做虚拟化/聚类，可读性不保证。

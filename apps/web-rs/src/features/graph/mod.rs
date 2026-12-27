@@ -4,8 +4,8 @@
 //! 只读：只调用三个实体列表接口；不引新依赖（手写 SVG）。
 //! 模块：`model`（DTO/构图/纯函数）、`layout`（力导向/碰撞/适配）、`view`（SVG/详情）。
 
-mod layout;
-mod model;
+pub(crate) mod layout;
+pub(crate) mod model;
 mod view;
 
 use std::collections::{HashMap, HashSet};

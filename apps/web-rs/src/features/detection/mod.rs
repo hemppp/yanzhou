@@ -9,11 +9,11 @@
 //! - 未配置 API key 时只打日志 + toast。
 //!
 //! 本模块刻意换成「显式面板 + 可选自动」：
-//! - 使用非流式 `POST /ai/scan`，一次拿到候选；
+//! - 先用算法 `POST /ai/scan-locations` 识别地点（不需要 AI 配置），配置了 AI 时再用
+//!   非流式 `POST /ai/scan` 兜底核对并识别角色 / 物品 / 事件；
 //! - 结果先列在 [`DetectionPanel`] 里，勾选后才批量写入各 domain 的 POST 接口；
 //! - 「保存后自动」是 [`detector::auto_after_save_enabled`] 控制的 `AtomicBool`，
-//!   默认 **关**，避免未配置 API Key 时每次保存都刷错误；
-//!   调用方在保存成功后调用 [`detector::detection_after_save`] 即可。
+//!   默认 **关**；调用方在保存成功后调用 [`detector::detection_after_save`] 即可。
 //!
 //! 接线：
 //! ```ignore
@@ -36,7 +36,7 @@ pub use api::{
 #[allow(unused_imports)]
 pub use detector::{
     auto_after_save_enabled, detection_after_save, set_auto_after_save_enabled, Candidate,
-    CandidateKind, CandidatePayload, DetectionState, EntityDetector, ScanStatus,
+    CandidateKind, CandidatePayload, CandidateSource, DetectionState, EntityDetector, ScanStatus,
 };
 #[allow(unused_imports)]
 pub use panel::{detection_panel, DetectionPanel};
