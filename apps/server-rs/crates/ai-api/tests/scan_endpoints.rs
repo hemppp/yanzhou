@@ -3,6 +3,7 @@
 //!
 //! 用本地 axum mock 充当 OpenAI 兼容上游，覆盖：
 //!   - `/scan` 结构化扫描结果组装；
+//!   - `/scan-characters` 见 `character_scan_endpoints.rs`；
 //!   - 两个 SSE 端点的帧顺序 / done / error / quote 校验；
 //!   - projectId 与章节内容的校验；
 //!   - feature 冻结时返回 JSON `{skipped:true}`。
@@ -77,6 +78,96 @@ async fn mock_chat(State(_): State<MockState>, Json(body): Json<Value>) -> Respo
             "themes": ["探秘"],
             "tone": "紧张",
             "keyLines": ["陈星推开藏经阁的木门"]
+        })
+        .to_string(),
+        "scan-character-aliases" => json!({
+            "entities": [
+                {
+                    "type":"character",
+                    "name":"陈默",
+                    "description":"赶路的年轻人",
+                    "aliases":["默哥","少年","陈星"],
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"character",
+                    "name":"陈星",
+                    "description":"同行的人",
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"item",
+                    "name":"玄铁匣",
+                    "aliases":["默哥"],
+                    "mentioned":true,
+                    "active":true
+                }
+            ],
+            "aliasMatches": [
+                {
+                    "aliasType":"alias_match",
+                    "primaryName":"陈默",
+                    "aliases":["默哥","少年","陈默"],
+                    "context":"陈默，人称默哥"
+                },
+                {
+                    "aliasType":"alias_match",
+                    "primaryName":"陈默",
+                    "aliases":["默哥"],
+                    "context":"重复别名"
+                },
+                {
+                    "aliasType":"alias_match",
+                    "primaryName":"陈默",
+                    "aliases":["陈星"],
+                    "context":"陈星是另一个角色"
+                },
+                {
+                    "aliasType":"alias_match",
+                    "primaryName":"苏婉",
+                    "aliases":["婉姐"],
+                    "context":"原文没有苏婉"
+                }
+            ]
+        })
+        .to_string(),
+        "scan-character-ownership" => json!({
+            "entities": [
+                {
+                    "type":"character",
+                    "name":"林疏",
+                    "description":"新出现的角色",
+                    "aliases":["陈默","阿默"],
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"character",
+                    "name":"苏婉",
+                    "description":"同行的角色",
+                    "aliases":["阿默"],
+                    "mentioned":true,
+                    "active":true
+                },
+                {
+                    "type":"character",
+                    "name":"陈默",
+                    "description":"已有角色",
+                    "aliases":["默哥"],
+                    "mentioned":true,
+                    "active":true
+                }
+            ],
+            "aliasMatches": [
+                {
+                    "aliasType":"alias_match",
+                    "primaryName":"陈默",
+                    "aliases":["阿默"],
+                    "context":"陈默，又名阿默"
+                }
+            ]
         })
         .to_string(),
         "scan-location-filter" => json!({
@@ -399,6 +490,15 @@ async fn scan_success_shape() {
     let entities = data["entities"].as_array().unwrap();
     assert_eq!(entities.len(), 2);
     assert!(entities.iter().all(|entity| entity["type"] != "event"));
+    assert_eq!(
+        entities
+            .iter()
+            .find(|entity| entity["name"] == "陈星")
+            .unwrap()["aliases"],
+        json!([])
+    );
+    // 模型未返回 aliasMatches 时，响应也必须始终带空数组。
+    assert_eq!(data["aliasMatches"], json!([]));
 
     // events 优先 events 数组，强制/保留数字章节号，再追加 entities 兜底去重。
     let events = data["events"].as_array().unwrap();
@@ -453,6 +553,7 @@ async fn scan_filters_location_candidates_deterministically() {
         "type":"character",
         "name":"陈默",
         "description":"赶路的少年",
+        "aliases":[],
         "mentioned":true,
         "active":true
     })));
@@ -460,6 +561,7 @@ async fn scan_filters_location_candidates_deterministically() {
         "type":"character",
         "name":"爷爷",
         "description":"同行老人",
+        "aliases":[],
         "mentioned":true,
         "active":true
     })));
@@ -479,6 +581,95 @@ async fn scan_filters_location_candidates_deterministically() {
     })));
     assert_eq!(value["data"]["events"][0]["title"], json!("少年进入玄毒山脉"));
     assert_eq!(value["data"]["themes"], json!(["冒险"]));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_filters_character_aliases_deterministically() {
+    let upstream = start_mock_upstream().await;
+    let app = start_app("scan-character-aliases", &upstream).await;
+    let body = json!({
+        "chapterContent": "陈默，人称默哥。陈星走来。少年站着。",
+        "chapterTitle": "同行",
+        "chapterOrder": 2,
+        "projectName": "测试书",
+        "projectId": PROJECT_ID,
+    });
+
+    let (status, _, text) = post_json(&format!("{}/api/ai/scan", app.base_url), body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let entities = value["data"]["entities"].as_array().unwrap();
+    assert_eq!(
+        entities.iter().find(|entity| entity["name"] == "陈默").unwrap()["aliases"],
+        json!(["默哥"])
+    );
+    assert_eq!(
+        entities.iter().find(|entity| entity["name"] == "陈星").unwrap()["aliases"],
+        json!([])
+    );
+    assert!(entities
+        .iter()
+        .find(|entity| entity["name"] == "玄铁匣")
+        .unwrap()
+        .get("aliases")
+        .is_none());
+
+    let aliases = value["data"]["aliasMatches"].as_array().unwrap();
+    assert_eq!(aliases.len(), 1, "{aliases:?}");
+    assert_eq!(aliases[0]["primaryName"], "陈默");
+    assert_eq!(aliases[0]["aliases"], json!(["默哥"]));
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_filters_character_aliases_across_roles() {
+    let upstream = start_mock_upstream().await;
+    let app = start_app("scan-character-ownership", &upstream).await;
+    let body = json!({
+        "chapterContent": "林疏，又名阿默。苏婉来了。陈默，又名阿默。默哥来了。",
+        "chapterTitle": "同行",
+        "chapterOrder": 3,
+        "projectName": "测试书",
+        "projectId": PROJECT_ID,
+        "existingEntities": "角色: 陈默(别名:默哥)",
+    });
+
+    let (status, _, text) = post_json(&format!("{}/api/ai/scan", app.base_url), body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let entities = value["data"]["entities"].as_array().unwrap();
+    // 林疏：别名「陈默」是已有角色名 → 过滤；「阿默」保留。
+    assert_eq!(
+        entities
+            .iter()
+            .find(|entity| entity["name"] == "林疏")
+            .unwrap()["aliases"],
+        json!(["阿默"]),
+        "{text}"
+    );
+    // 苏婉：「阿默」已被林疏占用 → 过滤。
+    assert_eq!(
+        entities
+            .iter()
+            .find(|entity| entity["name"] == "苏婉")
+            .unwrap()["aliases"],
+        json!([]),
+        "{text}"
+    );
+    // 陈默（已有角色）：自己的已有别名允许保留，别的角色已占用的「阿默」不可用。
+    assert_eq!(
+        entities
+            .iter()
+            .find(|entity| entity["name"] == "陈默")
+            .unwrap()["aliases"],
+        json!(["默哥"]),
+        "{text}"
+    );
+    // 阿默已归林疏，陈默的 aliasMatches 行不得再拿它。
+    assert_eq!(value["data"]["aliasMatches"], json!([]), "{text}");
 
     app.cleanup().await;
 }
@@ -522,6 +713,39 @@ async fn scan_locations_runs_without_calling_the_model() {
             keys,
             vec!["active", "description", "mentioned", "name", "type"]
         );
+    }
+
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_locations_strips_html_chapter_content() {
+    let upstream = start_mock_upstream().await;
+    let app = start_app("error", &upstream).await;
+    let body = json!({
+        "chapterContent": "<p>玄毒山脉前一个小少年坐在一个巨石上。</p><p>远处传来喊声，黑风寨的人赶来。</p>",
+        "chapterOrder": 1,
+    });
+
+    let (status, _, text) =
+        post_json(&format!("{}/api/ai/scan-locations", app.base_url), body).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let entities = value["data"]["entities"].as_array().unwrap();
+    let names: Vec<&str> = entities
+        .iter()
+        .map(|entity| entity["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, vec!["玄毒山脉", "黑风寨"]);
+    for entity in entities {
+        let name = entity["name"].as_str().unwrap();
+        let description = entity["description"].as_str().unwrap();
+        assert!(!name.contains('<') && !name.contains('>'), "{name}");
+        assert!(
+            !description.contains('<') && !description.contains('>'),
+            "{description}"
+        );
+        assert!(description.contains(name), "{description}");
     }
 
     app.cleanup().await;

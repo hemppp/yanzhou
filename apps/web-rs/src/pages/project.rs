@@ -321,6 +321,7 @@ pub fn Project() -> impl IntoView {
         last_saved.set(html.clone());
         saving.set(true);
         save_error.set(None);
+        let generation = crate::features::detection::detector::next_save_generation(&pid, &chapter_id);
         spawn_local(async move {
             let body = UpdateChapterBody {
                 content: Some(html.clone()),
@@ -346,6 +347,17 @@ pub fn Project() -> impl IntoView {
                         &html,
                         &saved.title,
                         saved.order,
+                    );
+                    // 出场章节跟踪：按角色 name + aliases 在本章正文中的出现，维护角色
+                    // chapters 里的当前章引用（只增删当前章）；始终执行（不看开关 / AI），
+                    // 失败静默，不影响保存。代次按 (project, chapter) 全局单调分配（跨页面
+                    // 挂载保留）；成功回调始终交 track_after_save，由 TrackQueue 按章节判定：
+                    // 旧代次晚到回调丢弃，最新一次保存失败时上一代成功保存仍会被跟踪。
+                    crate::features::detection::detector::track_after_save(
+                        &pid,
+                        &chapter_id,
+                        generation,
+                        &html,
                     );
                 }
                 Err(err) => {

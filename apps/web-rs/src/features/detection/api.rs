@@ -47,6 +47,7 @@ use crate::services::{api_get, set_current_project_id, ApiError};
 
 const SCAN_PATH: &str = "/api/ai/scan";
 const SCAN_LOCATIONS_PATH: &str = "/api/ai/scan-locations";
+const SCAN_CHARACTERS_PATH: &str = "/api/ai/scan-characters";
 
 /// 一次扫描所需的章节输入。
 ///
@@ -90,6 +91,9 @@ pub struct ScanResult {
     pub entities: Vec<ScanEntity>,
     #[serde(default)]
     pub events: Vec<ScanEvent>,
+    /// 角色别名匹配（`/api/ai/scan-characters` 与扩展后的 `/api/ai/scan` 都可能返回）。
+    #[serde(default)]
+    pub alias_matches: Vec<AliasMatch>,
     /// 以下字段当前面板不消费；用 `Value` 兜底，避免任何形状差异破坏整包解析。
     #[serde(default)]
     pub state_changes: Value,
@@ -134,6 +138,39 @@ impl ScanEntity {
     pub fn confidence(&self) -> Option<f64> {
         self.extra.get("confidence").and_then(Value::as_f64)
     }
+
+    /// 读取扩展字段里的字符串数组（如角色 `aliases: ["默哥"]`）；缺失 / 非数组 / 非字符串项忽略。
+    pub fn string_list(&self, key: &str) -> Vec<String> {
+        self.extra
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|item| !item.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+/// 别名匹配：已有角色（或新候选）在正文中出现的显式别名。
+///
+/// 例：`{ "aliasType": "alias_match", "primaryName": "陈默", "aliases": ["默哥"],
+/// "context": "陈默，人称默哥" }`。前端会把每条匹配转成 Character 候选（见
+/// `detector::alias_candidates`），不再单独展示。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AliasMatch {
+    #[serde(default)]
+    pub primary_name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub context: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -189,6 +226,39 @@ pub async fn scan_locations(
     post_scan(SCAN_LOCATIONS_PATH, request, project_id).await
 }
 
+/// `POST /api/ai/scan-characters` 里用于别名归并 / 去重的已有角色（`existingCharacters` 项）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CharacterRef {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+}
+
+/// `POST /api/ai/scan-characters` 请求体（确定性角色 / 别名算法，不依赖 AI 配置）。
+///
+/// 项目只通过 `X-Project-Id` 头传递，body 不带 `projectId`（与 `ScanRequest` 同款）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterScanRequest<'a> {
+    pub chapter_content: &'a str,
+    pub chapter_order: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub existing_characters: Option<&'a [CharacterRef]>,
+}
+
+/// 调用 `POST /api/ai/scan-characters`：不依赖 AI 配置，由算法识别角色与显式别名。
+pub async fn scan_characters(
+    request: &CharacterScanRequest<'_>,
+    project_id: &str,
+) -> Result<ScanResult, ApiError> {
+    let body = serde_json::to_value(request)
+        .map_err(|error| network_error(format!("序列化角色扫描请求失败: {error}")))?;
+    post_scan_value(SCAN_CHARACTERS_PATH, &body, project_id).await
+}
+
 /// AI 配置是否足以发起 `/api/ai/scan`（与聊天面板预检同一规则）：
 /// Ollama / Magpie 视为本地可用；其它提供商需要已配置 API Key；Magpie 还需要选定模型。
 pub fn ai_available(config: &AiConfigDto) -> bool {
@@ -231,6 +301,14 @@ async fn post_scan(
 ) -> Result<ScanResult, ApiError> {
     let body = serde_json::to_value(request)
         .map_err(|error| network_error(format!("序列化扫描请求失败: {error}")))?;
+    post_scan_value(path, &body, project_id).await
+}
+
+async fn post_scan_value(
+    path: &str,
+    body: &Value,
+    project_id: &str,
+) -> Result<ScanResult, ApiError> {
     let builder = Request::post(path)
         .header("Accept", "application/json")
         .header("Content-Type", "application/json")
@@ -309,6 +387,10 @@ pub async fn fetch_project(project_id: &str) -> Result<Project, ApiError> {
 pub struct ExistingEntities {
     /// 小写、去首尾空白后的名字（角色含别名）。
     pub characters: HashSet<String>,
+    /// 已有角色（id/name/aliases），传给 `/api/ai/scan-characters` 做别名归并与去重。
+    pub character_refs: Vec<CharacterRef>,
+    /// 角色 id → 小写别名列表（不含主名），用于过滤「已有别名」。
+    pub character_aliases: HashMap<String, Vec<String>>,
     pub locations: HashSet<String>,
     pub items: HashSet<String>,
     pub events: HashSet<String>,
@@ -322,6 +404,79 @@ fn normalize_name(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// 与后端 `person_key` / `location_filter::location_key_from_normalized` 一致的紧凑键：
+/// 全角转半角、小写、去掉空白与包裹标点，只保留字母数字。
+///
+/// 角色的 `characters` / `character_ids` / `character_aliases` 索引统一使用该键，
+/// 保证「陈·默」「Ｃｈｅｎ」与「陈默」「chen」判为同一角色。
+pub fn compact_key(name: &str) -> String {
+    name.chars()
+        .map(|character| {
+            if ('\u{ff01}'..='\u{ff5e}').contains(&character) {
+                char::from_u32(character as u32 - 0xfee0).unwrap_or(character)
+            } else if character == '\u{3000}' {
+                ' '
+            } else {
+                character
+            }
+        })
+        .flat_map(char::to_lowercase)
+        .filter(|character| {
+            !character.is_whitespace()
+                && !matches!(
+                    character,
+                    '「' | '」'
+                        | '『'
+                        | '』'
+                        | '“'
+                        | '”'
+                        | '‘'
+                        | '’'
+                        | '"'
+                        | '\''
+                        | '《'
+                        | '》'
+                        | '〈'
+                        | '〉'
+                        | '【'
+                        | '】'
+                        | '['
+                        | ']'
+                        | '（'
+                        | '）'
+                        | '('
+                        | ')'
+                        | '·'
+                        | '・'
+                )
+        })
+        .filter(|character| character.is_alphanumeric())
+        .collect()
+}
+
+/// 别名规范化：去首尾空白、丢弃空串、只保留 2–20 字、丢弃与主名相同（忽略大小写）、
+/// 去重（忽略大小写）、最多 50 个。前后端一致：只做并集，不改写已有别名。
+pub fn normalize_aliases(name: &str, aliases: &[String]) -> Vec<String> {
+    let primary = normalize_name(name);
+    let mut out: Vec<String> = Vec::new();
+    for alias in aliases {
+        let trimmed = alias.trim();
+        let len = trimmed.chars().count();
+        if !(2..=20).contains(&len) {
+            continue;
+        }
+        let key = trimmed.to_lowercase();
+        if key == primary || out.iter().any(|existing| existing.to_lowercase() == key) {
+            continue;
+        }
+        out.push(trimmed.to_string());
+        if out.len() >= 50 {
+            break;
+        }
+    }
+    out
+}
+
 /// 拉取项目下已有的角色 / 地点 / 物品 / 事件。
 ///
 /// 单个列表失败不会阻塞扫描（例如某项接口临时不可用），只牺牲对应的去重能力。
@@ -331,36 +486,54 @@ pub async fn load_existing(project_id: &str) -> ExistingEntities {
     if let Ok(list) = characters::list(project_id).await {
         let mut parts = Vec::new();
         for character in list {
-            let name = normalize_name(&character.name);
+            let name = compact_key(&character.name);
             if !name.is_empty() {
                 index.characters.insert(name.clone());
-                index.character_ids.entry(name).or_insert_with(|| character.id.clone());
+                index.character_ids.entry(name.clone()).or_insert_with(|| character.id.clone());
             }
-            let aliases: Vec<String> = character
-                .aliases
-                .iter()
-                .filter_map(|alias| {
-                    let alias = normalize_name(alias);
-                    if alias.is_empty() {
-                        None
-                    } else {
-                        index.characters.insert(alias.clone());
-                        index
-                            .character_ids
-                            .entry(alias.clone())
-                            .or_insert_with(|| character.id.clone());
-                        Some(alias)
-                    }
-                })
-                .collect();
+            let mut alias_keys: Vec<String> = Vec::new();
+            let mut display_aliases: Vec<String> = Vec::new();
+            for raw_alias in &character.aliases {
+                let trimmed = raw_alias.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let alias = compact_key(trimmed);
+                if alias.is_empty() {
+                    continue;
+                }
+                index.characters.insert(alias.clone());
+                index
+                    .character_ids
+                    .entry(alias.clone())
+                    .or_insert_with(|| character.id.clone());
+                if !alias_keys.contains(&alias) {
+                    alias_keys.push(alias.clone());
+                }
+                if !display_aliases.iter().any(|item| compact_key(item) == alias) {
+                    display_aliases.push(trimmed.to_string());
+                }
+            }
             if !character.name.trim().is_empty() {
-                if aliases.is_empty() {
+                index.character_refs.push(CharacterRef {
+                    id: character.id.clone(),
+                    name: character.name.trim().to_string(),
+                    aliases: character.aliases.clone(),
+                });
+                index
+                    .character_aliases
+                    .entry(character.id.clone())
+                    .or_default()
+                    .extend(alias_keys);
+            }
+            if !character.name.trim().is_empty() {
+                if display_aliases.is_empty() {
                     parts.push(character.name.trim().to_string());
                 } else {
                     parts.push(format!(
                         "{}(别名:{})",
                         character.name.trim(),
-                        aliases.join("/")
+                        display_aliases.join("/")
                     ));
                 }
             }
@@ -442,7 +615,7 @@ pub fn resolve_participants(
     let mut seen = HashSet::new();
     names
         .iter()
-        .filter_map(|name| character_ids.get(&normalize_name(name)).cloned())
+        .filter_map(|name| character_ids.get(&compact_key(name)).cloned())
         .filter(|id| seen.insert(id.clone()))
         .collect()
 }
@@ -452,6 +625,8 @@ pub fn resolve_participants(
 // ---------------------------------------------------------------------------
 
 /// 角色：`POST /api/characters`（projectId + name 必填）。
+///
+/// `aliases` 经 [`normalize_aliases`] 清洗（去空白/去重/剔除与主名相同项/≤20 字/≤50 个）。
 pub fn character_body(
     project_id: &str,
     name: &str,
@@ -461,6 +636,7 @@ pub fn character_body(
     appearance: Option<&str>,
     personality: Option<&str>,
     speech_style: Option<&str>,
+    aliases: &[String],
 ) -> Value {
     let chapters = chapter_id
         .map(str::trim)
@@ -471,7 +647,7 @@ pub fn character_body(
         "projectId": project_id,
         "name": name,
         "backstory": description,
-        "aliases": [],
+        "aliases": normalize_aliases(name, aliases),
         "states": [],
         "relations": [],
         "chapters": chapters,
@@ -640,11 +816,111 @@ mod tests {
             None,
             None,
             None,
+            &[],
         );
         assert_eq!(body["chapters"], json!(["chapter-1"]));
+        assert_eq!(body["aliases"], json!([]));
 
-        let body = character_body("project", "Alice", "desc", None, None, None, None, None);
+        let body = character_body("project", "Alice", "desc", None, None, None, None, None, &[]);
         assert_eq!(body["chapters"], json!([]));
+    }
+
+    #[test]
+    fn character_body_writes_normalized_aliases() {
+        let body = character_body(
+            "project",
+            "陈默",
+            "desc",
+            Some("ch-1"),
+            None,
+            None,
+            None,
+            None,
+            &[
+                " 默哥 ".to_string(),
+                "陈默".to_string(),
+                "".to_string(),
+                "默哥".to_string(),
+                "阿默".to_string(),
+            ],
+        );
+        assert_eq!(body["aliases"], json!(["默哥", "阿默"]));
+        assert_eq!(body["chapters"], json!(["ch-1"]));
+    }
+
+    #[test]
+    fn normalize_aliases_trims_dedupes_drops_self_and_overlong() {
+        let long = "一".repeat(21);
+        let out = normalize_aliases(
+            "陈默",
+            &[
+                " 默哥 ".into(),
+                "默哥".into(),
+                "陈默".into(),
+                " ".into(),
+                "默".into(),
+                long.clone(),
+                "阿默".into(),
+            ],
+        );
+        assert_eq!(out, vec!["默哥".to_string(), "阿默".to_string()]);
+        // 英文别名忽略大小写去重、与主名比较也忽略大小写。
+        let out = normalize_aliases("Alice", &["alice".into(), "Ali".into(), "ali".into()]);
+        assert_eq!(out, vec!["Ali".to_string()]);
+    }
+
+    #[test]
+    fn scan_result_parses_alias_matches_and_character_aliases() {
+        let json = json!({
+            "entities": [
+                { "type": "character", "name": "陈默", "description": "陈默推开门", "aliases": ["默哥"], "mentioned": true, "active": true }
+            ],
+            "aliasMatches": [
+                { "aliasType": "alias_match", "primaryName": "陈默", "aliases": ["默哥"], "context": "陈默，人称默哥" }
+            ]
+        });
+        let result: ScanResult = serde_json::from_value(json).unwrap();
+        assert_eq!(result.entities.len(), 1);
+        assert_eq!(result.entities[0].string_list("aliases"), vec!["默哥".to_string()]);
+        assert!(result.entities[0].string_list("missing").is_empty());
+        assert_eq!(result.alias_matches.len(), 1);
+        assert_eq!(result.alias_matches[0].primary_name, "陈默");
+        assert_eq!(result.alias_matches[0].aliases, vec!["默哥".to_string()]);
+        assert_eq!(result.alias_matches[0].context, "陈默，人称默哥");
+        // 旧响应（无 aliasMatches / aliases）保持兼容。
+        let old: ScanResult = serde_json::from_value(json!({ "entities": [], "events": [] })).unwrap();
+        assert!(old.alias_matches.is_empty());
+    }
+
+    #[test]
+    fn character_scan_request_serializes_camel_case_contract() {
+        let refs = vec![CharacterRef {
+            id: "c-1".into(),
+            name: "陈默".into(),
+            aliases: vec!["默哥".into()],
+        }];
+        let request = CharacterScanRequest {
+            chapter_content: "陈默推开门。",
+            chapter_order: 2,
+            existing_characters: Some(&refs),
+        };
+        let body = serde_json::to_value(&request).unwrap();
+        assert_eq!(body["chapterContent"], json!("陈默推开门。"));
+        assert_eq!(body["chapterOrder"], json!(2));
+        assert_eq!(
+            body["existingCharacters"],
+            json!([{ "id": "c-1", "name": "陈默", "aliases": ["默哥"] }])
+        );
+        // 项目只走 X-Project-Id 头，body 不带 projectId。
+        assert!(body.get("projectId").is_none());
+
+        let empty = CharacterScanRequest {
+            chapter_content: "正文",
+            chapter_order: 0,
+            existing_characters: None,
+        };
+        let body = serde_json::to_value(&empty).unwrap();
+        assert!(body.get("existingCharacters").is_none());
     }
 
     #[test]

@@ -27,6 +27,8 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/characters/search", get(search_characters))
         .route("/api/characters/merge-similar", post(merge_similar_characters))
+        .route("/api/characters/merge-aliases", post(merge_aliases))
+        .route("/api/characters/track-chapter", post(track_chapter))
         .route("/api/characters", post(create_character))
         .route(
             "/api/characters/{id}",
@@ -498,6 +500,385 @@ fn json_strings_contain(value: &Value, query: &str) -> bool {
             })
         })
         .unwrap_or(false)
+}
+
+const MIN_ALIAS_CHARS: usize = 2;
+const MAX_ALIAS_CHARS: usize = 20;
+const MAX_ALIASES_PER_CHARACTER: usize = 50;
+const MAX_CHAPTER_CONTENT_CHARS: usize = 2_000_000;
+
+/// 匹配归一化：全角 ASCII -> 半角、全角空格 -> 空格、去零宽字符、小写、空白折叠。
+fn normalize_match_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut pending_space = false;
+    for raw in value.chars() {
+        if matches!(raw, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}') {
+            continue;
+        }
+        let ch = if ('\u{FF01}'..='\u{FF5E}').contains(&raw) {
+            char::from_u32(raw as u32 - 0xFEE0).unwrap_or(raw)
+        } else if raw == '\u{3000}' {
+            ' '
+        } else {
+            raw
+        };
+        if ch.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        for lower in ch.to_lowercase() {
+            out.push(lower);
+        }
+    }
+    out
+}
+
+/// 别名中禁止出现的字符：控制字符、HTML 尖括号、零宽字符。
+fn is_unsafe_alias_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '<' | '>' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}'
+        )
+}
+
+/// 去重/合并键：归一化后仅保留字母数字。
+fn person_key(value: &str) -> String {
+    normalize_match_text(value)
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect()
+}
+
+/// 按 created_at ASC、id ASC 稳定排序（与列表契约一致）。
+fn sort_character_rows(rows: &mut [CharacterRow]) {
+    rows.sort_by(|a, b| {
+        a.created_at
+            .cmp(&b.created_at)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+/// 角色名 + 全部别名（已归一化）；空值丢弃。
+fn character_match_keys(row: &CharacterRow) -> Vec<String> {
+    let mut keys = Vec::new();
+    let name = normalize_match_text(&row.name);
+    if !name.is_empty() {
+        keys.push(name);
+    }
+    for alias in json_array(row.aliases.as_deref()) {
+        let Some(alias) = alias.as_str() else {
+            continue;
+        };
+        let key = normalize_match_text(alias);
+        if !key.is_empty() {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+fn decode_html_entities_light(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '&' {
+            let mut end = i + 1;
+            while end < chars.len() && end - i <= 12 && chars[end] != ';' {
+                end += 1;
+            }
+            if end < chars.len() && chars[end] == ';' {
+                let entity: String = chars[i + 1..end].iter().collect();
+                let decoded = match entity.as_str() {
+                    "nbsp" => Some(' '),
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "#39" | "#x27" | "#X27" => Some('\''),
+                    _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                        u32::from_str_radix(&entity[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
+                    }
+                    _ if entity.starts_with('#') => {
+                        entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                    }
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// 轻量 HTML 兜底：剥掉标签后解码常用实体（单次解码）。
+fn html_to_text_light(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '<'
+            && i + 1 < chars.len()
+            && (chars[i + 1].is_ascii_alphabetic() || chars[i + 1] == '/' || chars[i + 1] == '!')
+        {
+            let mut end = i + 1;
+            while end < chars.len() && chars[end] != '>' {
+                end += 1;
+            }
+            if end < chars.len() {
+                i = end + 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    decode_html_entities_light(&out)
+}
+
+fn optional_trimmed_string(body: &Value, key: &str) -> AppResult<Option<String>> {
+    match body.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            Ok((!trimmed.is_empty()).then(|| trimmed.to_string()))
+        }
+        Some(_) => Err(AppError::validation("请求参数验证失败")),
+    }
+}
+
+/// 合并别名：按 id 优先、否则精确 name 查找；只做并集，不删除已有别名。
+async fn merge_aliases(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> AppResult<Json<Value>> {
+    let project_id = common::extract_project_id(&headers, None);
+    if !body.is_object() {
+        return Err(AppError::validation("请求参数验证失败"));
+    }
+    let id = optional_trimmed_string(&body, "id")?;
+    let name = optional_trimmed_string(&body, "name")?;
+    if id.is_none() && name.is_none() {
+        return Err(AppError::bad_request("需要 id 或 name"));
+    }
+    let alias_items = match body.get("aliases") {
+        Some(Value::Array(items)) => items,
+        _ => return Err(AppError::bad_request("aliases 必须是数组")),
+    };
+    if alias_items.len() > MAX_ALIASES_PER_CHARACTER {
+        return Err(AppError::bad_request(format!(
+            "aliases 最多 {MAX_ALIASES_PER_CHARACTER} 个"
+        )));
+    }
+    let mut requested = Vec::with_capacity(alias_items.len());
+    for item in alias_items {
+        let Some(alias) = item.as_str() else {
+            return Err(AppError::bad_request("aliases 必须是字符串数组"));
+        };
+        requested.push(alias.to_string());
+    }
+
+    let pool = common::open_project(&state, &project_id).await?;
+    let mut tx = pool.begin().await?;
+    let mut rows = fetch_all_character_rows_conn(&mut tx, &project_id).await?;
+    sort_character_rows(&mut rows);
+    let index = match id.as_deref() {
+        Some(id) => rows.iter().position(|row| row.id == id),
+        None => {
+            let name = name.as_deref().expect("name checked above");
+            rows.iter().position(|row| row.name == name)
+        }
+    };
+    let Some(index) = index else {
+        return Err(AppError::not_found("角色不存在"));
+    };
+    let mut row = rows.remove(index);
+    let mut aliases = json_array(row.aliases.as_deref());
+
+    let name_text_key = normalize_match_text(&row.name);
+    let name_person_key = person_key(&row.name);
+    let mut seen: HashSet<String> = aliases
+        .iter()
+        .filter_map(Value::as_str)
+        .map(person_key)
+        .filter(|key| !key.is_empty())
+        .collect();
+    let remaining = MAX_ALIASES_PER_CHARACTER.saturating_sub(aliases.len());
+
+    let mut added: Vec<String> = Vec::new();
+    for raw in requested {
+        let alias = raw.trim();
+        if alias.chars().any(is_unsafe_alias_char) {
+            continue;
+        }
+        let alias_len = alias.chars().count();
+        if !(MIN_ALIAS_CHARS..=MAX_ALIAS_CHARS).contains(&alias_len) {
+            continue;
+        }
+        let key = person_key(alias);
+        if key.is_empty() {
+            continue;
+        }
+        if normalize_match_text(alias) == name_text_key
+            || (!name_person_key.is_empty() && key == name_person_key)
+        {
+            continue;
+        }
+        if !seen.insert(key) {
+            continue;
+        }
+        if added.len() >= remaining {
+            break;
+        }
+        added.push(alias.to_string());
+    }
+
+    if !added.is_empty() {
+        for alias in &added {
+            aliases.push(Value::String(alias.clone()));
+        }
+        let serialized = serde_json::to_string(&Value::Array(aliases))?;
+        sqlx::query(
+            "UPDATE characters SET aliases = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+        )
+        .bind(&serialized)
+        .bind(now_sec())
+        .bind(&row.id)
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+        row.aliases = Some(serialized);
+    }
+    tx.commit().await?;
+
+    let all_rows = fetch_all_character_rows(&pool, &project_id).await?;
+    let back_relations = back_relations_by_character(&all_rows);
+    let chapter_index = common::ChapterIndex::load(&pool, &project_id).await?;
+    let mut data = serde_json::to_value(character_from_row_with_back_relations(
+        row,
+        &back_relations,
+    ))?;
+    common::project_chapter_arrays(&mut data, chapter_index.active());
+
+    Ok(Json(json!({
+        "data": {
+            "character": data,
+            "added": added,
+        }
+    })))
+}
+
+/// 按 name + aliases 维护角色在当前章的出场引用；只影响当前章。
+async fn track_chapter(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> AppResult<Json<Value>> {
+    let project_id = common::extract_project_id(&headers, None);
+    if !body.is_object() {
+        return Err(AppError::validation("请求参数验证失败"));
+    }
+    let chapter_id = match body.get("chapterId") {
+        Some(Value::String(value)) if !value.trim().is_empty() => value.trim().to_string(),
+        _ => return Err(AppError::bad_request("chapterId 不能为空")),
+    };
+    let raw_content = match body.get("chapterContent") {
+        Some(Value::String(value)) => value.as_str(),
+        _ => return Err(AppError::bad_request("chapterContent 必须是字符串")),
+    };
+    if raw_content.chars().count() > MAX_CHAPTER_CONTENT_CHARS {
+        return Err(AppError::bad_request("chapterContent 过长"));
+    }
+
+    let pool = common::open_project(&state, &project_id).await?;
+    let mut tx = pool.begin().await?;
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM chapters WHERE id = ? AND project_id = ? AND deleted_at IS NULL",
+    )
+    .bind(&chapter_id)
+    .bind(&project_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if exists.is_none() {
+        return Err(AppError::not_found("章节不存在"));
+    }
+
+    let text = if raw_content.contains('<') {
+        html_to_text_light(raw_content)
+    } else {
+        raw_content.to_string()
+    };
+    if text.trim().is_empty() {
+        return Ok(Json(json!({
+            "data": { "added": [], "removed": [] }
+        })));
+    }
+    let content = normalize_match_text(&text);
+    if content.is_empty() {
+        return Ok(Json(json!({
+            "data": { "added": [], "removed": [] }
+        })));
+    }
+
+    let mut rows = fetch_all_character_rows_conn(&mut tx, &project_id).await?;
+    sort_character_rows(&mut rows);
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut updates: Vec<(String, Vec<Value>)> = Vec::new();
+    for row in &rows {
+        let matched = character_match_keys(row)
+            .iter()
+            .any(|key| content.contains(key.as_str()));
+        let mut chapters = json_array(row.chapters.as_deref());
+        let has_chapter = chapters
+            .iter()
+            .any(|value| value.as_str() == Some(chapter_id.as_str()));
+        if matched && !has_chapter {
+            chapters.push(Value::String(chapter_id.clone()));
+            added.push(json!({ "id": row.id, "name": row.name }));
+            updates.push((row.id.clone(), chapters));
+        } else if !matched && has_chapter {
+            chapters.retain(|value| value.as_str() != Some(chapter_id.as_str()));
+            removed.push(json!({ "id": row.id, "name": row.name }));
+            updates.push((row.id.clone(), chapters));
+        }
+    }
+
+    for (character_id, chapters) in updates {
+        sqlx::query(
+            "UPDATE characters SET chapters = ?, updated_at = ? WHERE id = ? AND project_id = ?",
+        )
+        .bind(serde_json::to_string(&Value::Array(chapters))?)
+        .bind(now_sec())
+        .bind(character_id)
+        .bind(&project_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+
+    Ok(Json(json!({
+        "data": {
+            "added": added,
+            "removed": removed,
+        }
+    })))
 }
 
 async fn get_character(

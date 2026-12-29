@@ -838,6 +838,21 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                             <button
                                 type="button"
                                 class="nm-btn-apple-secondary"
+                                aria-label="识别当前章节中的角色"
+                                title="用算法识别当前章节里的角色与别名（无需配置 AI），确认后写入项目"
+                                on:click=move |_| {
+                                    let chapter_id =
+                                        crate::features::editor::stored_current_chapter_id();
+                                    let chapter_id = (!chapter_id.trim().is_empty())
+                                        .then_some(chapter_id);
+                                    crate::features::detection::request_scan_for_chapter(chapter_id);
+                                }
+                            >
+                                "识别角色"
+                            </button>
+                            <button
+                                type="button"
+                                class="nm-btn-apple-secondary"
                                 title="自动合并名称相似的角色（如「林砚」与「林砚秋」）"
                                 style=move || {
                                     if matches!(items.get(), Some(Ok(list)) if list.len() >= 2) {
@@ -858,6 +873,20 @@ fn GenericEntitiesPanel(project_id: String, kind: EntityKind) -> impl IntoView {
                     }}
                     {if kind == EntityKind::Locations {
                         view! {
+                            <button
+                                type="button"
+                                class="nm-btn-apple-secondary"
+                                title="用算法识别当前章节里的地点（无需配置 AI），确认后写入项目"
+                                on:click=move |_| {
+                                    let chapter_id =
+                                        crate::features::editor::stored_current_chapter_id();
+                                    let chapter_id = (!chapter_id.trim().is_empty())
+                                        .then_some(chapter_id);
+                                    crate::features::detection::request_scan_for_chapter(chapter_id);
+                                }
+                            >
+                                "识别地点"
+                            </button>
                             <button
                                 type="button"
                                 class="nm-btn-apple-ghost"
@@ -2322,6 +2351,19 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                     }}
                 </span>
                 <div class="nm-panel-actions">
+                    <button
+                        type="button"
+                        class="nm-btn-apple-secondary"
+                        aria-label="识别当前章节中的角色"
+                        title="用算法识别当前章节里的角色与别名（无需配置 AI），确认后写入项目"
+                        on:click=move |_| {
+                            let chapter_id = crate::features::editor::stored_current_chapter_id();
+                            let chapter_id = (!chapter_id.trim().is_empty()).then_some(chapter_id);
+                            crate::features::detection::request_scan_for_chapter(chapter_id);
+                        }
+                    >
+                        "识别角色"
+                    </button>
                     {move || {
                         let count = items
                             .get()

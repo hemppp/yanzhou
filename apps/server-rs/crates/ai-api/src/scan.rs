@@ -1,4 +1,4 @@
-//! 扫描类端点：章节扫描 / 流式时间线扫描 / 关键词提取。
+//! 扫描类端点：章节扫描 / 角色算法扫描 / 地点算法扫描 / 流式时间线扫描 / 关键词提取。
 //!
 //! 逐字移植自 `apps/server/src/modules/ai.ts`：
 //!   - `POST /api/ai/scan`（386–410 行）
@@ -9,6 +9,8 @@
 //! `streamTimelineEvents` / `streamEventsByKeyword`。SSE 帧格式与心跳复用
 //! `chat.rs` 的实现：`data: {json}\n\n` + 15s `: keepalive`，成功结束 `{done:true}`，
 //! 出错 `{error:true,message}`（错误信息脱敏），客户端断开时中止上游请求。
+//! `scan-characters` / `scan-locations` 的确定性算法与后处理为本项目扩展，
+//! 分别见 `character_scan.rs`、`location_scan.rs` 与 `location_filter.rs`。
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -26,6 +28,9 @@ use crate::chat::{
     build_client, encode_sse, feature_frozen, guard_ai_call, heartbeat_loop, js_len,
     resolve_authorized_project, sse_response, success_json,
 };
+use crate::character_scan::{
+    filter_scan_characters, parse_existing_characters, scan_characters as scan_characters_algorithm,
+};
 use crate::extract::{stream_events_by_keyword, KeywordExtractInput};
 use crate::location_filter::filter_scan_locations;
 use crate::location_scan::scan_locations as scan_locations_algorithm;
@@ -37,6 +42,7 @@ use crate::{local_user_id, AiApiState};
 pub(crate) fn router() -> Router<AiApiState> {
     Router::new()
         .route("/api/ai/scan", post(scan))
+        .route("/api/ai/scan-characters", post(scan_characters))
         .route("/api/ai/scan-locations", post(scan_locations))
         .route("/api/ai/scan-timeline-stream", post(scan_timeline_stream))
         .route("/api/ai/extract-events-stream", post(extract_events_stream))
@@ -70,6 +76,18 @@ struct LocationScanRequest {
     chapter_order: i64,
     #[serde(default)]
     existing_entities: Option<String>,
+    #[serde(default)]
+    project_id: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CharacterScanRequest {
+    chapter_content: String,
+    #[serde(default)]
+    chapter_order: i64,
+    #[serde(default)]
+    existing_characters: Option<Value>,
     #[serde(default)]
     project_id: Option<Value>,
 }
@@ -157,6 +175,19 @@ fn validate_location_scan(request: &LocationScanRequest) -> AppResult<()> {
     Ok(())
 }
 
+fn validate_character_scan(request: &CharacterScanRequest) -> AppResult<()> {
+    if request.chapter_content.trim().is_empty() {
+        return Err(AppError::bad_request("章节内容不能为空"));
+    }
+    if js_len(&request.chapter_content) > 500_000 {
+        return Err(AppError::bad_request("chapterContent 长度不能超过 500000"));
+    }
+    if request.chapter_order < 0 {
+        return Err(AppError::bad_request("chapterOrder 不能为负数"));
+    }
+    Ok(())
+}
+
 fn validate_extract(request: &ExtractEventsRequest) -> AppResult<()> {
     if request.chapter_content.is_empty() {
         return Err(AppError::bad_request("章节内容不能为空"));
@@ -210,7 +241,7 @@ fn build_scan_user_prompt(input: &ScannerInput) -> String {
     .join("\n")
 }
 
-/// 对应 TS `buildOutputFormatSection`（注意开头的换行）。
+/// 在 TS `buildOutputFormatSection` 基础上扩展角色别名字段。
 const SCAN_OUTPUT_FORMAT_SECTION: &str = r#"
 请按以下 JSON 格式输出分析结果（只输出 JSON，不要包含其他文字）：
 
@@ -220,9 +251,18 @@ const SCAN_OUTPUT_FORMAT_SECTION: &str = r#"
       "type": "character|item|location",
       "name": "string",
       "description": "string",
+      "aliases": ["string（仅 character 可选：必须逐字出自原文且上下文能证明是同一人）"],
       "context": "string（location 必填：逐字摘录包含该地名的原文句子或短语；character/item 可省略）",
       "mentioned": true/false,
       "active": true/false
+    }
+  ],
+  "aliasMatches": [
+    {
+      "aliasType": "alias_match",
+      "primaryName": "已有角色的规范名（必须逐字出自原文或已有角色列表）",
+      "aliases": ["原文有据的新别名"],
+      "context": "原文依据"
     }
   ],
   "events": [
@@ -385,6 +425,11 @@ fn scan_result_from_parsed(parsed: &Value, chapter_order: i64) -> Value {
 
     json!({
         "entities": entities,
+        "aliasMatches": parsed
+            .get("aliasMatches")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
         "events": events,
         "stateChanges": js_or(parsed.get("stateChanges"), json!([])),
         "foreshadows": js_or(parsed.get("foreshadows"), json!([])),
@@ -456,6 +501,11 @@ async fn scan(
         &input.chapter_content,
         input.existing_entities.as_deref(),
     );
+    filter_scan_characters(
+        &mut data,
+        &input.chapter_content,
+        input.existing_entities.as_deref(),
+    );
 
     Ok(success_json(
         json!({ "success": true, "data": data }),
@@ -479,8 +529,11 @@ async fn scan_locations(
     let project_id = parse_project_id(request.project_id.as_ref(), false)?;
     resolve_authorized_project(&state, &headers, project_id.as_deref(), false).await?;
 
+    // 章节正文通常以 Tiptap HTML 存储；调用方若未先转纯文本，这里兜底剥离标签，
+    // 避免 `name` / `description` 里混入 `<p>` 等标记（前端正常会先 html_to_text）。
+    let chapter_content = novel_ai_tools::html_to_text(&request.chapter_content);
     let entities: Vec<Value> = scan_locations_algorithm(
-        &request.chapter_content,
+        &chapter_content,
         request.existing_entities.as_deref(),
     )
     .into_iter()
@@ -498,6 +551,62 @@ async fn scan_locations(
     Ok(Json(json!({
         "success": true,
         "data": { "entities": entities }
+    }))
+    .into_response())
+}
+
+async fn scan_characters(
+    State(state): State<AiApiState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> AppResult<Response> {
+    let user_id = local_user_id(&state).await?;
+    let request: CharacterScanRequest = parse_json(&body, "请求体校验失败")?;
+    validate_character_scan(&request)?;
+
+    if feature_frozen(&state, &user_id, "scanner").await {
+        return Ok(Json(json!({ "skipped": true, "reason": "功能已关闭" })).into_response());
+    }
+
+    let project_id = parse_project_id(request.project_id.as_ref(), false)?;
+    resolve_authorized_project(&state, &headers, project_id.as_deref(), false).await?;
+
+    let chapter_content = novel_ai_tools::html_to_text(&request.chapter_content);
+    let existing = parse_existing_characters(request.existing_characters.as_ref());
+    let result = scan_characters_algorithm(&chapter_content, &existing);
+    let entities: Vec<Value> = result
+        .entities
+        .into_iter()
+        .map(|candidate| {
+            json!({
+                "type": "character",
+                "name": candidate.name,
+                "description": candidate.description,
+                "aliases": candidate.aliases,
+                "mentioned": true,
+                "active": true
+            })
+        })
+        .collect();
+    let alias_matches: Vec<Value> = result
+        .alias_matches
+        .into_iter()
+        .map(|candidate| {
+            json!({
+                "aliasType": "alias_match",
+                "primaryName": candidate.primary_name,
+                "aliases": candidate.aliases,
+                "context": candidate.context
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "success": true,
+        "data": {
+            "entities": entities,
+            "aliasMatches": alias_matches
+        }
     }))
     .into_response())
 }

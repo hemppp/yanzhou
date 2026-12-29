@@ -7,14 +7,17 @@
 //! 3. 全选 / 反选 / 逐项勾选；
 //! 4. 「写入所选」批量走 domain 的 POST 接口，成功 toast、失败留在面板。
 //!
-//! 先用算法识别地点（不需要配置 AI），配置了 AI 时会再识别角色 / 物品 / 事件并兜底核对地点。
+//! 先用算法识别地点和角色（不需要配置 AI），配置了 AI 时会再识别物品 / 事件并兜底核对地点和角色。
+//! 角色候选显示可补充的别名；命中已有角色且带新别名时标「已有角色 · 补充别名」，
+//! 写入时走 `merge-aliases`（只增不删）。
 //! 「保存后自动扫描」是可选开关（默认关）。
 
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 use super::detector::{
-    auto_after_save_enabled, set_auto_after_save_enabled, Candidate, CandidateKind, EntityDetector,
-    ScanStatus,
+    auto_after_save_enabled, set_auto_after_save_enabled, Candidate, CandidateKind,
+    CandidatePayload, EntityDetector, ScanStatus,
 };
 
 /// 供协调者接线的便捷函数。
@@ -33,6 +36,26 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
     let detector = EntityDetector::for_project(project_id.clone());
     let auto_enabled = RwSignal::new(auto_after_save_enabled());
     let selected_chapter = RwSignal::new(String::new());
+    // 外部入口（地点面板「识别地点」）请求的待扫描章节；空串表示最新章节。
+    let pending_scan = RwSignal::new(super::take_pending_scan());
+
+    {
+        let listener = leptos::leptos_dom::helpers::window_event_listener_untyped(
+            "nm:detection-scan-request",
+            move |ev| {
+                let ev: web_sys::CustomEvent = ev.unchecked_into();
+                let chapter_id = js_sys::Reflect::get(
+                    &ev.detail(),
+                    &wasm_bindgen::JsValue::from_str("chapterId"),
+                )
+                .ok()
+                .and_then(|value| value.as_string())
+                .unwrap_or_default();
+                pending_scan.set(Some(chapter_id));
+            },
+        );
+        on_cleanup(move || listener.remove());
+    }
 
     let pid_for_chapters = project_id.clone();
     let chapters = LocalResource::new(move || {
@@ -50,6 +73,39 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
             if let Some(latest) = list.last() {
                 selected_chapter.set(latest.id.clone());
             }
+        }
+    });
+
+    // 外部请求扫描：等章节列表加载完、且当前不忙时选中目标章节并立即扫描。
+    Effect::new(move |_| {
+        let Some(requested) = pending_scan.get() else {
+            return;
+        };
+        if matches!(
+            detector.state.get().status,
+            ScanStatus::Scanning | ScanStatus::Saving
+        ) {
+            return;
+        }
+        let Some(Ok(mut list)) = chapters.get() else {
+            return;
+        };
+        list.sort_by_key(|chapter| chapter.order);
+        let chosen = if requested.trim().is_empty() {
+            list.last()
+        } else {
+            list.iter()
+                .find(|chapter| chapter.id == requested)
+                .or_else(|| list.last())
+        };
+        pending_scan.set(None);
+        match chosen {
+            Some(chapter) => {
+                let chapter_id = chapter.id.clone();
+                selected_chapter.set(chapter_id.clone());
+                detector.scan_chapter(Some(chapter_id));
+            }
+            None => detector.report_error("没有可扫描的章节"),
         }
     });
 
@@ -94,7 +150,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                     <div class="min-w-0">
                         <div class="nm-panel-title">"自动实体识别"</div>
                         <div class="mt-0.5 text-xs text-muted-foreground">
-                            "先用算法识别地点（无需配置 AI），勾选后写入项目；配置 AI 后会再识别角色 / 物品 / 事件并兜底核对地点。"
+                            "先用算法识别地点和角色（无需配置 AI），勾选后写入项目；配置 AI 后会再识别物品 / 事件并兜底核对地点和角色。"
                         </div>
                     </div>
                     <button
@@ -169,7 +225,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                         }
                     />
                     <span>
-                        "保存后自动扫描（未配置 AI 时只识别地点）"
+                        "保存后自动扫描（未配置 AI 时只识别地点和角色）"
                     </span>
                 </label>
             </div>
@@ -207,7 +263,7 @@ pub fn DetectionPanel(project_id: String) -> impl IntoView {
                                     {if state.status == ScanStatus::Scanning {
                                         "正在扫描，请稍候…".to_string()
                                     } else {
-                                        "还没有扫描结果。选择章节后点击「扫描当前章节」，没有配置 AI 也能识别地点。".to_string()
+                                        "还没有扫描结果。选择章节后点击「扫描当前章节」，没有配置 AI 也能识别地点和角色。".to_string()
                                     }}
                                 </div>
                             </div>
@@ -337,13 +393,14 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
             .map(|candidate| candidate.selected)
             .unwrap_or(false)
     };
+    // 复选框可用条件：新候选，或「已有角色 · 补充别名」（duplicate 但可写）。
     let disabled = move || {
         detail
             .state
             .get()
             .candidates
             .get(index)
-            .map(|candidate| candidate.duplicate)
+            .map(|candidate| !candidate.selectable())
             .unwrap_or(true)
     };
     let toggle = {
@@ -362,6 +419,11 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
         _ => "—".to_string(),
     };
     let description = clip(&candidate.description, 100);
+    let aliases = match &candidate.payload {
+        CandidatePayload::Character { aliases, .. } => aliases.clone(),
+        _ => Vec::new(),
+    };
+    let supplement_alias = candidate.duplicate && candidate.character_existing_id().is_some();
 
     view! {
         <label class="flex items-start gap-2 rounded-lg border border-border/50 px-3 py-2 hover:bg-foreground/[0.03]">
@@ -384,7 +446,14 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
                     <span class="text-xs text-muted-foreground">
                         {format!("置信度 {confidence}")}
                     </span>
-                    {if candidate.duplicate {
+                    {if supplement_alias {
+                        view! {
+                            <span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">
+                                "已有角色 · 补充别名"
+                            </span>
+                        }
+                        .into_any()
+                    } else if candidate.duplicate {
                         view! {
                             <span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">
                                 "已存在"
@@ -401,6 +470,16 @@ fn render_candidate(detector: &EntityDetector, index: usize, candidate: Candidat
                     view! {
                         <div class="mt-0.5 text-xs text-muted-foreground break-words">
                             {description}
+                        </div>
+                    }
+                    .into_any()
+                }}
+                {if aliases.is_empty() {
+                    view! {}.into_any()
+                } else {
+                    view! {
+                        <div class="mt-0.5 text-xs text-muted-foreground break-words">
+                            {format!("别名：{}", aliases.join("、"))}
                         </div>
                     }
                     .into_any()

@@ -15,6 +15,7 @@
 mod analysis;
 mod bookscan;
 mod chat;
+mod character_scan;
 mod config;
 mod context;
 mod creative;

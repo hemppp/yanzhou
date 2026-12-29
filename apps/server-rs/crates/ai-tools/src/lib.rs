@@ -33,6 +33,7 @@ use novel_ai::ToolRegistry;
 use novel_db::Db;
 
 pub use plugin_tools::PluginToolEnv;
+pub use util::html_to_text;
 
 /// 注册全部已移植的内置工具。
 ///

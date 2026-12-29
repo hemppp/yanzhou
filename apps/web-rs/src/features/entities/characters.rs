@@ -500,6 +500,84 @@ pub async fn merge_into(
     api_post(&path, &json!({ "deleteMerged": delete_merged })).await
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeAliasesResult {
+    /// 本次真正新增的别名（已存在的不会重复返回）。
+    #[serde(default)]
+    pub added: Vec<String>,
+    /// 合并后的角色（`{ data: { character, added } }`）。
+    #[serde(default)]
+    pub character: Option<Character>,
+}
+
+/// `POST /api/characters/merge-aliases` 请求体：`id` 优先、否则精确 `name`；`aliases` 只做并集。
+pub fn merge_aliases_body(id: Option<&str>, name: Option<&str>, aliases: &[String]) -> Value {
+    let mut map = Map::new();
+    if let Some(id) = id.map(str::trim).filter(|value| !value.is_empty()) {
+        map.insert("id".to_string(), json!(id));
+    }
+    if let Some(name) = name.map(str::trim).filter(|value| !value.is_empty()) {
+        map.insert("name".to_string(), json!(name));
+    }
+    map.insert("aliases".to_string(), json!(aliases));
+    Value::Object(map)
+}
+
+/// `POST /api/characters/merge-aliases`：把别名并入已有角色（后端只做并集、去重、剔除与 name 相同项）。
+///
+/// 按 `id` 优先、否则精确 `name` 查找；找不到返回 404「角色不存在」。
+pub async fn merge_aliases(
+    project_id: &str,
+    id: Option<&str>,
+    name: Option<&str>,
+    aliases: &[String],
+) -> Result<MergeAliasesResult, ApiError> {
+    set_current_project_id(Some(project_id.to_string()));
+    let body = merge_aliases_body(id, name, aliases);
+    api_post("/characters/merge-aliases", &body).await
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedCharacter {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackChapterResult {
+    /// 本次新增当前章出场引用的角色。
+    #[serde(default)]
+    pub added: Vec<TrackedCharacter>,
+    /// 本次移除当前章出场引用的角色。
+    #[serde(default)]
+    pub removed: Vec<TrackedCharacter>,
+}
+
+/// `POST /api/characters/track-chapter` 请求体：项目由 `X-Project-Id` 决定。
+pub fn track_chapter_body(chapter_id: &str, chapter_content: &str) -> Value {
+    json!({
+        "chapterId": chapter_id.trim(),
+        "chapterContent": chapter_content,
+    })
+}
+
+/// `POST /api/characters/track-chapter`：按 name + aliases 在正文中的出现，维护角色 `chapters`
+/// 中的当前章 id（命中则加、原来有但本次不再命中则移除；只影响当前章）。
+pub async fn track_chapter(
+    project_id: &str,
+    chapter_id: &str,
+    chapter_content: &str,
+) -> Result<TrackChapterResult, ApiError> {
+    set_current_project_id(Some(project_id.to_string()));
+    let body = track_chapter_body(chapter_id, chapter_content);
+    api_post("/characters/track-chapter", &body).await
+}
+
 /// 相似合并预览分组（与后端 `merge_similar` 同一套相似规则与主角色挑选规则）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SimilarMergeGroup {
@@ -984,5 +1062,25 @@ mod tests {
         let same_later = Character { id: "f".into(), name: "小七".into(), created_at: 5, ..Default::default() };
         assert!(!merge_primary_is_first(&same, &same_later));
         assert!(!merge_primary_is_first(&same_later, &same));
+    }
+
+    #[test]
+    fn merge_aliases_body_prefers_id_and_keeps_aliases() {
+        let body = merge_aliases_body(Some(" c-1 "), Some(" 陈默 "), &["默哥".to_string()]);
+        assert_eq!(body["id"], json!("c-1"));
+        assert_eq!(body["name"], json!("陈默"));
+        assert_eq!(body["aliases"], json!(["默哥"]));
+
+        let by_name = merge_aliases_body(Some("  "), Some("陈默"), &[]);
+        assert!(by_name.get("id").is_none());
+        assert_eq!(by_name["name"], json!("陈默"));
+        assert_eq!(by_name["aliases"], json!([]));
+    }
+
+    #[test]
+    fn track_chapter_body_uses_chapter_id_and_content() {
+        let body = track_chapter_body(" ch-1 ", "陈默推开门。");
+        assert_eq!(body["chapterId"], json!("ch-1"));
+        assert_eq!(body["chapterContent"], json!("陈默推开门。"));
     }
 }

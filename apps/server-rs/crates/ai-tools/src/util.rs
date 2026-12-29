@@ -97,6 +97,9 @@ pub fn html_to_text(html: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'");
 
+    // 实体还原后可能重新拼出标签（如 `&lt;img src=x onerror=…&gt;`），再剥一次。
+    let out = strip_decoded_tags(&out);
+
     // 折叠 3 个以上换行。
     let mut collapsed = String::with_capacity(out.len());
     let mut newlines = 0usize;
@@ -131,6 +134,33 @@ fn is_line_break_tag(tag: &str) -> bool {
 
 fn is_heading(name: &str) -> bool {
     matches!(name, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
+
+/// 去掉实体解码后重新出现的 `<tag ...>` / `</tag>`；不像标签的 `<`（如 `a < b`）或
+/// 没有闭合 `>` 的 `<`（如 `x <y 则继续`）原样保留，不吞掉后续正文。
+fn strip_decoded_tags(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        let tail = &rest[start..];
+        let next = tail[1..].chars().next();
+        let looks_like_tag = matches!(next, Some('/') | Some('!') | Some('?'))
+            || next.is_some_and(|character| character.is_ascii_alphabetic());
+        if !looks_like_tag {
+            out.push_str(&rest[..start + 1]);
+            rest = &rest[start + 1..];
+            continue;
+        }
+        let Some(end) = tail.find('>') else {
+            out.push_str(&rest[..start + 1]);
+            rest = &rest[start + 1..];
+            continue;
+        };
+        out.push_str(&rest[..start]);
+        rest = &tail[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// 去掉所有 HTML 标签（对应 `content.replace(/<[^>]+>/g, '')`）。
@@ -322,6 +352,23 @@ mod tests {
     fn html_to_text_keeps_paragraph_breaks() {
         let text = html_to_text("<p>第一段</p><p>第二段<br/>第三行</p>");
         assert_eq!(text, "第一段\n第二段\n第三行");
+    }
+
+    #[test]
+    fn html_to_text_strips_tags_reintroduced_by_entities() {
+        let text = html_to_text("<p>陈默&lt;img src=x onerror=alert(1)&gt;走进客栈。</p>");
+        assert_eq!(text, "陈默走进客栈。");
+        assert!(!text.contains('<') && !text.contains('>'));
+        assert_eq!(html_to_text("1 &lt; 2"), "1 < 2");
+    }
+
+    #[test]
+    fn html_to_text_keeps_unclosed_decoded_less_than() {
+        // 实体解码后出现 `<字母` 但没有闭合 `>`：把 `<` 当普通字符保留，不吞掉后续正文。
+        assert_eq!(html_to_text("若 x &lt;y 则继续"), "若 x <y 则继续");
+        assert_eq!(html_to_text("若 x &lt;y 则继续，陈默说：“走。”"), "若 x <y 则继续，陈默说：“走。”");
+        // 有闭合 `>` 的真正标签仍会被剥掉。
+        assert_eq!(html_to_text("陈默&lt;b&gt;说&lt;/b&gt;"), "陈默说");
     }
 
     #[test]
