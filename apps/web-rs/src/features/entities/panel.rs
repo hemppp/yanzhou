@@ -2261,7 +2261,7 @@ pub fn CharacterPanel(project_id: String) -> impl IntoView {
                         <div class="yz-char-empty">
                             <div>"暂未统计到出场章节"</div>
                             <div class="yz-char-empty-hint">
-                                "通过编辑角色出场章节或 AI 识别写入"
+                                "通过编辑角色出场章节或识别写入"
                             </div>
                         </div>
                     }

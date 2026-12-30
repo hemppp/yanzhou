@@ -1510,12 +1510,9 @@ fn create_body(
             speech_style.as_deref(),
             aliases,
         ),
-        CandidatePayload::Location => api::location_body(
-            project_id,
-            &candidate.name,
-            &candidate.description,
-            chapter_id,
-        ),
+        CandidatePayload::Location => {
+            api::location_body(project_id, &candidate.name, &candidate.description, chapter_id)
+        }
         CandidatePayload::Item { item_type } => api::item_body(
             project_id,
             &candidate.name,
@@ -2113,6 +2110,26 @@ mod tests {
         assert_eq!(body["aliases"], json!(["默哥", "阿默"]));
         assert_eq!(body["chapters"], json!(["ch-1"]));
         assert_eq!(body["name"], json!("陈默"));
+        // 写入请求体不带任何来源/渠道识别标签。
+        assert!(body.get("tags").is_none());
+    }
+
+    #[test]
+    fn create_body_never_writes_source_tags() {
+        for source in [
+            CandidateSource::Algorithm,
+            CandidateSource::Ai,
+            CandidateSource::AlgorithmAndAi,
+        ] {
+            let candidate =
+                character("小少年", "小少年坐在巨石上", &[], None, false, true, source);
+            let body = create_body("project", &candidate, &HashMap::new(), Some("ch-1"));
+            assert!(body.get("tags").is_none(), "source {source:?} wrote tags");
+
+            let loc = location("玄毒山脉", "玄毒山脉", source);
+            let body = create_body("project", &loc, &HashMap::new(), Some("ch-1"));
+            assert!(body.get("tags").is_none(), "source {source:?} wrote tags");
+        }
     }
 
     // ---- F6：扫描流程（算法角色 + 地点 / 单失败 / 双失败 / 文案） ----

@@ -627,6 +627,7 @@ pub fn resolve_participants(
 /// 角色：`POST /api/characters`（projectId + name 必填）。
 ///
 /// `aliases` 经 [`normalize_aliases`] 清洗（去空白/去重/剔除与主名相同项/≤20 字/≤50 个）。
+/// 不写 `tags`：识别写入的角色不带来源标签（后端缺省为空数组）。
 pub fn character_body(
     project_id: &str,
     name: &str,
@@ -651,7 +652,6 @@ pub fn character_body(
         "states": [],
         "relations": [],
         "chapters": chapters,
-        "tags": ["AI识别"],
     });
     if let Some(map) = body.as_object_mut() {
         if let Some(role) = role.filter(|value| !value.is_empty()) {
@@ -671,9 +671,9 @@ pub fn character_body(
 }
 
 /// 地点：`POST /api/locations`（projectId + name 必填）。
-/// 地点：`POST /api/locations`（projectId + name 必填）。
 ///
 /// 契约：地点 `chapters[]` 存章节 id 字符串（不再是数字章序）；没有当前章节时为空数组。
+/// 不写 `tags`：识别写入的地点不带来源标签（后端缺省为空数组）。
 pub fn location_body(
     project_id: &str,
     name: &str,
@@ -692,13 +692,13 @@ pub fn location_body(
         "states": [],
         "relations": [],
         "chapters": chapters,
-        "tags": ["AI识别"],
     })
 }
 
 /// 物品：`POST /api/items`（projectId + name 必填；type 缺省 `other`）。
 ///
 /// 契约：物品 `chapters[]` 存章节 id 字符串（不再是数字章序）；没有当前章节时为空数组。
+/// 不写 `tags`：识别写入的物品不带来源标签（后端缺省为空数组）。
 pub fn item_body(
     project_id: &str,
     name: &str,
@@ -721,7 +721,6 @@ pub fn item_body(
         "currentHolders": [],
         "relations": [],
         "chapters": chapters,
-        "tags": ["AI识别"],
     })
 }
 
@@ -729,6 +728,7 @@ pub fn item_body(
 ///
 /// `participants` 必须是角色 **id**（domain `StoryEvent` 的合同）；扫描返回的是
 /// 名字，调用方先用 [`resolve_participants`] 做精确解析，解析不到就留空。
+/// 不写 `tags`：识别写入的事件不带来源标签（后端缺省为空数组）。
 pub fn event_body(
     project_id: &str,
     title: &str,
@@ -745,7 +745,6 @@ pub fn event_body(
         "relatedItems": [],
         "relatedLocations": [],
         "consequences": [],
-        "tags": ["AI识别"],
     })
 }
 
@@ -820,9 +819,22 @@ mod tests {
         );
         assert_eq!(body["chapters"], json!(["chapter-1"]));
         assert_eq!(body["aliases"], json!([]));
+        // 识别写入不带任何来源标签，后端缺省落库为空数组。
+        assert!(body.get("tags").is_none());
 
-        let body = character_body("project", "Alice", "desc", None, None, None, None, None, &[]);
+        let body = character_body(
+            "project",
+            "Alice",
+            "desc",
+            None,
+            None,
+            None,
+            None,
+            None,
+            &[],
+        );
         assert_eq!(body["chapters"], json!([]));
+        assert!(body.get("tags").is_none());
     }
 
     #[test]
@@ -846,6 +858,7 @@ mod tests {
         );
         assert_eq!(body["aliases"], json!(["默哥", "阿默"]));
         assert_eq!(body["chapters"], json!(["ch-1"]));
+        assert!(body.get("tags").is_none());
     }
 
     #[test]
@@ -928,19 +941,23 @@ mod tests {
         let body = item_body("project", "玉佩", "desc", Some(" chapter-2 "), None);
         assert_eq!(body["chapters"], json!(["chapter-2"]));
         assert_eq!(body["type"], "other");
+        assert!(body.get("tags").is_none());
 
         let body = item_body("project", "玉佩", "desc", None, Some("treasure"));
         assert_eq!(body["chapters"], json!([]));
         assert_eq!(body["type"], "treasure");
+        assert!(body.get("tags").is_none());
     }
 
     #[test]
     fn location_body_stores_chapter_id_not_order() {
         let body = location_body("project", "山神庙", "desc", Some(" chapter-3 "));
         assert_eq!(body["chapters"], json!(["chapter-3"]));
+        assert!(body.get("tags").is_none());
 
         let body = location_body("project", "山神庙", "desc", None);
         assert_eq!(body["chapters"], json!([]));
+        assert!(body.get("tags").is_none());
 
         let body = location_body("project", "山神庙", "desc", Some("  "));
         assert_eq!(body["chapters"], json!([]));
