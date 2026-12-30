@@ -238,7 +238,7 @@ async fn scan_characters_positive_corpus_and_explicit_aliases() {
     .await;
     assert_eq!(aliases_of(&data, "陈默"), vec!["小陈"], "{data}");
 
-    // SC-P06 有姓名的亲属是角色，亲属称谓本身不是别名。
+    // SC-P06 有姓名的亲属是角色，亲属称谓作动作主体时也是称谓候选，但不是别名。
     let data = scan(
         &app,
         json!({
@@ -247,7 +247,7 @@ async fn scan_characters_positive_corpus_and_explicit_aliases() {
         }),
     )
     .await;
-    assert_eq!(names(&data), vec!["陈北山"], "{data}");
+    assert_eq!(names(&data), vec!["陈北山", "爷爷"], "{data}");
     assert!(aliases_of(&data, "陈北山").is_empty(), "{data}");
 
     // SC-P09 同一别名多次出现只保留一次。
@@ -452,7 +452,7 @@ async fn scan_characters_rejects_non_person_candidates() {
         (
             "SC-N01",
             "少年站在山崖边，黑衣人从松林里走出。那人冷笑道：“守卫都撤了？”爷爷叹了口气，女朋友拉着他的衣袖。他抬头看向玄毒山脉，手里握着狗尾巴草。",
-            vec!["少年", "黑衣人", "那人", "守卫", "爷爷", "女朋友", "他", "玄毒山脉", "狗尾巴草", "山崖", "松林"],
+            vec!["少年", "黑衣人", "那人", "守卫", "女朋友", "他", "玄毒山脉", "狗尾巴草", "山崖", "松林"],
         ),
         (
             "SC-N02",
@@ -501,6 +501,24 @@ async fn scan_characters_rejects_non_person_candidates() {
         assert!(!names(&data).contains(&forbidden), "{data}");
     }
 
+    app.cleanup().await;
+}
+
+#[tokio::test]
+async fn scan_characters_recognizes_round_twenty_two_appellations() {
+    let app = start_app("{}", "{}").await;
+    let data = scan(
+        &app,
+        json!({
+            "chapterContent": "<p>玄毒山脉前一个小少年坐在一个巨石上，嘴里面叼着一根狗尾巴草，左手撑着下颚。</p><p>“不知道爷爷他们什么时候回来”</p><p>小少年囔囔的的自言自语看着日落的火烧云，因为往日这个时间他的爷爷早就回来了，他也是每天傍晚来到这块巨石上等待。</p>",
+            "chapterOrder": 1
+        }),
+    )
+    .await;
+    assert_eq!(names(&data), vec!["小少年", "爷爷"], "{data}");
+    for name in ["小少年", "爷爷"] {
+        assert!(aliases_of(&data, name).is_empty(), "{name}: {data}");
+    }
     app.cleanup().await;
 }
 
